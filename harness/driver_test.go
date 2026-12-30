@@ -79,9 +79,13 @@ func TestDriverStream(t *testing.T) {
 	if len(s.FDB) != 1 || s.FDB[0] != entry || s.Sequence != 1 || s.Generation != 1 || s.Now != 7 {
 		t.Fatalf("unexpected snapshot %+v", s)
 	}
+	accepted(c.AdvanceTime(8))
 	frame[41] = 54 // UDP destination no longer permitted
 	if denied, err := c.Receive(1, frame); err != nil || denied.Accepted || len(denied.Outputs) != 0 {
 		t.Fatalf("denied packet %+v (%v)", denied, err)
+	}
+	if s := accepted(c.Snapshot()); len(s.FDB) != 1 || s.FDB[0] != entry {
+		t.Fatalf("denied packet changed FDB %+v", s.FDB)
 	}
 	accepted(c.Reset())
 	if s := accepted(c.Snapshot()); s.Generation != 0 || s.Now != 0 || len(s.FDB) != 0 {
