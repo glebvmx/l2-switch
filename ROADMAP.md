@@ -23,6 +23,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Snapshot reception](PROOFS.md#rstp-snapshot-reception) advances every port once, processes one capture and returns the resulting rows and roles atomically.
   - [Fresh Proposal](PROOFS.md#fresh-proposal) ties a synchronization plan to an accepted capture and the resulting roles. An ignored frame cannot start a new round.
   - [Pending Proposal](PROOFS.md#pending-proposal) tracks discard completion without replaying the arrival. Timer expiry and role changes can cancel the round.
-  - Next, derive an Agreement transmission request from a ready round. Bind it to the receiving port and final election, and prevent a second request from the same round. Study network-wide loop freedom independently.
+  - [Agreement requests](PROOFS.md#agreement-request) consume a ready plan once and identify the receiving port and final elected root vector.
+  - Next, construct the outgoing Agreement BPDU from the request and consistent port and timer inputs. Check the advertised fields and round trip through the wire codec. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

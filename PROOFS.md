@@ -175,6 +175,19 @@ The [AnTT proofs](rstp/specs/Pending.antt) cover [discard completion](DESIGN.md#
 
 The [stream test](harness/pending_test.go) covers partial discard, cancellation, 42 pairs of intervals and up to 256 polls. The trace assumes no intervening capture or configuration change. It establishes no real-time scheduling, transmission, convergence or network-wide loop freedom.
 
+## Agreement request
+
+The [AnTT proofs](rstp/specs/Agreement.antt) cover the [request transition](DESIGN.md#agreement-request) and its composition with reception and polling.
+
+| Property | Checked result |
+|---|---|
+| Availability | `skip` preserves a pending or closed round. `ready` and `issued` prove both directions of the ready condition and preservation of the timed rows and election. |
+| At most once | `once` shows that after a request the returned round is unchanged by another take, yields no further request and rejects every poll. |
+| Binding | `immediate` and `delayed` establish `Bound` at reception and after any nonempty successful poll sequence. The receiving row still holds the input Proposal, its role is Root or Alternate and the request uses the original bridge, full receiving ID and final elected vector. |
+| Readiness | `safety` excludes learning and forwarding on every observed non-Root port in the last sample supporting the request. |
+
+The [driver test](harness/pending_test.go) compares both takes and the complete residual snapshot. The guarantee follows one round through its returned states. External replay, actual link state, wire transmission and network convergence remain outside the proof.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.

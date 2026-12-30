@@ -39,6 +39,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 19 | fields of opcode 13, target Port ID 2, length 2, untagged frame without FCS | Apply one arrival and reselect roles on the resulting snapshot |
 | 20 | fields of opcode 19, list of observations | Check a new Proposal against the resulting roles |
 | 21 | fields of opcode 20, list of (additional seconds 4, list of observations) | Track one Proposal through discard completion |
+| 22 | fields of opcode 21 | Attempt Agreement before each poll and twice at the end |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -213,3 +214,13 @@ one role byte per port, all final timed rows in input order and the optional
 plan in the format of opcode 20. There is no action byte or repeated row
 count. Cancellation preserves the updated rows with the plan absent.
 The [round](../DESIGN.md#pending-proposal) lives only within this query.
+
+Opcode 22 uses the same input and error handling. Each poll must follow
+an empty take on a pending round. After the final sample the driver calls
+[`take_agreement`](../DESIGN.md#agreement-request) twice, passing the
+returned round to the next call. The positive header is followed by both
+optional requests in order. Each starts with a presence flag, followed
+when present by the bridge ID (8 bytes), receiving Port ID (2 bytes) and
+elected root vector (24 bytes). The second flag must be zero. The remaining
+bytes follow opcode 21 after its header and describe the residual state.
+Taking a ready plan clears it. A pending plan keeps its discard mask.

@@ -167,20 +167,28 @@ Freshness here ties a plan to the bytes supplied in this call. The controller mu
 
 ## Pending Proposal
 
-`rstp::begin_round` takes the same arguments as `receive_proposal` and consumes one capture. It binds the local bridge, full receiving Port ID, resulting timed rows, roles and plan in a `ProposalRound`. Use `round_view` to inspect the state. A missing plan and a ready plan are terminal. Only a plan still requesting discard can be polled.
+`rstp::begin_round` takes the same arguments as `receive_proposal` and consumes one capture. It binds the local bridge, full receiving Port ID, resulting timed rows, roles and plan in a `ProposalRound`. Use `round_view` to inspect the state. Only a plan still requesting discard can be polled.
 
 `poll_round(round, seconds, obs)` consumes that round, advances the timers by the additional whole seconds and reselects roles. Zero seconds allows a new observation without a tick. No new BPDU enters a poll. Applying an interval twice would double-count it.
 
 | Result | Controller action |
 |---|---|
 | Plan present, ready false | Apply the new discard mask and observe again. |
-| Plan present, ready true | End the round. Every observed non-Root port is quiet. |
+| Plan present, ready true | Take the Agreement request or end the round without one. Every observed non-Root port is quiet. |
 | Plan absent | End the round without Agreement. Keep the resulting rows and election. |
 | Outer `None` | The initial arrival failed, a poll was attempted on a terminal state or the timer step failed. No partial result is returned. |
 
 This profile cancels conservatively on **any** role change, including a change from Alternate to Root, even with matching new observations. Expiry of the Proposal or invalid observations also cancel the plan. An unrelated message may expire without cancelling the round if the roles and offer remain valid.
 
 `end_round` consumes the round and returns its rows, selection and optional plan. End the round on a new capture, configuration change or other intervening protocol action. The caller must invalidate obsolete plans and provide fresh observations. The model does not send Agreement, apply port states or prevent an external caller replaying the initial inputs.
+
+## Agreement request
+
+`rstp::take_agreement(round)` consumes a `ProposalRound` and returns its successor and an optional request. Use the returned round for all further calls. A pending or absent plan leaves the round unchanged. A ready plan produces one request, clears the plan and preserves the timed rows and election. Subsequent takes return no request and the round cannot be polled again.
+
+The request carries the local bridge ID, full receiving Port ID and final elected root vector. For example, if a Proposal arrives on Alternate `0x8002` and the selected root port is `0xf001`, the request targets `0x8002`. The root vector retains `0xf001` in its local field.
+
+Taking a request advances no clocks. The controller must use current observations on a point-to-point link, discard a stale round before taking and serialize events. One request per round does not prevent replaying a capture in a new round or sending a request twice outside the model. Frame construction, transmission and retries remain external.
 
 ## Port state transitions
 
