@@ -64,7 +64,7 @@ The [total Rattler functions](rstp/src/lib.rt) implement the [AnTT specification
 | Bytes to fields and back | `parsed-valid` establishes all record bounds on a successful parse of octets. `wire-roundtrip` proves that encoding the result reproduces the entire input. |
 | Rejection | `decoded` recovers the length, header, flag and final-octet checks and the decoded fields. `reject` covers every failed profile check. `reserved` excludes encoding a set high flag bit. |
 
-The [driver test](harness/rstp_test.go) compares individual decoded numbers against Go and checks the re-encoded bytes. The stand checks the linked verdict and [compiled proof digests](ci/switch.sha256). This work leaves LLC framing, general BPDU reception rules, role selection, timer validity and protocol transitions open.
+The [driver test](harness/rstp_test.go) compares individual decoded numbers against Go and checks the re-encoded bytes. The stand checks the linked verdict and [compiled proof digests](ci/switch.sha256). The codec proves no properties of LLC framing, BPDU reception policy, role selection, timer validity or protocol transitions.
 
 ## RSTP flags and priorities
 
@@ -89,6 +89,19 @@ The [loop invariant](rstp/proofs/Invariants.antt) relates the remaining scan to 
 | Receiving port | `distinct` excludes repeated receiving port numbers. `root-port` returns either the bridge vector or a unique input position with a positive port number, different sender address, exact path sum and strictly lower root ID. |
 
 The [independent Go test](harness/root_test.go) sorts network-order keys. The theorem assumes a supplied snapshot. It makes no claim that packets were fresh, ports were enabled, the snapshot was complete or that a selected path is safe to activate. Timers, remaining roles and network convergence are outside this result.
+
+## RSTP local roles
+
+The [AnTT theorems](rstp/specs/Roles.antt) cover [local selection](DESIGN.md#local-port-roles). The [loop invariants](rstp/proofs/Invariants.antt) relate the accumulated messages and role list to the full input.
+
+| Property | Checked result |
+|---|---|
+| Admission | `complete` gives a result for every bounded, ordered snapshot whose stored messages pass root validation. `reject` covers excessive counts, invalid port rows and failed root election. |
+| Coverage | `snapshot` ties the returned vector to the election on stored messages and proves the length and pointwise order of the role list. |
+| Root role | `root-role` proves absence for a local win and exactly one Root position for a remote win. Its witness identifies the enabled input port before filtering. |
+| Other roles | `disabled` proves the equivalence with a disabled input. `no-message` gives Designated for an enabled port without a stored message. `non-root` uses strict priority and the other-port reflection predicate to distinguish Designated, Backup and Alternate. |
+
+The [Go test](harness/roles_test.go) sorts path keys and compares raw advertisement bytes. The proof assumes the controller's input. It does not establish alignment with a live configuration, safe activation of selected roles or convergence.
 
 ## Trusted base and limits
 

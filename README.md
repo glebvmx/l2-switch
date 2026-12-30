@@ -35,7 +35,7 @@ The [stream protocol](driver/PROTOCOL.md) and [Go example test](harness/driver_t
 
 On `main`, FDB lookups scan one of 257 ordered chains. The [index invariant](PROOFS.md#indexed-fdb-research-after-v010) ties every chain to the snapshot order. Learning still scans the ordered table. Direct users can read `fdb::snapshot(&db)` and `fdb::capacity(&db)`. The v0.1.0 archive uses the original linear FDB.
 
-The [RSTP code on main](rstp/src/lib.rt) handles a [strict 36-byte BPDU payload](DESIGN.md#rst-bpdu-profile). AnTT checks [both round trips](PROOFS.md#rst-bpdu-codec-after-v010), [flags and priorities](PROOFS.md#rstp-flags-and-priorities) and [root port selection](PROOFS.md#rstp-root-choice). The controller supplies current received information and applies port states. Root selection alone never enables forwarding.
+The [RSTP code on main](rstp/src/lib.rt) handles a [strict 36-byte BPDU payload](DESIGN.md#rst-bpdu-profile). AnTT checks [both round trips](PROOFS.md#rst-bpdu-codec-after-v010), [flags and priorities](PROOFS.md#rstp-flags-and-priorities), [root port selection](PROOFS.md#rstp-root-choice) and [local port roles](PROOFS.md#rstp-local-roles). The controller supplies current received information and applies port states. Selecting a role never enables forwarding.
 
 ## Experiments
 

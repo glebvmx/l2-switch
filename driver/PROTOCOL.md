@@ -28,6 +28,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 8 | length 2, RST BPDU bytes | Inspect a version 2 payload without changing the bridge |
 | 9 | advertisement A, advertisement B | Compare message and root path priorities without changing the bridge |
 | 10 | bridge ID 8, list of advertisements | Select a root from stored received information |
+| 11 | bridge ID 8, list of (enabled flag, advertisement) | Select local roles from a full port snapshot |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -91,3 +92,11 @@ A malformed envelope returns byte 2. A bad payload or invalid snapshot gives
 the ordinary negative header. Success appends one 24-byte vector in the same
 field order as opcode 9. A receiving port of zero denotes the local bridge.
 No response contains forwarding outputs or changes the active bridge.
+
+Opcode 11 uses the same envelope limit and rejection rules as opcode 10.
+A zero payload length means no stored message. A nonempty payload must
+decode as a [current advertisement](../DESIGN.md#local-port-roles).
+Success appends the 24-byte root vector and one byte per input port in
+request order (0 Disabled, 1 Root, 2 Designated, 3 Alternate, 4 Backup).
+These local codes are separate from the two wire flag bits. The command
+neither changes the bridge nor produces forwarding outputs.

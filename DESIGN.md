@@ -69,6 +69,25 @@ The switch profile allows 0–255 rows in strictly increasing order of receiving
 
 The scan starts with `(bridge, 0, bridge, 0, 0)`. Following [IEEE 802.1D-2004 §17.21.25](https://citeseerx.ist.psu.edu/document?doi=eb4fde7545817e03272ebab621b73311a07cfd69&repid=rep1&type=pdf#page=181), it skips a validated row if the sender and local bridge share the same 48-bit address, even when their priorities differ. Each other row contributes its root path vector. Any invalid row or overflow on a contributing path rejects the entire snapshot with `None`. The minimum retains the full receiving Port ID. A zero ID denotes a win by the bridge itself, including on an empty snapshot.
 
+## Local port roles
+
+`rstp::select_roles(bridge, ports)` returns the root vector and one local role per port in input order. The controller supplies the full snapshot, including disabled ports, in the same 0–255 range and strict port-number order as above. Enabled ports require a positive cost. Disabled ports ignore cost and must have no stored BPDU. The function sends only stored messages into `select_root`. Any validation failure rejects the entire snapshot.
+
+This profile models the role decision in [IEEE 802.1D-2004 §17.21.25](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). The first matching row determines the role.
+
+| Condition | Local role |
+|---|---|
+| Port disabled | Disabled |
+| Enabled without current received information (aged or locally generated) | Designated |
+| Receiving Port ID matches the elected root port | Root |
+| Local advertisement strictly beats the stored message | Designated |
+| Sender shares the bridge address and has a different port number | Backup |
+| Otherwise, including an equal message from the same physical port | Alternate |
+
+The local advertisement uses the elected root ID and cost, the local Bridge ID and the full local Port ID. Both vectors have the same receiving Port ID. The comparison uses the stored cost directly. Reflection uses the low 48 address bits and the low 12 port bits, ignoring priority. The controller is responsible for the meaning of these IDs, snapshot completeness, freshness and operational status. The function cannot authenticate a reflected sender or verify its physical attachment.
+
+This selection neither updates stored information nor applies link states. Synchronization, timers and transitions into learning or forwarding are separate work.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.
