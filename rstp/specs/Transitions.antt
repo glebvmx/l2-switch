@@ -1,0 +1,154 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], true, false, eqb, ℕ, ◌%◌, ◌⊎◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use Controls, PortChange, LocalRole, RootPort, DesignatedPort,
+    Discarding, Learning, Forwarding, Timers, TimedPort, Selection
+from Rattle.rstp.specs use retired, eligible, released, decide, change, port_step, at_port,
+    advance_time, advance, select_roles, snapshot, ordered, assign, elapse
+from Rattle.rstp.specs.Timers use reelect, position, expiry
+use Rattle.rstp.specs.Roles as roles
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+
+-- The Root fast path tests every other timer, not just its own row.
+pub others : (xs : List TimedPort) (id i : ℕ) (x : TimedPort) →
+    retired xs id ≡ true → get_elem? xs i ≡ Some x → x.port.local ≢ id →
+    x.timers.rr_while ≡ 0
+others [] id i x clear at other = absurd (grind_qf only at)
+others (y ∷ ys) id zero x clear at other = grind_qf
+others (y ∷ ys) id (suc i) x clear at other = others ys id i x (grind_qf only clear) at other
+
+pub discard : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    eligible r t c ≡ false → decide r t c clear ≡ change r Discarding c.delay
+discard r t c clear veto = grind_qf only veto
+
+pub active : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    (decide r t c clear).phase ≢ Discarding →
+    ((r ≡ RootPort) ⊎ (r ≡ DesignatedPort)) × (c.observed.role ≡ r)
+    × (c.observed.selected ≡ true) × (c.observed.updating ≡ false)
+    × (c.sync ≡ false) × (c.disputed ≡ false)
+    × (r ≡ DesignatedPort → c.re_root ≡ true → t.rr_while ≡ 0)
+active r t c clear hit =
+    let ok : eligible r t c ≡ true = grind_qf only hit in
+    (grind_qf only ok, grind_qf only ok, grind_qf only ok, grind_qf only ok,
+        grind_qf only ok, grind_qf only ok, λ desig retiring. grind_qf only (ok, desig, retiring))
+
+pub hold : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    eligible r t c ≡ true → c.observed.forwarding ≡ false → released r t c clear ≡ false →
+    let d = decide r t c clear in
+    (d.fd_while ≡ t.fd_while) × (c.observed.learning ≡ true → d.phase ≡ Learning)
+    × (c.observed.learning ≡ false → d.phase ≡ Discarding)
+hold r t c clear ok waiting locked = (grind_qf, λ learn. grind_qf, λ blocked. grind_qf)
+
+pub learn : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    eligible r t c ≡ true → c.observed.learning ≡ false → released r t c clear ≡ true →
+    decide r t c clear ≡ change r Learning c.delay
+learn r t c clear ok start go = grind_qf
+
+pub forward : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    eligible r t c ≡ true → c.observed.learning ≡ true → released r t c clear ≡ true →
+    decide r t c clear ≡ change r Forwarding 0
+forward r t c clear ok learning go = grind_qf
+
+pub no-skip : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    (decide r t c clear).phase ≡ Forwarding →
+    (c.observed.learning ≡ true) × ((decide r t c clear).fd_while ≡ 0)
+    × (c.observed.forwarding ≡ false → released r t c clear ≡ true)
+no-skip r t c clear out = (grind_qf, grind_qf, λ fresh. grind_qf)
+
+pub enter-learning : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    c.observed.learning ≡ false → (decide r t c clear).phase ≡ Learning →
+    (released r t c clear ≡ true) × ((decide r t c clear).fd_while ≡ c.delay)
+enter-learning r t c clear idle out = (grind_qf, grind_qf)
+
+pub rapid : (r : LocalRole) (t : Timers) (c : Controls) (clear : Bool) →
+    released r t c clear ≡ true → 0 < t.fd_while →
+    (c.rapid ≡ true) × (r ≡ RootPort → (clear ≡ true) × (t.rb_while ≡ 0))
+    × (r ≡ DesignatedPort → c.agreed ≡ true)
+rapid r t c clear go delay = (grind_qf, λ root. (grind_qf, grind_qf), λ desig. grind_qf)
+
+-- The timer row and elected role must come from the same position.
+abbrev pub Witness : List TimedPort → List LocalRole → Controls → Bool → PortChange → Type 0
+Witness xs rs c clear d = (i : ℕ) × (x : TimedPort) × (get_elem? xs i ≡ Some x)
+    × (get_elem? rs i ≡ Some d.role) × (x.port.local ≡ c.observed.local)
+    × (d ≡ decide d.role x.timers c clear)
+
+source : (xs : List TimedPort) (rs : List LocalRole) (c : Controls) (clear : Bool) (d : PortChange) →
+    at_port xs rs c clear ≡ Some d → Witness xs rs c clear d
+source [] rs c clear d hit = absurd (grind_qf only hit)
+source (_ ∷ _) [] c clear d hit = absurd (grind_qf only hit)
+source (x ∷ xs) (r ∷ rs) c clear d hit = by_bool (eqb x.port.local c.observed.local)
+    (λ here. (0, x, refl, grind_qf only (here, hit), grind_qf only here, grind_qf only (here, hit)))
+    λ later. let w = source xs rs c clear d (grind_qf only (later, hit)) in
+        (suc w.0, w.1, w.2, w.3, w.4, w.5)
+
+pub checked : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : Controls) (d : PortChange) →
+    port_step b xs s c ≡ Some d →
+    let ys = advance xs s in
+    (256 ≤ c.delay) × (choice : Selection) × (advance_time b xs s ≡ Some (ys, choice))
+    × (select_roles b (snapshot ys) ≡ Some choice)
+    × Witness ys choice.roles c (retired ys c.observed.local) d
+checked b xs s c d hit = cases (advance_time b xs s) refl
+  where
+    cases : (v : Option (List TimedPort × Selection)) → advance_time b xs s ≡ v →
+        let ys = advance xs s in
+        (256 ≤ c.delay) × (choice : Selection) × (advance_time b xs s ≡ Some (ys, choice))
+        × (select_roles b (snapshot ys) ≡ Some choice)
+        × Witness ys choice.roles c (retired ys c.observed.local) d
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some (ys, choice)) step =
+        let end = reelect b xs s ys choice step in
+        (grind_qf only hit, choice, grind_qf only (step, end.2), grind_qf only (end.2, end.3),
+            source (advance xs s) choice.roles c _ d (grind_qf only (step, hit, end.2)))
+
+above : (xs : List TimedPort) (prev i : ℕ) (x : TimedPort) →
+    ordered prev (snapshot xs) ≡ true → get_elem? xs i ≡ Some x → prev < x.port.local % 4096
+above [] prev i x ok at = absurd (grind_qf only at)
+above (y ∷ ys) prev zero x ok at = grind_qf only (ok, at)
+above (y ∷ ys) prev (suc i) x ok at =
+    let tail = above ys (y.port.local % 4096) i x (grind_qf only ok) at in
+    grind_qf only (ok, tail)
+
+found : (xs : List TimedPort) (rs : List LocalRole) (prev i : ℕ) (x : TimedPort)
+    (r : LocalRole) (c : Controls) (clear : Bool) →
+    ordered prev (snapshot xs) ≡ true → get_elem? xs i ≡ Some x → get_elem? rs i ≡ Some r →
+    x.port.local ≡ c.observed.local → at_port xs rs c clear ≡ Some (decide r x.timers c clear)
+found [] rs prev i x r c clear ok at role id = absurd (grind_qf only at)
+found (_ ∷ _) [] prev i x r c clear ok at role id = absurd (grind_qf only role)
+found (y ∷ ys) (a ∷ rs) prev zero x r c clear ok at role id = grind_qf only (at, role, id)
+found (y ∷ ys) (a ∷ rs) prev (suc i) x r c clear ok at role id =
+    let tail : ordered (y.port.local % 4096) (snapshot ys) ≡ true = grind_qf only ok in
+    let later = above ys (y.port.local % 4096) i x tail at in
+    let hit = found ys rs (y.port.local % 4096) i x r c clear tail at role id in
+    grind_qf only (id, later, hit)
+
+-- A matching original port is sufficient even if its message expires.
+pub complete : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : Controls) (choice : Selection)
+    (i : ℕ) (x : TimedPort) → 256 ≤ c.delay → get_elem? xs i ≡ Some x →
+    x.port.local ≡ c.observed.local → advance_time b xs s ≡ Some (advance xs s, choice) →
+    let y = elapse x s in
+    port_step b xs s c ≡ Some (decide (assign b choice.root y.port) y.timers c
+        (retired (advance xs s) c.observed.local))
+complete b xs s c choice i x delay at id step =
+    let ys = advance xs s in
+    let y = elapse x s in
+    let election = (reelect b xs s ys choice step).3 in
+    let valid = roles.snapshot b (snapshot ys) choice election in
+    let item = position xs s i x at in
+    let hit = found ys choice.roles 0 i y (assign b choice.root y.port) c (retired ys c.observed.local)
+        valid.1 item.0 (valid.4 i y.port item.1) (grind_qf only (id, (expiry x s).0)) in
+    grind_qf only (delay, step, hit)
+
+pub forwarding : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : Controls) (d : PortChange) →
+    port_step b xs s c ≡ Some d → d.phase ≡ Forwarding →
+    (c.observed.learning ≡ true) × (d.fd_while ≡ 0) × (d.role ≡ c.observed.role)
+    × ((d.role ≡ RootPort) ⊎ (d.role ≡ DesignatedPort)) × (c.sync ≡ false) × (c.disputed ≡ false)
+forwarding b xs s c d hit out =
+    let w = (checked b xs s c d hit).4 in
+    let e = w.5 in
+    let clear = retired (advance xs s) c.observed.local in
+    let ok = active d.role w.1.timers c clear (grind_qf only (e, out)) in
+    let safe = no-skip d.role w.1.timers c clear (grind_qf only (e, out)) in
+    (safe.0, grind_qf only (e, safe.1), grind_qf only ok.1, ok.0, ok.4, ok.5)

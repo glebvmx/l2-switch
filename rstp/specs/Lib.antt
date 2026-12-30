@@ -5,6 +5,7 @@ pub mod RootChoice
 pub mod Roles
 pub mod Sync
 pub mod Timers
+pub mod Transitions
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -13,6 +14,7 @@ from Rattle.bpdu.types use Bpdu
 from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Root, Designated
 from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort, Alternate, Backup, Selection
 from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
+from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -276,3 +278,43 @@ advance_time b xs s = cond (leb (length xs) 255 && clocks xs)
     (elim (select_roles b (snapshot (advance xs s))) [
         None ↦ None | Some choice ↦ Some (advance xs s, choice)
     ]) None
+
+abbrev pub retired : List TimedPort → ℕ → Bool
+retired [] id = true
+retired (x ∷ xs) id = (eqb x.port.local id || eqb x.timers.rr_while 0) && retired xs id
+
+abbrev pub eligible : LocalRole → PortTimers → Controls → Bool
+eligible r t c = c.observed.selected && not c.observed.updating &&
+    eqb (role_id r) (role_id c.observed.role) && (eqb (role_id r) 1 || eqb (role_id r) 2) &&
+    not c.sync && not c.disputed && (not c.observed.forwarding || c.observed.learning) &&
+    not (eqb (role_id r) 2 && c.re_root && not (eqb t.rr_while 0))
+
+abbrev pub released : LocalRole → PortTimers → Controls → Bool → Bool
+released r t c clear = eqb t.fd_while 0 || (c.rapid &&
+    cond (eqb (role_id r) 1) (clear && eqb t.rb_while 0) c.agreed)
+
+abbrev pub change : LocalRole → Phase → ℕ → PortChange
+change r mode delay = record { role = r; phase = mode; fd_while = delay; }
+
+abbrev pub decide : LocalRole → PortTimers → Controls → Bool → PortChange
+decide r t c clear =
+    let o = c.observed in
+    cond (eligible r t c)
+        (cond (o.forwarding || (o.learning && released r t c clear))
+            (change r Forwarding 0)
+            (cond (released r t c clear)
+                (change r Learning c.delay)
+                (change r (cond o.learning Learning Discarding) t.fd_while)))
+        (change r Discarding c.delay)
+
+abbrev pub at_port : List TimedPort → List LocalRole → Controls → Bool → Option PortChange
+at_port [] _ c clear = None
+at_port (_ ∷ _) [] c clear = None
+at_port (x ∷ xs) (r ∷ rs) c clear = cond (eqb x.port.local c.observed.local)
+    (Some (decide r x.timers c clear)) (at_port xs rs c clear)
+
+abbrev pub port_step : ℕ → List TimedPort → ℕ → Controls → Option PortChange
+port_step b xs s c = cond (ltb c.delay 256) None (elim (advance_time b xs s) [
+    None ↦ None
+  | Some result ↦ at_port result.0 result.1.roles c (retired result.0 c.observed.local)
+])

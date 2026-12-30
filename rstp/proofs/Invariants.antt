@@ -3,9 +3,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given, confirmed-given,
-    synchronize-given, snapshot-given, advance_time-given
+    synchronize-given, snapshot-given, advance_time-given, retired-given, at_port-given
 from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles, aligned, offered, quiet, requests,
-    snapshot as project_ports, clocks, advance
+    snapshot as project_ports, clocks, advance, retired as all_retired, at_port as find_port
 from RattleGenerated.Prelude use ◌≡◌, ◌++◌, ◌&&◌, ◌||◌
 
 abbrev pub select_root {𝓁} : select_root-given {𝓁, _}
@@ -52,4 +52,15 @@ advance_time = record {
     loop-row = λ s.
         (clocks s.row-iterator ≡ clocks s.rows.now)
         × (s.next ++ advance s.row-iterator s.seconds ≡ advance s.rows.now s.seconds);
+}
+
+abbrev pub retired {𝓁} : retired-given {𝓁, _}
+retired = record {
+    loop-x = λ s. all_retired s.x-iterator s.local ≡ all_retired s.rows.now s.local;
+}
+
+abbrev pub at_port {𝓁} : at_port-given {𝓁, _}
+at_port = record {
+    loop-x = λ s. find_port s.x-iterator s.rest.now s.c s.others_retired
+        ≡ find_port s.rows.now s.roles.now s.c s.others_retired;
 }

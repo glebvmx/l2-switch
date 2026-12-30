@@ -400,3 +400,88 @@ pub fn advance_time(bridge: u64, rows: &[TimedPort], seconds: u32)
     let choice = select_roles(bridge, ports.as_slice())?;
     Some((next, choice))
 }
+
+/// Controller inputs for one non-edge port. Delay is the effective reload
+/// value in BPDU units. Agreement must belong to the current exchange.
+#[derive(Clone, Copy)]
+pub struct Controls {
+    pub observed: Observed,
+    pub delay: u16,
+    pub sync: bool,
+    pub disputed: bool,
+    pub re_root: bool,
+    pub rapid: bool,
+    pub agreed: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Phase { Discarding, Learning, Forwarding }
+
+#[derive(Clone, Copy)]
+pub struct PortChange {
+    pub role: LocalRole,
+    pub phase: Phase,
+    pub fd_while: u32,
+}
+
+fn retired(rows: &[TimedPort], local: u16) -> bool
+    ensures { result ≡ specs.retired rows.now local }
+{
+    for &x in rows {
+        if x.port.local != local && x.timers.rr_while != 0 { return false; }
+    }
+    true
+}
+
+fn decide(role: LocalRole, t: Timers, c: Controls, others_retired: bool) -> PortChange
+    ensures { result ≡ specs.decide role t c others_retired }
+{
+    let o = c.observed;
+    let id = role_id(role);
+    let delay = c.delay as u32;
+    // A role change or unresolved conflict requires a fresh discard round.
+    if !o.selected || o.updating || id != role_id(o.role) || (id != 1 && id != 2)
+        || c.sync || c.disputed || (o.forwarding && !o.learning)
+        || (id == 2 && c.re_root && t.rr_while != 0) {
+        return PortChange { role, phase: Phase::Discarding, fd_while: delay };
+    }
+    if o.forwarding {
+        return PortChange { role, phase: Phase::Forwarding, fd_while: 0 };
+    }
+    let fast = if id == 1 { others_retired && t.rb_while == 0 } else { c.agreed };
+    if t.fd_while != 0 && !(c.rapid && fast) {
+        let phase = if o.learning { Phase::Learning } else { Phase::Discarding };
+        return PortChange { role, phase, fd_while: t.fd_while };
+    }
+    if o.learning {
+        PortChange { role, phase: Phase::Forwarding, fd_while: 0 }
+    } else {
+        PortChange { role, phase: Phase::Learning, fd_while: delay }
+    }
+}
+
+fn at_port(rows: &[TimedPort], roles: &[LocalRole], c: Controls, others_retired: bool)
+    -> Option<PortChange>
+    ensures { result ≡ specs.at_port rows.now roles.now c others_retired }
+{
+    let mut rest = roles;
+    for &x in rows {
+        let (role, tail) = rest.split_first()?;
+        if x.port.local == c.observed.local {
+            return Some(decide(*role, x.timers, c, others_retired));
+        }
+        rest = tail;
+    }
+    None
+}
+
+/// Advance the snapshot, then request at most one phase change for one port.
+/// The caller confirms the actual phase before supplying the next observation.
+pub fn port_step(bridge: u64, rows: &[TimedPort], seconds: u32, c: Controls) -> Option<PortChange>
+    ensures { result ≡ specs.port_step bridge rows.now seconds c }
+{
+    if c.delay < 256 { return None; }
+    let (next, choice) = advance_time(bridge, rows, seconds)?;
+    let clear = retired(next.as_slice(), c.observed.local);
+    at_port(next.as_slice(), choice.roles.as_slice(), c, clear)
+}

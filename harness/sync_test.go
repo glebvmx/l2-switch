@@ -15,18 +15,22 @@ type observation struct {
 	learn, forward     bool
 }
 
+func (o observation) appendTo(req *encoder) {
+	req.short(o.local)
+	req.octet(o.role)
+	req.flag(o.selected)
+	req.flag(o.updating)
+	req.flag(o.learn)
+	req.flag(o.forward)
+}
+
 func syncRequest(bridge uint64, ports []rolePort, target uint16, obs []observation) []byte {
 	req := encoder{buf: roleRequest(bridge, ports)}
 	req.buf[0] = 12
 	req.short(target)
 	req.short(uint16(len(obs)))
 	for _, o := range obs {
-		req.short(o.local)
-		req.octet(o.role)
-		req.flag(o.selected)
-		req.flag(o.updating)
-		req.flag(o.learn)
-		req.flag(o.forward)
+		o.appendTo(&req)
 	}
 	return req.buf
 }
