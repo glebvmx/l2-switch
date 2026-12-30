@@ -14,20 +14,24 @@ type rolePort struct {
 	enabled, stored bool
 }
 
+func (p rolePort) appendPort(req *encoder) {
+	req.flag(p.enabled)
+	if p.stored {
+		p.appendTo(req)
+	} else {
+		req.short(p.local)
+		req.word(p.cost)
+		req.short(0)
+	}
+}
+
 func roleRequest(bridge uint64, ports []rolePort) []byte {
 	var req encoder
 	req.octet(11)
 	req.wide(bridge)
 	req.short(uint16(len(ports)))
 	for _, p := range ports {
-		req.flag(p.enabled)
-		if p.stored {
-			p.appendTo(&req)
-		} else {
-			req.short(p.local)
-			req.word(p.cost)
-			req.short(0)
-		}
+		p.appendPort(&req)
 	}
 	return req.buf
 }

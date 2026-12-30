@@ -162,6 +162,7 @@ enum Command<'a> {
     SelectRoot(u64, Vec<Advertisement<'a>>),
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
     Synchronize(u64, Vec<(bool, Advertisement<'a>)>, u16, Vec<rstp::Observed>),
+    TickRstp(u64, u32, Vec<(bool, Advertisement<'a>, rstp::Timers)>),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -200,6 +201,14 @@ fn observed(input: &mut &[u8]) -> Option<rstp::Observed> {
     })
 }
 
+fn timers(input: &mut &[u8]) -> Option<rstp::Timers> {
+    Some(rstp::Timers {
+        hello_when: word(input)?, tc_while: word(input)?, fd_while: word(input)?,
+        rcvd_info_while: word(input)?, rr_while: word(input)?, rb_while: word(input)?,
+        mdelay_while: word(input)?, edge_delay_while: word(input)?, tx_count: word(input)?,
+    })
+}
+
 // Parse the full command before transferring ownership of the current state.
 fn request(mut input: &[u8]) -> Option<Command<'_>> {
     let command = match byte(&mut input)? {
@@ -235,6 +244,17 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             let mut obs = Vec::new();
             for _i in 0..count { obs.push(observed(&mut input)?); }
             Command::Synchronize(bridge, rows, target, obs)
+        }
+        13 => {
+            let bridge = wide(&mut input)?;
+            let seconds = word(&mut input)?;
+            let count = short(&mut input)?;
+            if count > MAX_PORTS { return None; }
+            let mut rows = Vec::new();
+            for _i in 0..count {
+                rows.push((flag(&mut input)?, advertisement(&mut input)?, timers(&mut input)?));
+            }
+            Command::TickRstp(bridge, seconds, rows)
         }
         _ => return None,
     };
@@ -380,17 +400,14 @@ fn select_root(state: &State, bridge: u64, rows: &[Advertisement<'_>]) -> Vec<u8
     out
 }
 
+fn decode_port(enabled: bool, a: &Advertisement<'_>) -> Option<rstp::PortInfo> {
+    let info = if a.bytes.is_empty() { None } else { Some(rstp::decode(a.bytes)?) };
+    Some(rstp::PortInfo { local: a.local, enabled, cost: a.cost, info })
+}
+
 fn port_info(rows: &[(bool, Advertisement<'_>)]) -> Option<Vec<rstp::PortInfo>> {
     let mut ports = Vec::new();
-    for row in rows {
-        let a = &row.1;
-        let info = if a.bytes.is_empty() {
-            None
-        } else {
-            Some(rstp::decode(a.bytes)?)
-        };
-        ports.push(rstp::PortInfo { local: a.local, enabled: row.0, cost: a.cost, info });
-    }
+    for row in rows { ports.push(decode_port(row.0, &row.1)?); }
     Some(ports)
 }
 
@@ -412,6 +429,34 @@ fn synchronize(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)], t
     let mut out = header(state, true, 0);
     out.push(if plan.ready { 1 } else { 0 });
     for &discard in plan.discard.as_slice() { out.push(if discard { 1 } else { 0 }); }
+    out
+}
+
+fn tick_rstp(state: &State, bridge: u64, seconds: u32,
+    rows: &[(bool, Advertisement<'_>, rstp::Timers)]) -> Vec<u8> {
+    let mut input = Vec::new();
+    for row in rows {
+        let Some(port) = decode_port(row.0, &row.1) else { return header(state, false, 0); };
+        input.push(rstp::TimedPort { port, timers: row.2 });
+    }
+    let Some((next, choice)) = rstp::advance_time(bridge, input.as_slice(), seconds) else {
+        return header(state, false, 0);
+    };
+    let mut out = header(state, true, 0);
+    report_vector(&mut out, choice.root);
+    for &role in choice.roles.as_slice() { out.push(rstp::role_id(role)); }
+    for x in input.as_slice() {
+        let limit = match x.port.info { Some(m) => rstp::info_lifetime(m), None => 0 };
+        out.extend_from_bytes(&limit.to_be_bytes());
+    }
+    for x in next.as_slice() {
+        out.push(match x.port.info { Some(_) => 1, None => 0 });
+        let t = x.timers;
+        for n in [t.hello_when, t.tc_while, t.fd_while, t.rcvd_info_while, t.rr_while,
+                  t.rb_while, t.mdelay_while, t.edge_delay_while, t.tx_count] {
+            out.extend_from_bytes(&n.to_be_bytes());
+        }
+    }
     out
 }
 
@@ -445,6 +490,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         }
         Command::Synchronize(bridge, rows, target, obs) => {
             let out = synchronize(&state, bridge, rows.as_slice(), target, obs.as_slice());
+            return Some((state, out));
+        }
+        Command::TickRstp(bridge, seconds, rows) => {
+            let out = tick_rstp(&state, bridge, seconds, rows.as_slice());
             return Some((state, out));
         }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),

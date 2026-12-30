@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Strict, unpadded RST BPDU payload. The caller owns LLC and timer policy.
+//! RST BPDU payload, selection, synchronization and explicit port timers.
 //! Adapted from the field layout in rattler-stp v0.1.0, codec/src/lib.rt.
 #![total]
 
@@ -301,4 +301,102 @@ pub fn synchronize(bridge: u64, target: u16, ports: &[PortInfo], obs: &[Observed
         if pending { ready = false; }
     }
     Some(SyncPlan { ready, discard })
+}
+
+/// Durations use BPDU units (1/256 second). tx_count counts transmissions.
+#[derive(Clone, Copy)]
+pub struct Timers {
+    pub hello_when: u32,
+    pub tc_while: u32,
+    pub fd_while: u32,
+    pub rcvd_info_while: u32,
+    pub rr_while: u32,
+    pub rb_while: u32,
+    pub mdelay_while: u32,
+    pub edge_delay_while: u32,
+    pub tx_count: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct TimedPort {
+    pub port: PortInfo,
+    pub timers: Timers,
+}
+
+/// Initial rcvdInfoWhile after recording a message. Round half seconds up.
+pub fn info_lifetime(m: Bpdu) -> u32
+    ensures { result ≡ specs.info_lifetime m }
+{
+    let next_age = ((m.age as u32) + 256 + 128) / 256 * 256;
+    if next_age > (m.max_age as u32) { return 0; }
+    let hello = if m.hello < 256 { 256u32 } else { m.hello as u32 };
+    3 * hello
+}
+
+fn remaining(value: u32, elapsed: u64) -> u32
+    ensures { result ≡ value - elapsed }
+{
+    if elapsed >= (value as u64) { 0 } else { value - (elapsed as u32) }
+}
+
+/// Batch consecutive one-second ticks only when no other machine acts.
+pub fn tick(t: Timers, seconds: u32) -> Timers
+    ensures { result ≡ specs.tick t seconds }
+{
+    let elapsed = (seconds as u64) * 256;
+    Timers {
+        hello_when: remaining(t.hello_when, elapsed),
+        tc_while: remaining(t.tc_while, elapsed),
+        fd_while: remaining(t.fd_while, elapsed),
+        rcvd_info_while: remaining(t.rcvd_info_while, elapsed),
+        rr_while: remaining(t.rr_while, elapsed),
+        rb_while: remaining(t.rb_while, elapsed),
+        mdelay_while: remaining(t.mdelay_while, elapsed),
+        edge_delay_while: remaining(t.edge_delay_while, elapsed),
+        tx_count: remaining(t.tx_count, seconds as u64),
+    }
+}
+
+fn consistent(row: TimedPort) -> bool
+    ensures { result ≡ specs.consistent row }
+{
+    let p = row.port;
+    let left = row.timers.rcvd_info_while;
+    let Some(info) = p.info else { return left == 0; };
+    p.enabled && admissible(0, Received { local: p.local, cost: p.cost, info })
+        && left <= info_lifetime(info)
+}
+
+fn elapse(row: TimedPort, seconds: u32) -> TimedPort
+    ensures { result ≡ specs.elapse row seconds }
+{
+    let timers = tick(row.timers, seconds);
+    let mut port = row.port;
+    if timers.rcvd_info_while == 0 { port.info = None; }
+    TimedPort { port, timers }
+}
+
+/// Project the resulting ports for a fresh synchronization check.
+pub fn snapshot(rows: &[TimedPort]) -> Vec<PortInfo>
+    ensures { result ≡ specs.snapshot rows.now }
+{
+    let mut ports = Vec::new();
+    for &row in rows { ports.push(row.port); }
+    ports
+}
+
+/// Expire all messages before election. No implicit timer refresh or activation.
+pub fn advance_time(bridge: u64, rows: &[TimedPort], seconds: u32)
+    -> Option<(Vec<TimedPort>, Selection)>
+    ensures { result ≡ specs.advance_time bridge rows.now seconds }
+{
+    if rows.len() > 255 { return None; }
+    let mut next = Vec::new();
+    for &row in rows {
+        if !consistent(row) { return None; }
+        next.push(elapse(row, seconds));
+    }
+    let ports = snapshot(next.as_slice());
+    let choice = select_roles(bridge, ports.as_slice())?;
+    Some((next, choice))
 }

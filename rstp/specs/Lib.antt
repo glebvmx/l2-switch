@@ -4,14 +4,15 @@ pub mod Priority
 pub mod RootChoice
 pub mod Roles
 pub mod Sync
+pub mod Timers
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, leb, ltb, not, true, ℕ,
-    ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
+    ◌&&◌, ◌||◌, ◌++◌, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
 from Rattle.bpdu.types use Bpdu
 from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Root, Designated
 from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort, Alternate, Backup, Selection
-from Rattle.rstp.types use Observed, SyncPlan
+from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -224,3 +225,54 @@ synchronize b t ps os = elim (select_roles b ps) [
   | Some s ↦ cond (confirmed b t ps s.roles os)
         (Some (record { ready = quiet os; discard = requests os; })) None
 ]
+
+abbrev pub info_lifetime : Bpdu → ℕ
+info_lifetime m = cond (leb ((m.age + 384) / 256 * 256) m.max_age)
+    (3 * cond (ltb m.hello 256) 256 m.hello) 0
+
+abbrev pub tick : PortTimers → ℕ → PortTimers
+tick t s = record {
+    hello_when = t.hello_when - s * 256;
+    tc_while = t.tc_while - s * 256;
+    fd_while = t.fd_while - s * 256;
+    rcvd_info_while = t.rcvd_info_while - s * 256;
+    rr_while = t.rr_while - s * 256;
+    rb_while = t.rb_while - s * 256;
+    mdelay_while = t.mdelay_while - s * 256;
+    edge_delay_while = t.edge_delay_while - s * 256;
+    tx_count = t.tx_count - s;
+}
+
+abbrev pub consistent : TimedPort → Bool
+consistent x = elim x.port.info [
+    None ↦ eqb x.timers.rcvd_info_while 0
+  | Some m ↦ x.port.enabled && admissible 0 (received x.port m) &&
+        leb x.timers.rcvd_info_while (info_lifetime m)
+]
+
+abbrev pub elapse : TimedPort → ℕ → TimedPort
+elapse x s = record {
+    timers = tick x.timers s;
+    port = record {
+        local = x.port.local; cost = x.port.cost; enabled = x.port.enabled;
+        info = cond (leb x.timers.rcvd_info_while (s * 256)) None x.port.info;
+    };
+}
+
+abbrev pub snapshot : List TimedPort → List PortInfo
+snapshot [] = []
+snapshot (x ∷ xs) = x.port ∷ snapshot xs
+
+abbrev pub clocks : List TimedPort → Bool
+clocks [] = true
+clocks (x ∷ xs) = consistent x && clocks xs
+
+abbrev pub advance : List TimedPort → ℕ → List TimedPort
+advance [] s = []
+advance (x ∷ xs) s = elapse x s ∷ advance xs s
+
+abbrev pub advance_time : ℕ → List TimedPort → ℕ → Option (List TimedPort × Selection)
+advance_time b xs s = cond (leb (length xs) 255 && clocks xs)
+    (elim (select_roles b (snapshot (advance xs s))) [
+        None ↦ None | Some choice ↦ Some (advance xs s, choice)
+    ]) None

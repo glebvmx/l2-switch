@@ -1,0 +1,116 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Some, [], length, true, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌,
+    ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from Rattle.bpdu.types use Bpdu
+from Rattle.rstp.types use Timers, TimedPort, Selection, Observed, SyncPlan, PortInfo, LocalRole
+from Rattle.rstp.specs use info_lifetime, tick, clocks, elapse, advance,
+    snapshot, select_roles, advance_time, synchronize, proposal
+use Rattle.rstp.specs.Sync as sync
+from native.List use get_elem?
+from std.Path use ap, refl
+
+-- Independent quotient/remainder form of the rounded age test.
+pub lifetime : (m : Bpdu) →
+    let seconds = m.age / 256 + 1 in
+    (m.age % 256 < 128 → (info_lifetime m ≡ 0 → m.max_age < seconds * 256)
+        × (m.max_age < seconds * 256 → info_lifetime m ≡ 0))
+    × (128 ≤ m.age % 256 → (info_lifetime m ≡ 0 → m.max_age < (seconds + 1) * 256)
+        × (m.max_age < (seconds + 1) * 256 → info_lifetime m ≡ 0))
+lifetime m = (λ low. (λ expired. grind_qf, λ too_old. grind_qf),
+    λ high. (λ expired. grind_qf, λ too_old. grind_qf))
+
+pub interval : (m : Bpdu) → m.hello < 65536 → 0 < info_lifetime m →
+    (768 ≤ info_lifetime m) × (info_lifetime m ≤ 196605)
+    × (256 ≤ m.hello → info_lifetime m ≡ 3 * m.hello)
+    × (m.hello < 256 → info_lifetime m ≡ 768)
+interval m width live = (grind_qf, grind_qf, λ big. grind_qf, λ small. grind_qf)
+
+pub countdown : (n s : ℕ) →
+    (n - s * 256 ≤ n) × (n - s * 256 ≡ 0 → n ≤ s * 256)
+    × (n ≤ s * 256 → n - s * 256 ≡ 0)
+    × (s * 256 < n → n - s * 256 + s * 256 ≡ n)
+countdown n s = (omega, λ zeroed. omega, λ expired. omega, λ live. omega)
+
+pub tick-add : (t : Timers) (a b : ℕ) → tick (tick t a) b ≡ tick t (a + b)
+tick-add t a b = grind_qf
+
+pub elapse-add : (x : TimedPort) (a b : ℕ) → elapse (elapse x a) b ≡ elapse x (a + b)
+elapse-add x a b = grind_qf only (tick-add x.timers a b)
+
+-- No refresh, transmission or intervening state machine action.
+pub batch : (xs : List TimedPort) (a b : ℕ) →
+    advance (advance xs a) b ≡ advance xs (a + b)
+batch [] a b = refl
+batch (x ∷ xs) a b = λ i. elapse-add x a b i ∷ batch xs a b i
+
+pub preserved : (xs : List TimedPort) (s : ℕ) →
+    clocks xs ≡ true → clocks (advance xs s) ≡ true
+preserved [] s ok = refl
+preserved (x ∷ xs) s ok =
+    let tail = preserved xs s (grind_qf only ok) in
+    grind_qf only (ok, tail)
+
+pub size : (xs : List TimedPort) (s : ℕ) → length (advance xs s) ≡ length xs
+size [] s = refl
+size (x ∷ xs) s = ap suc (size xs s)
+
+pub position : (xs : List TimedPort) (s i : ℕ) (x : TimedPort) →
+    get_elem? xs i ≡ Some x →
+    (get_elem? (advance xs s) i ≡ Some (elapse x s))
+    × (get_elem? (snapshot (advance xs s)) i ≡ Some (elapse x s).port)
+position [] s i x at = absurd (grind_qf only at)
+position (a ∷ xs) s zero x at = (grind_qf only at, grind_qf only at)
+position (a ∷ xs) s (suc i) x at = position xs s i x at
+
+pub expiry : (x : TimedPort) (s : ℕ) →
+    let y = elapse x s in
+    (y.port.local ≡ x.port.local) × (y.port.cost ≡ x.port.cost) × (y.port.enabled ≡ x.port.enabled)
+    × (x.timers.rcvd_info_while ≤ s * 256 → y.port.info ≡ None)
+    × (s * 256 < x.timers.rcvd_info_while → y.port.info ≡ x.port.info)
+expiry x s = (refl, refl, refl, λ expired. grind_qf, λ live. grind_qf)
+
+pub reelect : (b : ℕ) (xs : List TimedPort) (s : ℕ) (ys : List TimedPort) (c : Selection) →
+    advance_time b xs s ≡ Some (ys, c) →
+    (length xs ≤ 255) × (clocks xs ≡ true) × (ys ≡ advance xs s)
+    × (select_roles b (snapshot ys) ≡ Some c)
+reelect b xs s ys c hit = (grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit)
+
+pub complete : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : Selection) →
+    length xs ≤ 255 → clocks xs ≡ true → select_roles b (snapshot (advance xs s)) ≡ Some c →
+    advance_time b xs s ≡ Some (advance xs s, c)
+complete b xs s c count ok elected = grind_qf only (count, ok, elected)
+
+pub two-steps : (b : ℕ) (xs ys zs : List TimedPort) (u v : ℕ) (c d : Selection) →
+    advance_time b xs u ≡ Some (ys, c) → advance_time b ys v ≡ Some (zs, d) →
+    advance_time b xs (u + v) ≡ Some (zs, d)
+two-steps b xs ys zs u v c d one two =
+    let first = reelect b xs u ys c one in
+    let last = reelect b ys v zs d two in
+    let end : zs ≡ advance xs (u + v) = grind_qf only (first.2, last.2, batch xs u v) in
+    let result = complete b xs (u + v) d first.0 first.1 (grind_qf only (end, last.3)) in
+    grind_qf only (end, result)
+
+-- A later synchronization round must have a surviving source in the
+-- original timed rows. Expired Proposals cannot justify readiness.
+survived : (b : ℕ) (xs : List TimedPort) (s i : ℕ) (p : PortInfo) (r : LocalRole) →
+    get_elem? (snapshot (advance xs s)) i ≡ Some p → proposal b p r ≡ true →
+    (x : TimedPort) × (get_elem? xs i ≡ Some x) × (x.port.local ≡ p.local)
+    × (s * 256 < x.timers.rcvd_info_while) × (x.port.info ≡ p.info)
+survived b [] s i p r at offered = absurd (grind_qf only at)
+survived b (x ∷ xs) s zero p r at offered =
+    (x, refl, grind_qf only at, grind_qf only (at, offered), grind_qf only (at, offered))
+survived b (x ∷ xs) s (suc i) p r at offered = survived b xs s i p r at offered
+
+pub proposal-live : (b t : ℕ) (xs ys : List TimedPort) (s : ℕ) (c : Selection)
+    (os : List Observed) (plan : SyncPlan) → advance_time b xs s ≡ Some (ys, c) →
+    synchronize b t (snapshot ys) os ≡ Some plan →
+    (i : ℕ) × (x : TimedPort) × (get_elem? xs i ≡ Some x)
+    × (x.port.local ≡ t) × (s * 256 < x.timers.rcvd_info_while)
+proposal-live b t xs ys s c os plan step hit =
+    let end = (reelect b xs s ys c step).2 in
+    let valid = sync.checked b t (snapshot ys) os plan hit in
+    let w = sync.source b t (snapshot ys) valid.0.roles valid.3 in
+    let x = survived b xs s w.0 w.1 w.2 (grind_qf only (end, w.3)) w.6 in
+    (w.0, x.0, x.1, grind_qf only (x.2, w.5), x.3)

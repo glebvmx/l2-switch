@@ -20,7 +20,7 @@ func rstpHeader(s Response, accept bool) encoder {
 	return e
 }
 
-func checkRSTPReply(t *testing.T, c *Client, body, want []byte) {
+func checkRSTPReply(t *testing.T, c *Client, body, want []byte) []byte {
 	t.Helper()
 	request := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
 	request = append(request, body...)
@@ -35,6 +35,7 @@ func checkRSTPReply(t *testing.T, c *Client, body, want []byte) {
 	if _, err := io.ReadFull(c.output, got); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("RSTP %x reply %x, want %x (%v)", body, got, want, err)
 	}
+	return got
 }
 
 // Exercise the linked codec while the bridge holds an active configuration
@@ -102,6 +103,7 @@ func checkRSTP(t *testing.T, c *Client, state Response) {
 	checkRoots(t, c, state, [36]byte(packet))
 	checkRoles(t, c, state, [36]byte(packet))
 	checkSync(t, c, state, [36]byte(packet))
+	checkTimers(t, c, state, [36]byte(packet))
 }
 
 // Network byte order lets the oracle compare the complete keys as strings
