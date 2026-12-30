@@ -13,7 +13,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 
 ## Later work
 
-- Indexed FDB with proved collision handling and a measured comparison to the first table.
+- Indexed FDB. The [chain projection and collision proofs](PROOFS.md#indexed-fdb-research-after-v010) cover the list model. Next, maintain the index in Rattler, prove its consistency with ordered snapshots and compare it with the linear table on the same workloads.
 - RSTP and topology changes, followed by a separate study of network-wide loop freedom.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

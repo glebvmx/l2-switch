@@ -35,7 +35,7 @@ grep -Fxq 'found 1 error' "$log"
 go test -trimpath -mod=readonly -count=1 -v ./harness ./sim | tee "$out/traces.log"
 ! grep -Eq '^[[:space:]]*--- SKIP:' "$out/traces.log" || exit 1
 grep -Fq 'first seed 1, 1000 traces, 51000 individual transitions and snapshots' "$out/traces.log"
-for name in DriverStream Differential Wire ManagementAndFDB ACL Topology; do
+for name in DriverStream Differential Wire ManagementAndFDB FDBCollisions ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
 

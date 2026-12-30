@@ -1,4 +1,5 @@
 pub mod Lemmas
+pub mod Index
 
 from Rattle.fdb.types use Entry, Expired, Key, Port, Removal
 from RattleGenerated.Prelude use

@@ -25,6 +25,19 @@ The library functions carry total Rattler contracts. The [bridge entry point](br
 
 The `Path` witness never refers to a produced output. It uses the shared VLAN classifier, ACL, address filter and learned-table semantics. Its eligibility formula expands the forwarding gates independently of the output loop. The constructive theorem `sufficient` takes a configured index and a path and returns an output index. Together with strict order this rules out both a drop-all implementation and duplicate copies.
 
+## Indexed FDB research after v0.1.0
+
+[Index.antt](fdb/specs/Index.antt) defines 257 ordered chains. The bucket number is `((MAC mod 257) + VID) mod 257`. A lookup still compares both fields.
+
+| Declaration | Scope |
+|---|---|
+| `slot-bound` | For all natural VID and MAC values the slot is below 257. |
+| `chain-find` | Searching the selected chain returns the same first entry or miss as searching the entire list. This holds even with collisions and duplicate keys. |
+| `chain-kept` | Projecting a chain commutes with removal by key, port or expiration. |
+| `chain-updated` | An accepted write updates just its selected chain. The global capacity decision remains in `learned`. |
+
+The executable still uses the linear FDB. These results cover the mathematical projection only. A stored index needs a separate invariant connecting its contents to that projection. [TestFDBCollisions](sim/boundaries_test.go) records the expected outputs and ordered snapshots against the Go oracle.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

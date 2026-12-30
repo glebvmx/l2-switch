@@ -1,0 +1,58 @@
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.fdb.specs use find, kept, stays, updated
+from Rattle.fdb.types use Entry, Key, Removal
+from RattleGenerated.Prelude use
+    List, [], cond, eqb, refl, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌
+
+-- Reduce the MAC before adding the VID so even a u64 MAC need not wrap.
+abbrev pub slot : (vid mac : ℕ) → ℕ
+slot vid mac = (mac % 257 + vid) % 257
+
+pub slot-bound : (vid mac : ℕ) → slot vid mac < 257
+slot-bound vid mac = omega
+
+-- Preserve the insertion order within each collision chain.
+abbrev pub chain : ℕ → List Entry → List Entry
+chain _ [] = []
+chain b (e ∷ xs) = cond (eqb (slot e.vid e.mac) b) (e ∷ chain b xs) (chain b xs)
+
+-- No injectivity or uniqueness premise. Even the first hit in a list with
+-- duplicate keys must agree, including its port and timestamp.
+pub chain-find : (vid mac : ℕ) (xs : List Entry)
+    → find vid mac (chain (slot vid mac) xs) ≡ find vid mac xs
+chain-find _ _ [] = refl
+chain-find vid mac (e ∷ xs) =
+    let tail = chain-find vid mac xs in
+    by_bool (eqb (slot e.vid e.mac) (slot vid mac))
+      (λ yes. rw yes (grind_qf only tail))
+      λ no. rw no (grind_qf only (no, tail))
+
+-- Covers expiry, key removal and port removal.
+pub chain-kept : (b : ℕ) (rule : Removal) (xs : List Entry)
+    → chain b (kept rule xs) ≡ kept rule (chain b xs)
+chain-kept _ _ [] = refl
+chain-kept b rule (e ∷ xs) =
+    let tail = chain-kept b rule xs in
+    by_bool (stays rule e)
+      (λ keep. by_bool (eqb (slot e.vid e.mac) b)
+          (λ yes. rw (keep, yes) (grind_qf only (keep, tail)))
+          λ no. rw (keep, no) tail)
+      λ drop. by_bool (eqb (slot e.vid e.mac) b)
+          (λ yes. rw (drop, yes) (grind_qf only (drop, tail)))
+          λ no. rw (drop, no) tail
+
+-- The capacity decision stays global. Once a write is accepted, only
+-- its own chain needs to change, including on a MAC move.
+pub chain-updated : (b : ℕ) (fresh : Entry) (xs : List Entry)
+    → chain b (updated fresh xs)
+        ≡ cond (eqb (slot fresh.vid fresh.mac) b) (updated fresh (chain b xs)) (chain b xs)
+chain-updated b fresh [] = grind_qf
+chain-updated b fresh (e ∷ xs) =
+    let tail = chain-updated b fresh xs in
+    by_bool (stays (Key fresh.vid fresh.mac) e)
+      (λ keep. by_bool (eqb (slot e.vid e.mac) b)
+          (λ yes. rw (keep, yes) (grind_qf only (keep, yes, tail)))
+          λ no. rw (keep, no) tail)
+      λ drop. by_bool (eqb (slot e.vid e.mac) b)
+          (λ yes. rw (drop, yes) (grind_qf only (drop, yes, tail)))
+          λ no. rw (drop, no) tail

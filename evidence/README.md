@@ -7,7 +7,7 @@ The development checkpoint is [3f32bbb7b6c1731e2bc07368a44594a98f24a0cb](https:/
 | Toolchain | [Six original inputs](../ci/inputs.sha256) matched, including both Control A executables and both released library archives |
 | Standalone AnTT | `accepted`, 3,618 declarations across 122 modules including dependencies, no rejected declarations or unchecked libraries, zero trusted assumptions in `trust.assumed` |
 | Native arithmetic | `trust.clean=false` with the declared `nat` extension. The checker trusts native arithmetic. [Report checks](../ci/report/main.go) enforce the expected extension and reject reported assumptions |
-| Rattler | [Eight probe digests](../ci/proofs.sha256) and [31 switch digests](../ci/switch.sha256) matched. The latter include theorem, typing and contract objects, compiled AnTT modules, and the linked driver theorem and verdict |
+| Rattler | [Eight probe digests](../ci/proofs.sha256) and [31 switch digests](https://github.com/glebvmx/rattler-switch/blob/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb/ci/switch.sha256) matched. The latter include theorem, typing and contract objects, compiled AnTT modules, and the linked driver theorem and verdict |
 | Linked client | Executable and verdict byte-identical, SHA-256 `2e95bec0cb17776dca53afc53ebc9fa71bef188205438ac256da626c5f314e9e`. No listed foreign axioms. The executable was unchanged by the later mathematical lemmas |
 | Negative checks | Expected rejection of a false interval endpoint and of delivery between two isolated ports at the selected goals |
 | Harness | All 1,000 seeds, 51,000 transitions and complete FDB snapshots matched. Seven topology fixtures plus wire, management, ACL and stream cases passed without skips |

@@ -88,6 +88,38 @@ func TestACL(t *testing.T) {
 	verify(t, start(t), "ACL", events)
 }
 
+func TestFDBCollisions(t *testing.T) {
+	cfg := h.Config{Capacity: 4, TTL: 10, Ports: []h.Port{
+		access(1, 1), access(2, 1), access(3, 258),
+		trunk(4, nil, 1, 258), trunk(5, nil, 1, 258),
+	}}
+	// 02:00:00:00:00:01 is -1 modulo 257. Changing either the MAC
+	// or the VID by 257 keeps slot zero. The adjacent MAC hits slot 256.
+	a := host(1)
+	b := [6]byte{2, 0, 0, 0, 1, 2}
+	miss := [6]byte{2, 0, 0, 0, 2, 3}
+	last := host(0)
+	events := []event{
+		apply(0, cfg), update(1, 1, forwarding(cfg)),
+		rx(1, frame(a, broadcast, nil, 0x806, nil)),
+		rx(2, frame(b, a, nil, 0x806, nil)),
+		rx(3, frame(a, broadcast, nil, 0x806, nil)),
+		rx(4, frame(last, b, h.U16(1), 0x806, nil)),
+		rx(5, frame(miss, a, h.U16(258), 0x806, nil)), // full miss, hit VLAN 258
+		rx(5, frame(miss, a, h.U16(1), 0x806, nil)),   // same MAC on VLAN 1
+		rx(5, frame(miss, last, h.U16(1), 0x806, nil)),
+		tick(1), rx(4, frame(a, miss, h.U16(1), 0x806, nil)), // move and flood
+		rx(4, frame(miss, a, h.U16(1), 0x806, nil)), // suppressed hit
+		rx(5, frame(miss, b, h.U16(1), 0x806, nil)),
+		tick(10), // only the moved entry survives
+		rx(2, frame(b, a, nil, 0x806, nil)),
+		tick(11), rx(2, frame(b, a, nil, 0x806, nil)), // now a miss
+		apply(1, cfg), update(2, 1, forwarding(cfg)),
+		rx(1, frame(a, b, nil, 0x806, nil)),
+	}
+	verify(t, start(t), "FDB collisions", events)
+}
+
 func TestManagementAndFDB(t *testing.T) {
 	cfg := h.Config{Capacity: 2, TTL: 300, Ports: []h.Port{
 		access(1, 10), access(2, 10), trunk(3, nil, 10, 20), access(4, 20),
