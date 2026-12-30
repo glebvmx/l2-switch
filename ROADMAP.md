@@ -19,6 +19,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Proposal synchronization](PROOFS.md#rstp-synchronization) checks observed port states. [Port timers](PROOFS.md#rstp-timers) expire stored messages before reelection.
   - [Port state transitions](PROOFS.md#rstp-port-state-transitions) model one request after expiry and role selection. [Topology change signals](PROOFS.md#rstp-topology-change-signals) cover detection, receipt, propagation and `tcWhile` on one confirmed port.
   - [Propagation and FDB flush targets](PROOFS.md#rstp-topology-change-targets) are selected per source from a coherent snapshot. Execution remains with the controller.
-  - [IEEE 802.3 and LLC framing](PROOFS.md#rst-bpdu-framing) preserves the RST BPDU and capture padding. Next, define reception policy and the conditions for updating stored port information. Study network-wide loop freedom independently.
+  - [IEEE 802.3 and LLC framing](PROOFS.md#rst-bpdu-framing) preserves the RST BPDU and capture padding. [Reception](PROOFS.md#rstp-reception) handles expiry, replacement and refresh on one port.
+  - Next, combine one reception with timer expiry across the full snapshot and reselect roles atomically. Check the target ID, account for elapsed time exactly once and reject the whole step on an invalid election. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

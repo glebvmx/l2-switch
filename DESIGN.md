@@ -125,6 +125,26 @@ Carry the returned timed rows into the next tick. Use `rstp::snapshot` on those 
 
 The caller supplies elapsed whole seconds, drives refresh and schedules other protocol actions. Batch ticks only across intervals with no intervening action. No timer is automatically reloaded, no BPDU is sent and no link is activated. The data path's FDB clock is separate.
 
+## RSTP reception
+
+`rstp::receive_info(row, seconds, bytes)` updates the received Designated information on one port. The controller supplies the port, elapsed whole seconds and one [capture](#rst-bpdu-framing). A zero local port number, zero cost on an enabled port or a row inconsistent with the [timer rules](#port-timers) returns `None` even if the old message would expire. A valid row advances first. A message with 256 units left is gone when a frame arrives one second later.
+
+Only an enabled port can record a frame. This profile requires a nonzero individual source MAC, a valid frame and BPDU, the Designated role, a nonzero advertised port number, Message Age below Max Age and a positive initial lifetime. A failed check gives `Ignored` and leaves the advanced row intact. The source MAC need not match the sending Bridge ID.
+
+For an eligible message, apply these rules in order. The comparison follows [IEEE 802.1D-2004 §§17.6 and 17.21.8](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038) for received information.
+
+| Condition after expiry | Action |
+|---|---|
+| No received information remains | Recorded |
+| The four advertised priority fields and all four raw timer fields match | Repeated |
+| The incoming [message vector](#advertised-roles-and-priority-vectors) is better | Recorded |
+| The sender has the same bridge address (low 48 bits) and port number (low 12 bits) | Recorded |
+| Otherwise | Ignored |
+
+Both Recorded and Repeated replace the stored BPDU, including flags, and reload only `rcvd_info_while`. A change of sender priority alone can therefore replace a better old vector. The model preserves raw Hello Time for comparison and clamps it only when computing lifetime.
+
+The controller schedules events and owns the complete snapshot. It must advance other ports over the same interval, reselect roles, check path cost overflow and invalidate stale observations before acting. This step compares only received records. It does not arbitrate with locally generated information, authenticate peers, process other BPDU roles, trigger TC or Proposal actions, or enable forwarding.
+
 ## Port state transitions
 
 `rstp::port_step(bridge, rows, seconds, controls)` evaluates one non-edge port. It runs the [timer step](#port-timers) first, then looks up the observation's full Port ID in the updated snapshot. An invalid snapshot, an absent target or an effective reload delay below one second (256 units) returns `None`. Success returns the newly selected role, requested phase and next `fd_while`.

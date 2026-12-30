@@ -81,6 +81,19 @@ The [AnTT theorems](rstp/specs/Framing.antt) compose the [IEEE 802.3 and LLC env
 
 The [stream test](harness/framing_test.go) exercises every length field, 15 byte positions, truncations and 512 pairs of padded and stripped captures. It also checks rejection on the ordinary data path. FCS, source policy, reception, transmission and protocol state updates are outside the framing proof.
 
+## RSTP reception
+
+The [AnTT theorems](rstp/specs/Reception.antt) cover the [single-port update](DESIGN.md#rstp-reception) for a sequence of captures and whole-second intervals.
+
+| Property | Checked result |
+|---|---|
+| Input validation | `invalid` characterizes failure by the old row alone. `malformed`, `rejected` and `ignored` show that ignored captures only advance the clocks and expire the old message. |
+| Replacement | `expired` records an eligible arrival at or after expiry. `live` distinguishes repeated information, changed information from the same sender port, a better vector and a losing competitor. |
+| Provenance | `accepted` and `updated` tie each write to a decoded, eligible frame and its classification. The resulting row is the advanced row with the received BPDU and its computed lifetime installed. |
+| Invariant | `fresh` excludes retained messages with zero remaining lifetime. `preserved` and `sequence` establish row validity after a step and existence of a valid final row for every finite trace starting from a valid row. |
+
+The [Go test](harness/reception_test.go) compares the linked driver with network-order byte comparisons, checks expiry ties and feeds changed Proposal flags to synchronization. The proof covers the received record on one port. It assumes a controller supplies timing and port identity. It does not establish peer authenticity, global role consistency, convergence or loop freedom.
+
 ## RSTP flags and priorities
 
 The [priority proofs](rstp/specs/Priority.antt) use the [pinned election specification](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/election/specs/Lib.antt) for vectors, cost addition and ordering. The [implementation](rstp/src/lib.rt) accepts a 32-bit local cost and satisfies the same mathematical addition contract. The dependency's executable addition takes a 16-bit local cost.
