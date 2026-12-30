@@ -1,0 +1,343 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, refl, true, ℕ,
+    ◌%◌, ◌&&◌, ◌++◌, ◌||◌, ◌<◌, ◌≡◌, ◌∷◌
+from native.List use get_or, get_elem?
+from Prim.Native.Nat use zero, suc
+from Rattle.bridge.types use State, Outcome, Output, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive
+from Rattle.ports.types use Config, Port, Link
+from Rattle.fdb.types use Entry
+from Rattle.ethernet.types use Frame
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from std.Path use ap, sym, ◌∙◌
+from Rattle.bridge.crate.proofs.Trace use split
+use Rattle.bridge.specs as b
+use Rattle.ports.specs as ports
+use Rattle.fdb.specs as fdb
+use Rattle.policy.specs as policy
+use Rattle.ethernet.specs as eth
+use Rattle.vlan.specs as vlan
+use Rattle.vlan.specs.Lemmas as vl
+use SwitchLaw as law
+
+-- The reference predicate does not call candidate, eligible, copy_to or
+-- serialize. A hit on an ineligible port never becomes a miss.
+abbrev pub target : List Entry → Frame → ℕ → ℕ → Bool
+target xs f v id = eqb (get_or f.dst 0 0 % 2) 1 ||
+    elim (fdb.find v (b.mac f.dst) xs) [ None ↦ true | Some e ↦ eqb e.port id ]
+
+abbrev pub active : List Link → Port → Bool
+active ls p = elim (ports.link ls p.id) [
+    None ↦ false | Some l ↦ p.admin && not l.blocked && eqb l.mode 2 ]
+
+abbrev pub qualifies : Port → List Link → Frame → ℕ → List Entry → Port → Bool
+qualifies i ls f v xs p =
+    vlan.member p.vlan v && active ls p && policy.permit p.egress v f
+    && (i.hairpin || not (eqb i.id p.id)) && not (i.isolated && p.isolated)
+    && target xs f v p.id
+
+abbrev pub packet : Frame → ℕ → Port → Output
+packet f v p = b.make p.id (eth.wire (b.retag f (vlan.outgoing p.vlan v f.tci)))
+
+pub selection : (xs : List Entry) (f : Frame) (v id : ℕ) →
+    b.candidate (b.destination xs v f) id ≡ target xs f v id
+selection xs f v id =
+    by_bool (eqb (get_or f.dst 0 0 % 2) 1) (λ yes. rw yes refl)
+      λ no. rw no (split (fdb.find v (b.mac f.dst) xs)
+          (λ miss. rw miss refl) λ e found. rw found refl)
+
+pub no-hairpin : (i p : Port) (ls : List Link) (f : Frame) (v : ℕ) (xs : List Entry) →
+    qualifies i ls f v xs p ≡ true → p.id ≡ i.id → i.hairpin ≡ true
+no-hairpin i p ls f v xs ok same = grind_qf only (ok, same)
+
+pub separation : (i p : Port) (ls : List Link) (f : Frame) (v : ℕ) (xs : List Entry) →
+    qualifies i ls f v xs p ≡ true → i.isolated ≡ true → p.isolated ≡ false
+separation i p ls f v xs ok iso = grind_qf only (ok, iso)
+
+pub open-link : (ls : List Link) (p : Port) → active ls p ≡ true →
+    (l : Link) × (ports.link ls p.id ≡ Some l) × (p.admin ≡ true) × (l.blocked ≡ false) × (l.mode ≡ 2)
+open-link ls p works =
+    split (ports.link ls p.id) (λ no. absurd (grind_qf only (no, works)))
+      λ l found. let ok : law.forwards p.admin l.blocked l.mode ≡ true =
+                       grind_qf only (found, works) in
+          let fields = law.forwarding p.admin l.blocked l.mode ok in
+          (l, found, fields.0, fields.1, fields.2)
+
+pub classified-copy : (i p : Port) (f : Frame) (v : ℕ) →
+    vlan.classify i.vlan f.tci ≡ Some v → vlan.member p.vlan v ≡ true →
+    vlan.classify p.vlan (vlan.outgoing p.vlan v f.tci) ≡ Some v
+classified-copy i p f v hit member =
+    vl.reclassifies p.vlan v f.tci _ (vl.classified-delivery i.vlan p.vlan f.tci v hit member)
+
+tag-ok : (p : Port) (v : ℕ) (t tag : Option ℕ) →
+    vlan.egress p.vlan v t ≡ Some tag → eth.tag_ok tag ≡ true
+tag-ok p v t None ok = refl
+tag-ok p v t (Some a) ok =
+    grind_qf only ((vl.tagged-output p.vlan v t a ok).1, (vl.egress-domain p.vlan v t (Some a) ok).1)
+
+abbrev Valid : Frame → Type 0
+Valid f = eth.allowed f.tci f.ethertype (length f.payload) ≡ true
+
+parsed : (bs : List ℕ) (f : Frame) → eth.parse bs ≡ Some f → Valid f
+parsed bs f ok = grind_qf only ok
+
+encoded : (p : Port) (f : Frame) (v : ℕ) → Valid f →
+    vlan.egress p.vlan v f.tci ≡ Some (vlan.outgoing p.vlan v f.tci) →
+    b.transmit p f (vlan.outgoing p.vlan v f.tci) ≡ Some (packet f v p)
+encoded p f v valid ok =
+    let t = vlan.outgoing p.vlan v f.tci in
+    let accepted : eth.allowed t f.ethertype (length f.payload) ≡ true =
+        grind_qf only (valid, tag-ok p v f.tci t ok) in
+    rw accepted refl
+
+pub copy-exact : (i p : Port) (ls : List Link) (f : Frame) (v : ℕ) (xs : List Entry) →
+    Valid f → vlan.classify i.vlan f.tci ≡ Some v →
+    b.copy_to i p ls f v (b.destination xs v f) ≡
+        cond (qualifies i ls f v xs p) (Some (packet f v p)) None
+copy-exact i p ls f v xs valid hit =
+    let dest = b.destination xs v f in
+    let same : qualifies i ls f v xs p ≡ (vlan.member p.vlan v && b.eligible i p ls f v dest) =
+        grind_qf only (selection xs f v p.id) in
+    rw same (by_bool (vlan.member p.vlan v)
+      (λ yes. let out = vl.classified-delivery i.vlan p.vlan f.tci v hit yes in
+          rw out (rw yes (rw (encoded p f v valid out) refl)))
+      λ no. rw no (grind_qf only no))
+
+-- Ordered projection of a predicate over the configured vector. This part
+-- of the argument is independent of all network-specific predicates.
+abbrev pub rows : (Port → Bool) → (Port → Output) → List Port → List Output
+rows _ _ [] = []
+rows q pack (p ∷ ps) = cond (q p) (pack p ∷ rows q pack ps) (rows q pack ps)
+
+pub sound : (q : Port → Bool) (pack : Port → Output) (ps : List Port) (n : ℕ) (o : Output) →
+    get_elem? (rows q pack ps) n ≡ Some o →
+    (k : ℕ) × (p : Port) × (get_elem? ps k ≡ Some p) × (q p ≡ true) × (o ≡ pack p)
+sound q pack [] _ _ at = absurd (grind_qf only at)
+sound q pack (p ∷ ps) zero o at =
+    by_bool (q p) (λ ok. (0, p, refl, ok, grind_qf only (ok, at)))
+      λ no. let tail = sound q pack ps 0 o (grind_qf only (no, at)) in
+          (suc tail.0, tail.1, tail.2, tail.3, tail.4)
+sound q pack (p ∷ ps) (suc n) o at =
+    let k = cond (q p) n (suc n) in
+    let tail = sound q pack ps k o (grind_qf only at) in
+    (suc tail.0, tail.1, tail.2, tail.3, tail.4)
+
+pub complete : (q : Port → Bool) (pack : Port → Output) (ps : List Port) (k : ℕ) (p : Port) →
+    get_elem? ps k ≡ Some p → q p ≡ true →
+    (n : ℕ) × (get_elem? (rows q pack ps) n ≡ Some (pack p))
+complete q pack [] _ _ at _ = absurd (grind_qf only at)
+complete q pack (a ∷ ps) zero p at ok = (0, grind_qf only (at, ok))
+complete q pack (a ∷ ps) (suc k) p at ok =
+    let tail = complete q pack ps k p at ok in
+    by_bool (q a)
+      (λ emit. (suc tail.0, rw emit tail.1))
+      λ skip. (tail.0, rw skip tail.1)
+
+above : (q : Port → Bool) (pack : Port → Output) (prev : ℕ) (ps : List Port) (n : ℕ) (o : Output) →
+    ((p : Port) → (pack p).port ≡ p.id) → ports.ordered prev ps ≡ true →
+    get_elem? (rows q pack ps) n ≡ Some o → prev < o.port
+above q pack prev ps n o ids sorted at =
+    let hit = sound q pack ps n o at in
+    let bound = ports.Lemmas.after prev ps hit.0 hit.1 sorted hit.2 in
+    grind_qf only (hit.4, ids hit.1, bound)
+
+pub increasing : (q : Port → Bool) (pack : Port → Output) (prev : ℕ) (ps : List Port)
+    (n m : ℕ) (o u : Output) → ((p : Port) → (pack p).port ≡ p.id) → ports.ordered prev ps ≡ true →
+    get_elem? (rows q pack ps) n ≡ Some o → get_elem? (rows q pack ps) m ≡ Some u →
+    n < m → o.port < u.port
+increasing q pack prev [] _ _ _ _ _ _ at _ _ = absurd (grind_qf only at)
+increasing q pack prev (p ∷ ps) _ zero _ _ _ _ _ _ lt = absurd (omega only lt)
+increasing q pack prev (p ∷ ps) zero (suc m) o u ids sorted a d lt =
+    by_bool (q p)
+      (λ hit. let bound = above q pack p.id ps m u ids (grind_qf only sorted) (grind_qf only (hit, d)) in
+           grind_qf only (bound, hit, a, ids p))
+      λ no. increasing q pack p.id ps 0 (suc m) o u ids (grind_qf only sorted)
+          (grind_qf only (a, no)) (grind_qf only (d, no)) lt
+increasing q pack prev (p ∷ ps) (suc n) (suc m) o u ids sorted a d lt =
+    by_bool (q p)
+      (λ hit. increasing q pack p.id ps n m o u ids (grind_qf only sorted)
+          (grind_qf only (a, hit)) (grind_qf only (d, hit)) (omega only lt))
+      λ no. increasing q pack p.id ps (suc n) (suc m) o u ids (grind_qf only sorted)
+          (grind_qf only (a, no)) (grind_qf only (d, no)) lt
+
+copies-exact : (i : Port) (ps : List Port) (ls : List Link) (f : Frame) (v : ℕ) (xs : List Entry) →
+    Valid f → vlan.classify i.vlan f.tci ≡ Some v →
+    b.copies i ps ls f v (b.destination xs v f) ≡ rows (qualifies i ls f v xs) (packet f v) ps
+copies-exact i [] ls f v xs valid hit = refl
+copies-exact i (p ∷ ps) ls f v xs valid hit =
+    let tail = copies-exact i ps ls f v xs valid hit in
+    rw (copy-exact i p ls f v xs valid hit) (rw tail
+        (by_bool (qualifies i ls f v xs p) (λ ok. rw ok refl) λ no. rw no refl))
+
+-- Admission is characterized independently of the intermediate decision.
+pub ingress-iff : (i : Port) (ls : List Link) (f : Frame) (v : ℕ) →
+    (b.admit i ls f ≡ Some (v, true) →
+        (active ls i ≡ true) × (b.addresses f ≡ true) ×
+        (vlan.classify i.vlan f.tci ≡ Some v) × (policy.permit i.ingress v f ≡ true))
+    × (active ls i ≡ true → b.addresses f ≡ true → vlan.classify i.vlan f.tci ≡ Some v →
+        policy.permit i.ingress v f ≡ true → b.admit i ls f ≡ Some (v, true))
+ingress-iff i ls f v =
+    split (ports.link ls i.id)
+      (λ miss. (λ h. absurd (grind_qf only (miss, h)), λ h. absurd (grind_qf only (miss, h))))
+      λ l found. split (vlan.classify i.vlan f.tci)
+        (λ no. (λ h. absurd (grind_qf only (found, no, h)), λ _ _ c. absurd (grind_qf only (c, no))))
+        λ w c. ((λ h. (grind_qf only (found, h, c), grind_qf only (found, h, c),
+                     grind_qf only (found, h, c), grind_qf only (found, h, c))),
+            λ a d m ok. grind_qf only (a, d, m, ok, found, c))
+
+pub denied : (i : Port) (s : State) (f : Frame) (v : ℕ) →
+    vlan.classify i.vlan f.tci ≡ Some v → policy.permit i.ingress v f ≡ false →
+    b.process i s.cfg s.links f s.now s.db ≡ (s.db, b.decision false [])
+denied i s f v classified deny =
+    let reject : b.admit i s.links f ≡ None = split (ports.link s.links i.id)
+        (λ miss. rw miss refl) λ l found. grind_qf only (classified, deny, found) in
+    rw reject refl
+
+pub record Plan : Type 0 where
+    pub allow : Port → Bool
+    pub pack : Port → Output
+    pub preserves : (p : Port) → (pack p).port ≡ p.id
+
+abbrev pub closed : Plan
+closed = record { allow = λ _. false; pack = λ p. b.make p.id []; preserves = λ _. refl; }
+
+abbrev pub route : State → Port → Frame → ℕ → Plan
+route s i f v = record {
+    allow = qualifies i s.links f v (b.learn s.db f v i.id s.now).entries;
+    pack = packet f v;
+    preserves = λ _. refl;
+}
+
+abbrev pub decide : State → Port → Frame → Plan
+decide s i f = elim (b.admit i s.links f) [
+    None ↦ closed | Some a ↦ cond a.1 (route s i f a.0) closed ]
+
+abbrev pub plan : State → Option (List ℕ) → Event → Plan
+plan s (Some bs) (Receive id) = elim (eth.parse bs) [
+    None ↦ closed | Some f ↦ elim (b.ingress s.cfg id) [
+      None ↦ closed | Some i ↦ decide s i f ] ]
+plan _ None _ = closed
+plan _ (Some _) (ApplyConfig _ _) = closed
+plan _ (Some _) (AdvanceTime _) = closed
+plan _ (Some _) (UpdateSTP _ _ _) = closed
+
+abbrev pub deliver : List Port → Plan → List Output
+deliver ps d = rows d.allow d.pack ps
+
+none : (ps : List Port) → [] ≡ deliver ps closed
+none [] = refl
+none (_ ∷ ps) = none ps
+
+forwarding : (s : State) (i : Port) (f : Frame) → Valid f →
+    (b.process i s.cfg s.links f s.now s.db).1.outputs ≡ deliver s.cfg.ports (decide s i f)
+forwarding s i f valid =
+    split (b.admit i s.links f)
+      (λ reject. rw reject (none s.cfg.ports))
+      λ a accepted. rw accepted (by_bool a.1
+        (λ yes. let hit : b.admit i s.links f ≡ Some (a.0, true) =
+                     accepted ∙ ap (λ flag. Some (a.0, flag)) yes in
+            let gate = (ingress-iff i s.links f a.0).0 hit in
+            rw yes (copies-exact i s.cfg.ports s.links f a.0 (b.learn s.db f a.0 i.id s.now).entries valid gate.2))
+        λ no. rw no (none s.cfg.ports))
+
+-- Whole transition theorem for all events, including malformed or missing
+-- frames, learning-only ingress and management operations.
+pub pipeline : (s : State) (x : Option (List ℕ)) (e : Event) →
+    (b.step s x e).1.outputs ≡ deliver s.cfg.ports (plan s x e)
+pipeline s None (Receive _) = none s.cfg.ports
+pipeline s None (ApplyConfig g c) =
+    by_bool (law.change s.generation g && ports.valid c)
+      (λ ok. rw ok (none s.cfg.ports)) λ no. rw no (none s.cfg.ports)
+pipeline s None (AdvanceTime t) = grind_qf only (none s.cfg.ports)
+pipeline s None (UpdateSTP g seq ls) = grind_qf only (none s.cfg.ports)
+pipeline s (Some _) (ApplyConfig _ _) = none s.cfg.ports
+pipeline s (Some _) (AdvanceTime _) = none s.cfg.ports
+pipeline s (Some _) (UpdateSTP _ _ _) = none s.cfg.ports
+pipeline s (Some bs) (Receive id) =
+    split (eth.parse bs) (λ bad. rw bad (none s.cfg.ports))
+      λ f frame. rw frame (split (b.ingress s.cfg id)
+        (λ miss. rw miss (none s.cfg.ports))
+        λ i hit. rw hit (forwarding s i f (parsed bs f frame)))
+
+pub every-output : (s : State) (x : Option (List ℕ)) (e : Event) (n : ℕ) (o : Output) →
+    get_elem? (b.step s x e).1.outputs n ≡ Some o →
+    (k : ℕ) × (p : Port) × (get_elem? s.cfg.ports k ≡ Some p) ×
+        ((plan s x e).allow p ≡ true) × (o ≡ (plan s x e).pack p)
+every-output s x e n o at =
+    let d = plan s x e in
+    sound d.allow d.pack s.cfg.ports n o (sym (ap (λ os. get_elem? os n) (pipeline s x e)) ∙ at)
+
+pub every-port : (s : State) (x : Option (List ℕ)) (e : Event) (k : ℕ) (p : Port) →
+    get_elem? s.cfg.ports k ≡ Some p → (plan s x e).allow p ≡ true →
+    (n : ℕ) × (get_elem? (b.step s x e).1.outputs n ≡ Some ((plan s x e).pack p))
+every-port s x e k p at ok =
+    let d = plan s x e in
+    rw (pipeline s x e) (complete d.allow d.pack s.cfg.ports k p at ok)
+
+pub once-in-order : (s : State) (x : Option (List ℕ)) (e : Event) (n m : ℕ) (o u : Output) →
+    ports.ordered 0 s.cfg.ports ≡ true →
+    get_elem? (b.step s x e).1.outputs n ≡ Some o → get_elem? (b.step s x e).1.outputs m ≡ Some u →
+    n < m → o.port < u.port
+once-in-order s x e n m o u sorted =
+    let d = plan s x e in
+    rw (pipeline s x e) (increasing d.allow d.pack 0 s.cfg.ports n m o u d.preserves sorted)
+
+-- A port in the projection has a concrete forwarding ingress with the
+-- requested ID. Conversely the independent forwarding constraints suffice.
+pub record Path (s : State) (bs : List ℕ) (id : ℕ) (p : Port) : Type 0 where
+    pub frame : Frame
+    pub input : Port
+    pub vid : ℕ
+    pub parsed-input : eth.parse bs ≡ Some frame
+    pub configured : b.ingress s.cfg id ≡ Some input
+    pub input-id : input.id ≡ id
+    pub live : active s.links input ≡ true
+    pub addresses : b.addresses frame ≡ true
+    pub classified : vlan.classify input.vlan frame.tci ≡ Some vid
+    pub permitted : policy.permit input.ingress vid frame ≡ true
+    pub output : qualifies input s.links frame vid (b.learn s.db frame vid input.id s.now).entries p ≡ true
+
+ingress-key : (c : Config) (id : ℕ) (i : Port) → b.ingress c id ≡ Some i → i.id ≡ id
+ingress-key c id i found =
+    split (ports.index c id) (λ miss. absurd (grind_qf only (miss, found)))
+        λ k hit. ports.Lemmas.index-key c id k i hit (grind_qf only (found, hit))
+
+pub witness : (s : State) (bs : List ℕ) (id : ℕ) (p : Port) →
+    (plan s (Some bs) (Receive id)).allow p ≡ true → Path s bs id p
+witness s bs id p =
+    split (eth.parse bs) (λ bad. rw bad (λ h. absurd (grind_qf only h)))
+      λ f frame. rw frame (split (b.ingress s.cfg id)
+        (λ miss. rw miss (λ h. absurd (grind_qf only h)))
+        λ i hit. rw hit (split (b.admit i s.links f)
+          (λ reject. rw reject (λ h. absurd (grind_qf only h)))
+          λ a accept. rw accept (by_bool a.1
+            (λ yes. let key = ingress-key s.cfg id i hit in
+              let ok = (ingress-iff i s.links f a.0).0 (accept ∙ ap (λ flag. Some (a.0, flag)) yes) in
+              rw yes (λ q. record { frame = f; input = i; vid = a.0; parsed-input = frame;
+                configured = hit; input-id = key; live = ok.0; addresses = ok.1; classified = ok.2;
+                permitted = ok.3; output = q; }))
+            λ no. rw no (λ h. absurd (grind_qf only h)))))
+
+pub sufficient : (s : State) (bs : List ℕ) (id k : ℕ) (p : Port) (w : Path s bs id p) →
+    get_elem? s.cfg.ports k ≡ Some p →
+    (n : ℕ) × (get_elem? (b.step s (Some bs) (Receive id)).1.outputs n ≡ Some (packet w.frame w.vid p))
+sufficient s bs id k p w at =
+    let gate = (ingress-iff w.input s.links w.frame w.vid).1 w.live w.addresses w.classified w.permitted in
+    let match-plan : plan s (Some bs) (Receive id) ≡ route s w.input w.frame w.vid =
+        rw w.parsed-input (rw w.configured (rw gate refl)) in
+    let emits = every-port s (Some bs) (Receive id) k p at (rw match-plan w.output) in
+    (emits.0, emits.1 ∙ ap (λ d. Some (d.pack p)) match-plan)
+
+pub constraints : (s : State) (bs : List ℕ) (id n : ℕ) (o : Output) →
+    get_elem? (b.step s (Some bs) (Receive id)).1.outputs n ≡ Some o →
+    (k : ℕ) × (p : Port) × (get_elem? s.cfg.ports k ≡ Some p) ×
+    (w : Path s bs id p) × (o ≡ packet w.frame w.vid p) ×
+    (vlan.classify p.vlan (vlan.outgoing p.vlan w.vid w.frame.tci) ≡ Some w.vid)
+constraints s bs id n o at =
+    let hit = every-output s (Some bs) (Receive id) n o at in
+    let w = witness s bs id hit.1 hit.3 in
+    let gate = (ingress-iff w.input s.links w.frame w.vid).1 w.live w.addresses w.classified w.permitted in
+    let match-plan : plan s (Some bs) (Receive id) ≡ route s w.input w.frame w.vid =
+        rw w.parsed-input (rw w.configured (rw gate refl)) in
+    (hit.0, hit.1, hit.2, w, hit.4 ∙ ap (λ d. d.pack hit.1) match-plan,
+        classified-copy w.input hit.1 w.frame w.vid w.classified (grind_qf only w.output))

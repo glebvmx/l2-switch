@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Trace
+pub mod Pipeline
 
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from std.List use append-nil, append_assoc
