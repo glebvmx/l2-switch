@@ -11,7 +11,7 @@ The development checkpoint is [3f32bbb7b6c1731e2bc07368a44594a98f24a0cb](https:/
 | Linked client | Executable and verdict byte-identical, SHA-256 `2e95bec0cb17776dca53afc53ebc9fa71bef188205438ac256da626c5f314e9e`. No listed foreign axioms. The executable was unchanged by the later mathematical lemmas |
 | Negative checks | Expected rejection of a false interval endpoint and of delivery between two isolated ports at the selected goals |
 | Harness | All 1,000 seeds, 51,000 transitions and complete FDB snapshots matched. Seven topology fixtures plus wire, management, ACL and stream cases passed without skips |
-| Linux | 18 guest events passed for the [fixed profile](../integration/PROFILE.md). See also the [initial experiment](../integration/EVIDENCE.md) |
+| Linux | 18 guest events passed for the [fixed profile](https://github.com/glebvmx/rattler-switch/blob/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb/integration/PROFILE.md). See also the [initial experiment](../integration/EVIDENCE.md) |
 | Performance | [36 observations](../benchmarks/README.md) using the same driver bytes. Timing is outside the proof and pass criteria |
 
 The digest of the seven-file list is `3ac52e9844b495f7c6f6404ad046baa99428333396d2b055c1930b2e4e675a13`. The records identify the artifacts under the stand's `verify/evidence/<commit>/` directory. The public tree contains sources and checksums. A digest alone cannot replace checking the corresponding proof.
@@ -21,7 +21,7 @@ The digest of the seven-file list is `3ac52e9844b495f7c6f6404ad046baa99428333396
 Use a clean checkout of the desired commit. Review the source and [external requirements](../PROOFS.md#stand-prerequisites). Use a dedicated unprivileged Linux amd64 account, no infrastructure credentials and a separate private stand directory. Provision the pinned compiler pair, original Go archive and Bazel tool, as well as the offline Bazel cache and distdir listed in the input manifest. The Go archive is extracted into a temporary directory and the module proxy is disabled. The stand never downloads the pinned compiler.
 
 1. Restore the entire guest package cache or fetch the locked Debian archives with `vm/prepare.sh fetch "$VM_CACHE" vm/debian.lock`. [Guest preparation](../vm/README.md) is the only networked setup required after provisioning the toolchain.
-2. Supply the retained guest test executable and verify its digest and [inputs](../ci/guest-inputs.sha256). For an independent checkout the original Go invocation and options are in the [experiment record](../integration/EVIDENCE.md). Restore the matching binary for a repeat run.
+2. Supply the retained guest test executable matching the digest in [the stand script](../ci/switch.sh) and verify its [inputs](../ci/guest-inputs.sha256). For an independent checkout the original Go invocation and options are in the [experiment record](../integration/EVIDENCE.md). The [extended test](../integration/EVIDENCE.md#port-flush-comparison) uses a different binary. Restore the matching binary for a repeat run.
 3. Set `STAND`, `VM_CACHE`, and `GUEST_TEST` to absolute paths outside the checkout. Run the commands below. Use `REUSE_CHECKED=1` on a populated stand to require up-to-date Bazel actions for successful targets. A fresh verification uses the standard strict build with the same pins.
 
 ```sh

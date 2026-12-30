@@ -2,7 +2,7 @@
 
 `TestLinuxBridge` passed on the isolated Ryzen stand on 2026-12-30 at
 18:19:22 UTC+03:00. The guest test took 3.13 seconds. All 18 ingress events
-matched the fixed [profile](PROFILE.md) on both paths. This includes every
+matched the [original profile](https://github.com/glebvmx/rattler-switch/blob/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb/integration/PROFILE.md) on both paths. This includes every
 egress byte, destination port, copy count and the full dynamic forwarding
 table after each event. Eight dynamic entries remained at the end. The
 runner exited with status zero after receiving exactly one matching guest
@@ -62,3 +62,22 @@ The recorded final line was
 ```text
 RATTLER_VM_RESULT commit=4fcc81434e38e15fa365400603d18958d6fc717e test=TestLinuxBridge status=PASS exit=0
 ```
+
+## Port flush comparison
+
+The [extended profile](PROFILE.md) passed on the same isolated stand at
+commit `6dfe1c55b0bdbbe785fb07474d8ea191a88f5cd6`. After 18 frames the
+controller flushed port 3 on both paths. Five of eight dynamic entries
+remained. The next five frames exercised flooding on two VIDs, a moved MAC
+and relearning. Both paths ended with six entries. The test supplies the
+command directly and uses static port states throughout.
+
+The stand retains these development inputs and results in `development/v0.1.2/`.
+Use the same command above with this commit and its corresponding binaries.
+The guest build used the same Go options and the [updated inputs](../ci/guest-inputs.sha256).
+
+| File | SHA-256 |
+|---|---|
+| `driver` | `befa4a76bf890b596a14899ebe65c7215a9b0b96ff17437a242c9ccc2eff0ff8` |
+| `bridge.test` | `8796e02fd01e4fe37e46af85d44e2abae7892fe6b79b84ad103646d5c4c2e929` |
+| `guest-check.log` | `e30fcabd0d97049348183cf09a2c8ee967d9c4123bae800a49ce70219389a614` |

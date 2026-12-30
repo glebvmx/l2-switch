@@ -41,6 +41,19 @@ The [Rattler FDB](fdb/src/lib.rt) carries both a size invariant and the `indexed
 
 [TestFDBCollisions](sim/boundaries_test.go) checks outputs and ordered snapshots against the Go oracle. The [current manifest](ci/switch.sha256) pins the linked verdict and proof objects. These checks make no claim about uniform hashing, constant-time lookup or performance.
 
+## Port flush after v0.1.0
+
+The [bridge specification](bridge/specs/Lib.antt) and [trace proofs](bridge/proofs/Trace.antt) cover an explicit controller command with no frame bytes.
+
+| Property | Checked result |
+|---|---|
+| Admission | `flush-epoch` requires the current nonzero generation, a prior nonzero sequence and strict increase. `flush-stale` rejects replay. `flush-unknown` uses the link alignment invariant to reject an unconfigured port. |
+| State and output | `flush-reject` preserves the state. `flush-commit` changes only the sequence and FDB. Both return no frames. |
+| Membership | Under the state invariant, `flush-hit` removes a hit exactly when its current port matches. Every other hit keeps the entire entry, including its timestamp. `flush-miss` preserves absence. Both quantify over VID and MAC. |
+| Composition | `preserved`, `reachable` and `projection` include this event. The control projection tracks the shared sequence. The [pipeline](bridge/proofs/Pipeline.antt) covers the silent command and the rejection of accompanying frame bytes. |
+
+The controller supplies the decision and target. The proofs leave topology change detection, choice of affected ports, RSTP signalling, convergence and network-wide loop freedom open. A sequence of port flushes has no joint atomicity guarantee.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

@@ -35,15 +35,16 @@ grep -Fxq 'found 1 error' "$log"
 go test -trimpath -mod=readonly -count=1 -v ./harness ./harness/bench ./sim | tee "$out/traces.log"
 ! grep -Eq '^[[:space:]]*--- SKIP:' "$out/traces.log" || exit 1
 grep -Fq 'first seed 1, 1000 traces, 51000 individual transitions and snapshots' "$out/traces.log"
-for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions ACL Topology; do
+for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
 
 # Restore the exact test image from its registered inputs. A fresh independent
 # checkout can reproduce it once using the command in integration/EVIDENCE.md.
 sha256sum -c --strict ci/guest-inputs.sha256
-printf '%s  %s\n' eb296a13813004505f6165c717f57dfa7e34ac7ebf94348a3365a03d681b8ca4 "${GUEST_TEST:?}" | sha256sum --strict -c -
+printf '%s  %s\n' 8796e02fd01e4fe37e46af85d44e2abae7892fe6b79b84ad103646d5c4c2e929 "${GUEST_TEST:?}" | sha256sum --strict -c -
 vm/run.sh "${VM_CACHE:?}" vm/debian.lock "$EXPECTED_SHA" "$GUEST_TEST" "$RATTLER_DRIVER" TestLinuxBridge | tee "$out/guest.log"
+grep -Fq 'compared 23 frames, one port flush, 6 dynamic entries' "$out/guest.log"
 grep -Fxq "RATTLER_VM_RESULT commit=$EXPECTED_SHA test=TestLinuxBridge status=PASS exit=0" "$out/guest.log"
 (cd "$bin" && sha256sum --strict --quiet -c "$out/switch.sha256")
 (cd "$out" && sha256sum model.json traces.log guest.log false_range.log false_switch.log proofs.sha256 switch.sha256 > results.sha256)

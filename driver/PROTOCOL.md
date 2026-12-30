@@ -24,6 +24,13 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 4 | ingress 2, length 2, Ethernet bytes | Receive |
 | 5 | none | Read the FDB |
 | 6 | count 4, ingress 2, length 2, Ethernet bytes | Replay the receive event 1–1,000,000 times |
+| 7 | generation 8, sequence 8, port ID 2 | Flush the port's dynamic FDB entries in every VLAN |
+
+Opcodes 3 and 7 share one strictly increasing sequence per generation.
+Flush requires an accepted link snapshot, the current generation and a
+configured port. A successful flush consumes the sequence even on an empty
+port and preserves all link states. A rejected flush consumes nothing.
+To change several ports send separate requests. Each commits independently.
 
 Frames exclude the FCS. Up to 4096 input bytes can be sent to exercise malformed
 inputs. Port and link lists carry up to 256 records, including an oversized

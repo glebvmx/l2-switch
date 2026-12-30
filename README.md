@@ -27,6 +27,7 @@ Begin with `bridge::init()`. Each call to `bridge::step(state, frame, event)` co
 2. Send `UpdateSTP(1, 1, links)` with one ordered link per port. Only explicitly forwarding, administratively enabled and unblocked ports can transmit.
 3. Send `Receive(port)` with the Ethernet II bytes excluding FCS. Each output contains its own destination port and final tagged or untagged bytes.
 4. Send `AdvanceTime(tick)` to expire entries. Replacing the configuration clears both learned entries and forwarding authorizations.
+5. On `main` after v0.1.0, a controller can send `FlushPort(1, 2, port)` after the snapshot above. This removes entries currently learned on that port across all VLANs. The next snapshot or flush must use a higher sequence. Blocking alone retains entries.
 
 See the [separate Bazel consumer](example/README.md) for a minimal client using the library API.
 

@@ -14,6 +14,6 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 ## Later work
 
 - [Indexed FDB](PROOFS.md#indexed-fdb-research-after-v010) implemented with proved collision handling and ordered snapshots. [Paired measurements](benchmarks/index.md) show the cost of concentrating all keys in one chain.
-- RSTP and topology changes, followed by a separate study of network-wide loop freedom.
+- RSTP and topology changes. The [per-port FDB flush](PROOFS.md#port-flush-after-v010) is verified for a controller-selected port and [compared with Linux](integration/EVIDENCE.md#port-flush-comparison). Next, model and check version 2 BPDUs, then port roles, synchronization, timers, topology change signalling and selection of ports to flush. Study network-wide loop freedom separately.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
