@@ -155,3 +155,69 @@ pub fn select_root(bridge: u64, ports: &[Received]) -> Option<Vector>
     }
     Some(best)
 }
+
+/// One port in the controller's snapshot. None on an enabled port means
+/// there is no current received information (aged or locally generated).
+#[derive(Clone, Copy)]
+pub struct PortInfo {
+    pub local: u16,
+    pub enabled: bool,
+    pub cost: u32,
+    pub info: Option<Bpdu>,
+}
+
+#[derive(Clone, Copy)]
+pub enum LocalRole { Disabled, RootPort, DesignatedPort, Alternate, Backup }
+
+#[derive(Drop)]
+pub struct Selection {
+    pub root: Vector,
+    pub roles: Vec<LocalRole>,
+}
+
+fn project(ports: &[PortInfo]) -> Option<Vec<Received>>
+    ensures { result ≡ specs.project ports.now }
+{
+    if ports.len() > 255 { return None; }
+    let mut previous = 0u16;
+    let mut rows = Vec::new();
+    for &p in ports {
+        let number = p.local % 4096;
+        if previous >= number || (p.enabled && p.cost == 0) { return None; }
+        previous = number;
+        if let Some(info) = p.info {
+            if !p.enabled { return None; }
+            rows.push(Received { local: p.local, cost: p.cost, info });
+        }
+    }
+    Some(rows)
+}
+
+fn assign(bridge: u64, root: Vector, p: PortInfo) -> LocalRole
+    ensures { result ≡ specs.assign bridge root p }
+{
+    if !p.enabled { return LocalRole::Disabled; }
+    let Some(info) = p.info else { return LocalRole::DesignatedPort; };
+    if root.local == p.local { return LocalRole::RootPort; }
+    // Compare what we would advertise with the stored message. The local
+    // metric has already been accounted for during root selection.
+    let ours = Vector { root: root.root, cost: root.cost, sender: bridge, port: p.local, local: p.local };
+    if election::better(ours, message(info, p.local)) { return LocalRole::DesignatedPort; }
+    if info.sender % 281474976710656 == bridge % 281474976710656 && info.port % 4096 != p.local % 4096 {
+        return LocalRole::Backup;
+    }
+    LocalRole::Alternate
+}
+
+/// Roles are returned in input order. Selection alone never enables forwarding.
+pub fn select_roles(bridge: u64, ports: &[PortInfo]) -> Option<Selection>
+    ensures { result ≡ specs.select_roles bridge ports.now }
+{
+    let rows = project(ports)?;
+    let root = select_root(bridge, rows.as_slice())?;
+    let mut roles = Vec::new();
+    for &p in ports {
+        roles.push(assign(bridge, root, p));
+    }
+    Some(Selection { root, roles })
+}

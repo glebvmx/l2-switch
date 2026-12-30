@@ -160,6 +160,7 @@ enum Command<'a> {
     InspectRstp(&'a [u8]),
     CompareRstp(Advertisement<'a>, Advertisement<'a>),
     SelectRoot(u64, Vec<Advertisement<'a>>),
+    SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -198,6 +199,14 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             let mut rows = Vec::new();
             for _i in 0..count { rows.push(advertisement(&mut input)?); }
             Command::SelectRoot(bridge, rows)
+        }
+        11 => {
+            let bridge = wide(&mut input)?;
+            let count = short(&mut input)?;
+            if count > MAX_PORTS { return None; }
+            let mut rows = Vec::new();
+            for _i in 0..count { rows.push((flag(&mut input)?, advertisement(&mut input)?)); }
+            Command::SelectRoles(bridge, rows)
         }
         _ => return None,
     };
@@ -343,6 +352,33 @@ fn select_root(state: &State, bridge: u64, rows: &[Advertisement<'_>]) -> Vec<u8
     out
 }
 
+fn select_roles(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)]) -> Vec<u8> {
+    let mut ports = Vec::new();
+    for row in rows {
+        let a = &row.1;
+        let info = if a.bytes.is_empty() {
+            None
+        } else {
+            let Some(b) = rstp::decode(a.bytes) else { return header(state, false, 0); };
+            Some(b)
+        };
+        ports.push(rstp::PortInfo { local: a.local, enabled: row.0, cost: a.cost, info });
+    }
+    let Some(choice) = rstp::select_roles(bridge, ports.as_slice()) else { return header(state, false, 0); };
+    let mut out = header(state, true, 0);
+    report_vector(&mut out, choice.root);
+    for &role in choice.roles.as_slice() {
+        out.push(match role {
+            rstp::LocalRole::Disabled => 0,
+            rstp::LocalRole::RootPort => 1,
+            rstp::LocalRole::DesignatedPort => 2,
+            rstp::LocalRole::Alternate => 3,
+            rstp::LocalRole::Backup => 4,
+        });
+    }
+    out
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -365,6 +401,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         }
         Command::SelectRoot(bridge, rows) => {
             let out = select_root(&state, bridge, rows.as_slice());
+            return Some((state, out));
+        }
+        Command::SelectRoles(bridge, rows) => {
+            let out = select_roles(&state, bridge, rows.as_slice());
             return Some((state, out));
         }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),

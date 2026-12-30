@@ -1,0 +1,147 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], false, length, true, ℕ, inl, inr, ◌⊎◌,
+    ◌%◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Prim.Native.Nat use zero, suc
+from Rattle.bpdu.types use Bpdu
+from Rattle.election.specs use Vector, better
+from Rattle.rstp.types use PortInfo, Received, Selection,
+    Disabled, RootPort, DesignatedPort, Backup, Alternate
+from Rattle.rstp.specs use ordered, rows, assign, roles, select_roles,
+    select_root, designated, message, another, own, winner, valid
+from Rattle.rstp.specs.RootChoice use accepted, selected
+from native.List use get_elem?
+from std.Path use ap, refl, ◌∙◌
+
+pub reject : (b : ℕ) (ps : List PortInfo) →
+    (255 < length ps) ⊎ ((ordered 0 ps ≡ false) ⊎ (select_root b (rows ps) ≡ None)) →
+    select_roles b ps ≡ None
+reject b ps bad = grind_qf only bad
+
+count : (b : ℕ) (w : Vector) (ps : List PortInfo) → length (roles b w ps) ≡ length ps
+count b w [] = refl
+count b w (p ∷ ps) = ap suc (count b w ps)
+
+position : (b : ℕ) (w : Vector) (ps : List PortInfo) (i : ℕ) (p : PortInfo) →
+    get_elem? ps i ≡ Some p → get_elem? (roles b w ps) i ≡ Some (assign b w p)
+position b w [] i p at = absurd (grind_qf only at)
+position b w (a ∷ ps) zero p at = grind_qf only at
+position b w (a ∷ ps) (suc i) p at = position b w ps i p at
+
+pub snapshot : (b : ℕ) (ps : List PortInfo) (s : Selection) → select_roles b ps ≡ Some s →
+    (length ps ≤ 255) × (ordered 0 ps ≡ true) × (select_root b (rows ps) ≡ Some s.root)
+    × (length s.roles ≡ length ps)
+    × ((i : ℕ) (p : PortInfo) → get_elem? ps i ≡ Some p →
+        get_elem? s.roles i ≡ Some (assign b s.root p))
+snapshot b ps s hit =
+    let same : s.roles ≡ roles b s.root ps = grind_qf only hit in
+    (grind_qf only hit, grind_qf only hit, grind_qf only hit,
+        ap length same ∙ count b s.root ps,
+        λ i p at. ap (λ rs. get_elem? rs i) same ∙ position b s.root ps i p at)
+
+pub disabled : (b : ℕ) (w : Vector) (p : PortInfo) →
+    (p.enabled ≡ false → assign b w p ≡ Disabled)
+    × (assign b w p ≡ Disabled → p.enabled ≡ false)
+disabled b w p = (λ off. grind_qf only off, λ role. grind_qf only role)
+
+pub no-message : (b : ℕ) (w : Vector) (p : PortInfo) →
+    p.enabled ≡ true → p.info ≡ None → assign b w p ≡ DesignatedPort
+no-message b w p on empty = grind_qf only (on, empty)
+
+-- Once the Root port has been taken out, a received port is Designated
+-- exactly for strict superiority. Neither comparison adds the metric again.
+pub non-root : (b : ℕ) (w : Vector) (p : PortInfo) (m : Bpdu) →
+    p.enabled ≡ true → p.info ≡ Some m → w.local ≢ p.local →
+    let wins = better (designated b w p.local) (message m p.local) in
+    let r = assign b w p in
+    (wins ≡ true → r ≡ DesignatedPort) × (r ≡ DesignatedPort → wins ≡ true)
+    × (wins ≡ false → another b p m ≡ true → r ≡ Backup)
+    × (wins ≡ false → another b p m ≡ false → r ≡ Alternate)
+non-root b w p m on info other =
+    (λ wins. grind_qf, λ role. grind_qf, λ loses same. grind_qf, λ loses remote. grind_qf)
+
+-- Recover a witness in the full input, including ports skipped by the election.
+abbrev Origin : List PortInfo → Received → Type 0
+Origin ps r = (i : ℕ) × (p : PortInfo) × (get_elem? ps i ≡ Some p)
+    × (p.enabled ≡ true) × (p.info ≡ Some r.info) × (p.local ≡ r.local)
+
+shift : (p : PortInfo) (ps : List PortInfo) (r : Received) → Origin ps r → Origin (p ∷ ps) r
+shift p ps r o = (suc o.0, o.1, o.2, o.3, o.4, o.5)
+
+split : (x : Option Bpdu) → (x ≡ None) ⊎ ((m : Bpdu) × (x ≡ Some m))
+split None = inl refl
+split (Some m) = inr (m, refl)
+
+origin : (prev : ℕ) (ps : List PortInfo) (i : ℕ) (r : Received) →
+    ordered prev ps ≡ true → get_elem? (rows ps) i ≡ Some r → Origin ps r
+origin prev [] i r ok at = absurd (grind_qf only at)
+origin prev (p ∷ ps) zero r ok at = elim (split p.info) [
+    inl empty ↦ shift p ps r (origin (p.local % 4096) ps 0 r (grind_qf only ok) (grind_qf only (at, empty)))
+  | inr msg ↦ (0, p, refl, grind_qf only (ok, msg.1), grind_qf only (at, msg.1), grind_qf only (at, msg.1))
+]
+origin prev (p ∷ ps) (suc i) r ok at =
+    let tail : ordered (p.local % 4096) ps ≡ true = grind_qf only ok in
+    shift p ps r (elim (split p.info) [
+        inl empty ↦ origin (p.local % 4096) ps (suc i) r tail (grind_qf only (at, empty))
+      | inr msg ↦ origin (p.local % 4096) ps i r tail (grind_qf only (at, msg.1))
+    ])
+
+above : (b prev : ℕ) (w : Vector) (ps : List PortInfo) (i : ℕ) →
+    ordered prev ps ≡ true → get_elem? (roles b w ps) i ≡ Some RootPort → prev < w.local % 4096
+above b prev w [] i ok at = absurd (grind_qf only at)
+above b prev w (p ∷ ps) zero ok at = grind_qf only (ok, at)
+above b prev w (p ∷ ps) (suc i) ok at =
+    let later = above b (p.local % 4096) w ps i (grind_qf only ok) at in
+    grind_qf only (ok, later)
+
+unique : (b prev : ℕ) (w : Vector) (ps : List PortInfo) (i j : ℕ) →
+    ordered prev ps ≡ true → get_elem? (roles b w ps) i ≡ Some RootPort →
+    get_elem? (roles b w ps) j ≡ Some RootPort → i ≡ j
+unique b prev w [] i j ok at other = absurd (grind_qf only at)
+unique b prev w (p ∷ ps) zero zero ok at other = refl
+unique b prev w (p ∷ ps) zero (suc j) ok at other =
+    let later = above b (p.local % 4096) w ps j (grind_qf only ok) other in
+    absurd (grind_qf only (at, later))
+unique b prev w (p ∷ ps) (suc i) zero ok at other =
+    let later = above b (p.local % 4096) w ps i (grind_qf only ok) at in
+    absurd (grind_qf only (other, later))
+unique b prev w (p ∷ ps) (suc i) (suc j) ok at other =
+    ap suc (unique b (p.local % 4096) w ps i j (grind_qf only ok) at other)
+
+-- A local winner has no Root role. A remote winner has exactly one, at
+-- the original index of the enabled port that contributed the path.
+pub root-role : (b : ℕ) (ps : List PortInfo) (s : Selection) → select_roles b ps ≡ Some s →
+    ((s.root ≡ own b) × ((j : ℕ) → get_elem? s.roles j ≢ Some RootPort))
+    ⊎ ((i : ℕ) × (p : PortInfo) × (get_elem? ps i ≡ Some p)
+        × (p.enabled ≡ true) × (p.local ≡ s.root.local) × (get_elem? s.roles i ≡ Some RootPort)
+        × ((j : ℕ) → get_elem? s.roles j ≡ Some RootPort → i ≡ j))
+root-role b ps s hit =
+    let (_, ok, election, _, at) = snapshot b ps s hit in
+    let same : s.roles ≡ roles b s.root ps = grind_qf only hit in
+    let lookup : (j : ℕ) → get_elem? s.roles j ≡ get_elem? (roles b s.root ps) j =
+        λ j. ap (λ rs. get_elem? rs j) same in
+    elim (selected b (rows ps) s.root election).2.0 [
+        inl local ↦ inl (local, λ j root.
+            let bound = above b 0 s.root ps j ok (grind_qf only (lookup j, root)) in
+            grind_qf only (bound, local))
+      | inr win ↦
+        let (i, p, index, on, msg, id) = origin 0 ps win.0 win.1 ok win.2 in
+        let equal : p.local ≡ s.root.local = grind_qf only (id, win.4) in
+        let root : get_elem? s.roles i ≡ Some RootPort =
+            grind_qf only (at i p index, equal, on, msg) in
+        inr (i, p, index, on, equal, root,
+            λ j other. unique b 0 s.root ps i j ok
+                (grind_qf only (lookup i, root)) (grind_qf only (lookup j, other)))
+    ]
+
+bounded : (ps : List PortInfo) → length (rows ps) ≤ length ps
+bounded [] = omega
+bounded (p ∷ ps) = grind_qf only (bounded ps)
+
+pub complete : (b : ℕ) (ps : List PortInfo) → length ps ≤ 255 →
+    ordered 0 ps ≡ true → valid b 0 (rows ps) ≡ true →
+    let w = winner b (own b) (rows ps) in
+    select_roles b ps ≡ Some (record { root = w; roles = roles b w ps; })
+complete b ps size ok good =
+    let hit = accepted b (rows ps) (omega only (size, bounded ps)) good in
+    grind_qf only (size, ok, hit)

@@ -2,13 +2,25 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.rstp.crate.given use select_root-given
-from Rattle.rstp.specs use valid, winner, own
-from RattleGenerated.Prelude use ◌≡◌
+from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given
+from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles
+from RattleGenerated.Prelude use ◌≡◌, ◌++◌
 
 abbrev pub select_root {𝓁} : select_root-given {𝓁, _}
 select_root = record {
     loop-p = λ now.
         (valid now.bridge now.previous now.p-iterator ≡ valid now.bridge 0 now.ports.now)
         × (winner now.bridge now.best now.p-iterator ≡ winner now.bridge (own now.bridge) now.ports.now);
+}
+
+abbrev pub project {𝓁} : project-given {𝓁, _}
+project = record {
+    loop-p = λ s.
+        (ordered s.previous s.p-iterator ≡ ordered 0 s.ports.now)
+        × (s.rows ++ rows s.p-iterator ≡ rows s.ports.now);
+}
+
+abbrev pub select_roles {𝓁} : select_roles-given {𝓁, _}
+select_roles = record {
+    loop-p = λ s. s.roles ++ roles s.bridge s.root s.p-iterator ≡ roles s.bridge s.root s.ports.now;
 }

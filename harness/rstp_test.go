@@ -100,6 +100,7 @@ func checkRSTP(t *testing.T, c *Client, state Response) {
 	t.Log("RSTP checked all truncations, six byte sweeps and 1024 field vectors")
 	checkPriorities(t, c, state, [36]byte(packet))
 	checkRoots(t, c, state, [36]byte(packet))
+	checkRoles(t, c, state, [36]byte(packet))
 }
 
 // Network byte order lets the oracle compare the complete keys as strings

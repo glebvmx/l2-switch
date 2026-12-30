@@ -2,13 +2,15 @@
 pub mod Roundtrip
 pub mod Priority
 pub mod RootChoice
+pub mod Roles
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, length, leb, ltb, not, true, ℕ,
     ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
 from Rattle.bpdu.types use Bpdu
 from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Root, Designated
-from Rattle.election.specs use Vector, add_cost, choose
+from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort, Alternate, Backup, Selection
+from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
 from native.List use get_or
@@ -128,3 +130,46 @@ winner b best (p ∷ ps) =
 abbrev pub select_root : ℕ → List Received → Option Vector
 select_root b ps = cond (leb (length ps) 255 && valid b 0 ps)
     (Some (winner b (own b) ps)) None
+
+abbrev pub ordered : ℕ → List PortInfo → Bool
+ordered prev [] = true
+ordered prev (p ∷ ps) = ltb prev (p.local % 4096) && (not p.enabled || ltb 0 p.cost) &&
+    (elim p.info [ None ↦ true | Some _ ↦ p.enabled ]) && ordered (p.local % 4096) ps
+
+abbrev pub received : PortInfo → Bpdu → Received
+received p m = record { local = p.local; cost = p.cost; info = m; }
+
+abbrev pub rows : List PortInfo → List Received
+rows [] = []
+rows (p ∷ ps) = elim p.info [ None ↦ rows ps | Some m ↦ received p m ∷ rows ps ]
+
+abbrev pub project : List PortInfo → Option (List Received)
+project ps = cond (leb (length ps) 255 && ordered 0 ps) (Some (rows ps)) None
+
+abbrev pub designated : ℕ → Vector → ℕ → Vector
+designated b w id = record { root = w.root; cost = w.cost; sender = b; port = id; local = id; }
+
+abbrev pub another : ℕ → PortInfo → Bpdu → Bool
+another b p m = reflected b (received p m) && not (eqb (m.port % 4096) (p.local % 4096))
+
+abbrev pub assign : ℕ → Vector → PortInfo → LocalRole
+assign b w p = cond p.enabled
+    (elim p.info [
+        None ↦ DesignatedPort
+      | Some m ↦ cond (eqb w.local p.local) RootPort
+            (cond (better (designated b w p.local) (message m p.local)) DesignatedPort
+                (cond (another b p m) Backup Alternate))
+    ]) Disabled
+
+abbrev pub roles : ℕ → Vector → List PortInfo → List LocalRole
+roles b w [] = []
+roles b w (p ∷ ps) = assign b w p ∷ roles b w ps
+
+abbrev pub select_roles : ℕ → List PortInfo → Option Selection
+select_roles b ps = elim (project ps) [
+    None ↦ None
+  | Some rs ↦ elim (select_root b rs) [
+        None ↦ None
+      | Some w ↦ Some (record { root = w; roles = roles b w ps; })
+    ]
+]
