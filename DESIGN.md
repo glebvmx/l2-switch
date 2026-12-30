@@ -145,6 +145,16 @@ Both Recorded and Repeated replace the stored BPDU, including flags, and reload 
 
 The controller schedules events and owns the complete snapshot. It must advance other ports over the same interval, reselect roles, check path cost overflow and invalidate stale observations before acting. This step compares only received records. It does not arbitrate with locally generated information, authenticate peers, process other BPDU roles, trigger TC or Proposal actions, or enable forwarding.
 
+## RSTP snapshot reception
+
+`rstp::receive_frame(bridge, rows, seconds, target, bytes)` combines [one reception](#rstp-reception) with [role selection](#local-port-roles) over up to 255 timed ports. Supply the complete snapshot **before** the interval. The target must match the entire receiving Port ID, including its priority. Port numbers must be positive and strictly increasing. Every original row must satisfy the timer checks, even if it will expire.
+
+The target consumes the interval in `receive_info`. Each other port advances by the same interval exactly once. An ignored capture still consumes time. For example, after one second a message with 256 units left expires, a neighbor with 257 units has one unit left, and a newly recorded BPDU starts with its full lifetime.
+
+Only the resulting snapshot participates in the election. Any surviving non-reflected path with an unrepresentable cost rejects the whole step, including a losing candidate. An expired or replaced path contributes no cost. A missing target or any validation failure returns `None` without a partial snapshot. On success `ArrivalResult` carries the new timed rows, root vector, roles and target action together. Use those rows as the next input without replaying the interval.
+
+The controller supplies elapsed time, port identity and an ordered event stream. It must refresh observations before synchronization. This calculation neither commits shared state nor activates links. A Proposal flag still present after an ignored capture cannot establish a new Proposal event.
+
 ## Port state transitions
 
 `rstp::port_step(bridge, rows, seconds, controls)` evaluates one non-edge port. It runs the [timer step](#port-timers) first, then looks up the observation's full Port ID in the updated snapshot. An invalid snapshot, an absent target or an effective reload delay below one second (256 units) returns `None`. Success returns the newly selected role, requested phase and next `fd_while`.

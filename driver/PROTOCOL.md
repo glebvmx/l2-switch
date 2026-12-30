@@ -36,6 +36,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 16 | fields of opcode 13, source Port ID 2, list of TC inputs | Select propagation and FDB flush targets |
 | 17 | length 2, untagged IEEE 802.3 frame without FCS | Inspect an LLC-encapsulated RST BPDU |
 | 18 | elapsed seconds 4, enabled flag, advertisement, timers, length 2, untagged frame without FCS | Update one received-information row |
+| 19 | fields of opcode 13, target Port ID 2, length 2, untagged frame without FCS | Apply one arrival and reselect roles on the resulting snapshot |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -182,3 +183,13 @@ advertisement and timers in request order. An empty advertisement body
 denotes no stored message. A malformed incoming frame still advances the
 row's clocks. Carry the row into the next [reception](../DESIGN.md#rstp-reception).
 The command leaves the bridge unchanged.
+
+Opcode 19 takes the original timed snapshot and one capture. Envelope
+errors, more than 256 rows or a byte string over 4096 bytes yield byte 2.
+An invalid row, more than 255 ports, a missing full target ID or a failed
+election yields only the negative header. Success returns the positive
+header with zero outputs, the action byte from opcode 18, the 24-byte root
+vector, one role byte per port and all resulting timed rows in input order.
+Neither sequence repeats the port count. An ignored capture can still
+change roles through expiry. The [snapshot step](../DESIGN.md#rstp-snapshot-reception)
+leaves the bridge unchanged.

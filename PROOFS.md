@@ -94,6 +94,18 @@ The [AnTT theorems](rstp/specs/Reception.antt) cover the [single-port update](DE
 
 The [Go test](harness/reception_test.go) compares the linked driver with network-order byte comparisons, checks expiry ties and feeds changed Proposal flags to synchronization. The proof covers the received record on one port. It assumes a controller supplies timing and port identity. It does not establish peer authenticity, global role consistency, convergence or loop freedom.
 
+## RSTP snapshot reception
+
+The [AnTT theorems](rstp/specs/Arrival.antt) compose [single-port reception](#rstp-reception), timer expiry and local role selection in [one snapshot step](DESIGN.md#rstp-snapshot-reception).
+
+| Property | Checked result |
+|---|---|
+| Atomic result | `checked` and `complete` characterize success by the row limit, original clock checks, full-ID lookup, target transition, updated rows and election on those rows. `election-failure` excludes a partial result when selection fails. |
+| Single interval | `once` identifies exactly one original position with the full target ID. Its output and action match `receive_info`. Every other position contains exactly `elapse` of its own input for the same interval. |
+| Invariants and roles | `stable` preserves the row count and establishes consistent timers and ordered output. `elected` ties each returned role to the row at the corresponding index and the final root vector. |
+
+The [stream test](harness/arrival_test.go) checks full rows and uses sorted network-order keys for election. It covers 512 generated snapshots, expiry boundaries, path overflow and the 255-port limit. The controller owns scheduling and activation. This local proof does not establish global convergence or loop freedom.
+
 ## RSTP flags and priorities
 
 The [priority proofs](rstp/specs/Priority.antt) use the [pinned election specification](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/election/specs/Lib.antt) for vectors, cost addition and ordering. The [implementation](rstp/src/lib.rt) accepts a 32-bit local cost and satisfies the same mathematical addition contract. The dependency's executable addition takes a 16-bit local cost.

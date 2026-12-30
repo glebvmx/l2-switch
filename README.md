@@ -39,7 +39,7 @@ The [RSTP code on main](rstp/src/lib.rt) handles a [strict 36-byte BPDU payload]
 
 [Propagation and FDB flush targets](PROOFS.md#rstp-topology-change-targets) are selected from the confirmed snapshot. The controller maps port IDs and applies each flush.
 
-After v0.1.11, [IEEE 802.3 and LLC framing](PROOFS.md#rst-bpdu-framing) on `main` handles both 53-byte and 60-byte RST BPDU captures without FCS. [Reception](PROOFS.md#rstp-reception) expires old information before deciding whether to record, refresh or ignore a Designated advertisement on one port. The controller still selects roles and applies link states.
+After v0.1.11, [IEEE 802.3 and LLC framing](PROOFS.md#rst-bpdu-framing) on `main` handles both 53-byte and 60-byte RST BPDU captures without FCS. [Reception](PROOFS.md#rstp-reception) expires old information before deciding whether to record, refresh or ignore a Designated advertisement on one port. [Snapshot reception](PROOFS.md#rstp-snapshot-reception) advances all ports once and returns new rows and roles together. The controller applies link states.
 
 ## Experiments
 
