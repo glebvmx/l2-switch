@@ -204,6 +204,9 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 		polls[i] = poll{0, busy}
 	}
 	check(rows, 1, []byte{0, 1, 1}, polls[:256]...)
+	// Only the last poll advances time and completes discard.
+	polls[255] = poll{1, quiet}
+	check(rows, 1, ready, polls[:256]...)
 	overflow := request(rows, 1, 0, frame, busy, polls...)
 	checkRSTPReply(t, c, withTx(overflow), []byte{2})
 	req := request(rows, 1, 0, frame, busy, poll{1, quiet})
