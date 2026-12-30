@@ -5,8 +5,8 @@ Rattle
 Copyright 2026 Anthropic PBC
 https://github.com/glebvmx/rattler/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56
 
-Build and verification scripts and parts of the RST BPDU codec and its
-proofs adapt rattler-stp v0.1.0 by glebvmx, Copyright 2026 glebvmx.
+Build and verification scripts, parts of the RST BPDU codec and proofs,
+and vector order lemmas adapt rattler-stp v0.1.0 by glebvmx, Copyright 2026 glebvmx.
 https://github.com/glebvmx/rattler-stp/tree/v0.1.0
 
 Rattler, rattler-stp and rattle_net_acl are external Apache-2.0 dependencies.

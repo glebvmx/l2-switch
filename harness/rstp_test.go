@@ -99,6 +99,7 @@ func checkRSTP(t *testing.T, c *Client, state Response) {
 	}
 	t.Log("RSTP checked all truncations, six byte sweeps and 1024 field vectors")
 	checkPriorities(t, c, state, [36]byte(packet))
+	checkRoots(t, c, state, [36]byte(packet))
 }
 
 // Network byte order lets the oracle compare the complete keys as strings
@@ -125,15 +126,18 @@ func (a advertisement) keys() (message, path []byte) {
 	return message, path
 }
 
+func (a advertisement) appendTo(req *encoder) {
+	req.short(a.local)
+	req.word(a.cost)
+	req.short(36)
+	req.buf = append(req.buf, a.pdu[:]...)
+}
+
 func priorityRequest(a, b advertisement) []byte {
 	var req encoder
 	req.octet(9)
-	for _, x := range []advertisement{a, b} {
-		req.short(x.local)
-		req.word(x.cost)
-		req.short(36)
-		req.buf = append(req.buf, x.pdu[:]...)
-	}
+	a.appendTo(&req)
+	b.appendTo(&req)
 	return req.buf
 }
 

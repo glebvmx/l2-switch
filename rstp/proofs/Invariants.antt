@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rstp.crate.given use select_root-given
+from Rattle.rstp.specs use valid, winner, own
+from RattleGenerated.Prelude use ◌≡◌
+
+abbrev pub select_root {𝓁} : select_root-given {𝓁, _}
+select_root = record {
+    loop-p = λ now.
+        (valid now.bridge now.previous now.p-iterator ≡ valid now.bridge 0 now.ports.now)
+        × (winner now.bridge now.best now.p-iterator ≡ winner now.bridge (own now.bridge) now.ports.now);
+}

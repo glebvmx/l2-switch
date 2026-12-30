@@ -1,0 +1,180 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Order lemmas adapted from rattler-stp v0.1.0, election/proofs/Order.antt.
+from RattleGenerated.Prelude use
+    List, None, Some, [], cond, false, length, true, ℕ, inl, inr, ◌⊎◌,
+    ◌+◌, ◌%◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.election.specs use Vector, better, choose, key, lex, Le, scan, elect
+from Rattle.rstp.types use Received
+from Rattle.rstp.specs use admissible, reflected, path, valid, own, winner, select_root, root_path, message
+from Rattle.rstp.specs.Priority use path-key
+from native.List use get_elem?, get_or
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Relate the streaming loop to the pinned election over the bridge and
+-- the eligible paths. No list of candidates is allocated at run time.
+abbrev pub paths : ℕ → List Received → List Vector
+paths b [] = []
+paths b (p ∷ ps) = cond (reflected b p) (paths b ps) (path p ∷ paths b ps)
+
+scan-winner : (b : ℕ) (x : Vector) (ps : List Received) →
+    scan (Some x) (paths b ps) ≡ Some (winner b x ps)
+scan-winner b x [] = refl
+scan-winner b x (p ∷ ps) = by_bool (reflected b p)
+    (λ yes. rw yes (scan-winner b x ps))
+    λ no. rw no (scan-winner b (choose x (path p)) ps)
+
+pub accepted : (b : ℕ) (ps : List Received) → length ps ≤ 255 → valid b 0 ps ≡ true →
+    select_root b ps ≡ Some (winner b (own b) ps)
+accepted b ps count ok = grind_qf only (count, ok)
+
+pub election : (b : ℕ) (ps : List Received) → length ps ≤ 255 → valid b 0 ps ≡ true →
+    select_root b ps ≡ elect (own b ∷ paths b ps)
+election b ps count ok =
+    accepted b ps count ok ∙ sym (scan-winner b (own b) ps)
+
+pub reject : (b : ℕ) (ps : List Received) →
+    (255 < length ps) ⊎ (valid b 0 ps ≡ false) → select_root b ps ≡ None
+reject b ps bad = grind_qf only bad
+
+-- The dependency exports the comparator specification across the crate
+-- boundary. Prove the order laws here against that same definition.
+lex-self : (xs : List ℕ) → lex xs xs ≡ false
+lex-self [] = refl
+lex-self (x ∷ xs) = grind_qf (lex-self xs)
+
+lex-both : (xs ys : List ℕ) → lex ys xs ≡ false → lex xs ys ≡ false → xs ≡ ys
+lex-both [] [] p q = refl
+lex-both [] (_ ∷ _) p q = cc
+lex-both (_ ∷ _) [] p q = cc
+lex-both (x ∷ xs) (y ∷ ys) p q =
+    let same : x ≡ y = grind_qf in
+    let rest = lex-both xs ys grind_qf grind_qf in
+    λ i. same i ∷ rest i
+
+lex-chain : (xs ys zs : List ℕ) →
+    lex ys xs ≡ false → lex zs ys ≡ false → lex zs xs ≡ false
+lex-chain [] ys [] p q = refl
+lex-chain [] ys (_ ∷ _) p q = refl
+lex-chain (_ ∷ _) [] zs p q = cc
+lex-chain (_ ∷ _) (_ ∷ _) [] p q = cc
+lex-chain (x ∷ xs) (y ∷ ys) (z ∷ zs) p q = grind_qf (lex-chain xs ys zs)
+
+asymmetric : (xs ys : List ℕ) → lex xs ys ≡ true → lex ys xs ≡ false
+asymmetric [] [] h = cc
+asymmetric [] (_ ∷ _) h = refl
+asymmetric (_ ∷ _) [] h = cc
+asymmetric (x ∷ xs) (y ∷ ys) h = grind_qf (asymmetric xs ys)
+
+chain : (x y z : Vector) → Le x y → Le y z → Le x z
+chain x y z = lex-chain (key x) (key y) (key z)
+
+equal : (x y : Vector) → Le x y → Le y x → x ≡ y
+equal x y a b =
+    let keys = lex-both (key x) (key y) a b in
+    λ i. record {
+        root = get_or (keys i) 0 0; cost = get_or (keys i) 1 0;
+        sender = get_or (keys i) 2 0; port = get_or (keys i) 3 0; local = get_or (keys i) 4 0;
+    }
+
+-- The witness refers to the original snapshot index, even after filtering.
+abbrev pub Origin : ℕ → Vector → List Received → Vector → Type 0
+Origin b x ps w = (w ≡ x) ⊎ ((i : ℕ) × (p : Received) × (get_elem? ps i ≡ Some p)
+    × (reflected b p ≡ false) × (w ≡ path p))
+
+abbrev pub Best : ℕ → Vector → List Received → Vector → Type 0
+Best b x ps w = Origin b x ps w × Le w x ×
+    ((i : ℕ) (p : Received) → get_elem? ps i ≡ Some p → reflected b p ≡ false → Le w (path p))
+
+step : (b : ℕ) (x : Vector) (p : Received) (ps : List Received) (w : Vector) →
+    let y = cond (reflected b p) x (choose x (path p)) in
+    Best b y ps w → Best b x (p ∷ ps) w
+step b x p ps w best =
+    let y = cond (reflected b p) x (choose x (path p)) in
+    let source : Origin b x (p ∷ ps) w = elim best.0 [
+        inl here ↦ by_bool (reflected b p)
+            (λ skip. inl (grind_qf only (skip, here)))
+            λ take. by_bool (better x (path p))
+                (λ lt. inl (grind_qf only (take, lt, here)))
+                λ ge. inr (0, p, refl, take, grind_qf only (take, ge, here))
+      | inr tail ↦ inr (suc tail.0, tail.1, tail.2, tail.3, tail.4)
+    ] in
+    let wx : Le w x = chain w y x best.1
+        (grind_qf only (lex-self (key x), asymmetric (key x) (key (path p)))) in
+    let wp : reflected b p ≡ false → Le w (path p) = λ take.
+        chain w y (path p) best.1
+            (grind_qf only (take, lex-self (key (path p)), asymmetric (key x) (key (path p)))) in
+    (source, wx, extend wp)
+  where
+    extend : (reflected b p ≡ false → Le w (path p)) → (i : ℕ) (q : Received) →
+        get_elem? (p ∷ ps) i ≡ Some q → reflected b q ≡ false → Le w (path q)
+    extend wp zero q at eligible = grind_qf only (at, eligible, wp)
+    extend wp (suc i) q at eligible = best.2 i q at eligible
+
+minimum : (b : ℕ) (x : Vector) (ps : List Received) → Best b x ps (winner b x ps)
+minimum b x [] = (inl refl, lex-self (key x), λ i q at _. absurd (grind_qf only at))
+minimum b x (p ∷ ps) =
+    step b x p ps _ (minimum b (cond (reflected b p) x (choose x (path p))) ps)
+
+lower : (b : ℕ) (x : Vector) (ps : List Received) (w v : Vector) →
+    Best b x ps w → Origin b x ps v → Le w v
+lower b x ps w v best (inl same) = subst (Le w) (sym same) best.1
+lower b x ps w v best (inr row) =
+    subst (Le w) (sym row.4) (best.2 row.0 row.1 row.2 row.3)
+
+pub unique : (b : ℕ) (ps : List Received) (u v : Vector) →
+    Best b (own b) ps u → Best b (own b) ps v → u ≡ v
+unique b ps u v left right = equal u v
+    (lower b (own b) ps u v left right.0) (lower b (own b) ps v u right left.0)
+
+pub selected : (b : ℕ) (ps : List Received) (w : Vector) → select_root b ps ≡ Some w →
+    (length ps ≤ 255) × (valid b 0 ps ≡ true) × Best b (own b) ps w
+selected b ps w hit = (grind_qf only hit, grind_qf only hit,
+    subst (Best b (own b) ps) (grind_qf only hit) (minimum b (own b) ps))
+
+-- The number (low 12 bits) identifies the physical port even if two Port IDs
+-- would otherwise differ in their priority nibble.
+row-valid : (b prev : ℕ) (ps : List Received) (i : ℕ) (p : Received) →
+    valid b prev ps ≡ true → get_elem? ps i ≡ Some p →
+    (admissible prev p ≡ true) × (reflected b p ≡ false → p.info.cost + p.cost ≤ 4294967295)
+row-valid b prev [] i p ok at = absurd (grind_qf only at)
+row-valid b prev (a ∷ ps) zero p ok at = (grind_qf, λ remote. grind_qf)
+row-valid b prev (a ∷ ps) (suc i) p ok at =
+    let tail = row-valid b (a.local % 4096) ps i p (grind_qf only ok) at in
+    (grind_qf only (ok, tail.0), tail.1)
+
+pub distinct : (b prev : ℕ) (ps : List Received) (i j : ℕ) (p q : Received) →
+    valid b prev ps ≡ true → get_elem? ps i ≡ Some p → get_elem? ps j ≡ Some q →
+    p.local % 4096 ≡ q.local % 4096 → i ≡ j
+distinct b prev [] i j p q ok at other same = absurd (grind_qf only at)
+distinct b prev (a ∷ ps) zero zero p q ok at other same = refl
+distinct b prev (a ∷ ps) zero (suc j) p q ok at other same =
+    let later = row-valid b (a.local % 4096) ps j q (grind_qf only ok) other in
+    absurd (grind_qf only (at, later.0, same))
+distinct b prev (a ∷ ps) (suc i) zero p q ok at other same =
+    let later = row-valid b (a.local % 4096) ps i p (grind_qf only ok) at in
+    absurd (grind_qf only (other, later.0, same))
+distinct b prev (a ∷ ps) (suc i) (suc j) p q ok at other same =
+    ap suc (distinct b (a.local % 4096) ps i j p q (grind_qf only ok) at other same)
+
+-- Every successful non-local choice gives a unique receiving port, a
+-- non-reflected witness, and an exact, representable root path.
+pub root-port : (b : ℕ) (ps : List Received) (w : Vector) → select_root b ps ≡ Some w →
+    (w ≡ own b) ⊎ ((i : ℕ) × (p : Received) × (get_elem? ps i ≡ Some p)
+        × (reflected b p ≡ false) × (admissible 0 p ≡ true) × (0 < w.local % 4096) × (w.root < b)
+        × (root_path (message p.info p.local) p.cost ≡ Some w)
+        × ((j : ℕ) (q : Received) → get_elem? ps j ≡ Some q → q.local % 4096 ≡ w.local % 4096 → i ≡ j))
+root-port b ps w hit =
+    let (_, ok, best) = selected b ps w hit in
+    elim best.0 [
+        inl local ↦ inl local
+      | inr row ↦
+        let p = row.1 in
+        let info = row-valid b 0 ps row.0 p ok row.2 in
+        let path-ok = path-key p.info p.local p.cost (info.1 row.3) in
+        inr (row.0, p, row.2, row.3, info.0, grind_qf only (info.0, row.4),
+            grind_qf only (info.0, row.4, best.1),
+            path-ok ∙ ap Some (sym row.4),
+            λ j q at same. distinct b 0 ps row.0 j p q ok row.2 at (grind_qf only (row.4, same)))
+    ]

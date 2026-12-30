@@ -1,13 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Roundtrip
 pub mod Priority
+pub mod RootChoice
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, length, ltb, ℕ,
-    ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, length, leb, ltb, not, true, ℕ,
+    ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
 from Rattle.bpdu.types use Bpdu
-from Rattle.rstp.types use Flags, Role, Unknown, AlternateOrBackup, Root, Designated
-from Rattle.election.specs use Vector, add_cost
+from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Root, Designated
+from Rattle.election.specs use Vector, add_cost, choose
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
 from native.List use get_or
@@ -95,3 +96,35 @@ root_path v cost = elim (add_cost v.cost cost) [
         root = v.root; cost = total; sender = v.sender; port = v.port; local = v.local;
     })
 ]
+
+abbrev pub own : ℕ → Vector
+own b = record { root = b; cost = 0; sender = b; port = 0; local = 0; }
+
+abbrev pub admissible : ℕ → Received → Bool
+admissible prev p = ltb prev (p.local % 4096) && ltb 0 p.cost &&
+    not (eqb (p.info.port % 4096) 0) && ltb p.info.flags 128 &&
+    eqb (p.info.flags / 4 % 4) 3 && ltb p.info.age p.info.max_age
+
+abbrev pub reflected : ℕ → Received → Bool
+reflected b p = eqb (p.info.sender % 281474976710656) (b % 281474976710656)
+
+abbrev pub valid : ℕ → ℕ → List Received → Bool
+valid b prev [] = true
+valid b prev (p ∷ ps) = admissible prev p &&
+    (reflected b p || leb (p.info.cost + p.cost) 4294967295) &&
+    valid b (p.local % 4096) ps
+
+abbrev pub path : Received → Vector
+path p = record {
+    root = p.info.root; cost = p.info.cost + p.cost; sender = p.info.sender;
+    port = p.info.port; local = p.local;
+}
+
+abbrev pub winner : ℕ → Vector → List Received → Vector
+winner b best [] = best
+winner b best (p ∷ ps) =
+    winner b (cond (reflected b p) best (choose best (path p))) ps
+
+abbrev pub select_root : ℕ → List Received → Option Vector
+select_root b ps = cond (leb (length ps) 255 && valid b 0 ps)
+    (Some (winner b (own b) ps)) None

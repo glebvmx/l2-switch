@@ -118,3 +118,40 @@ pub fn root_path(v: Vector, cost: u32) -> Option<Vector>
     if total > 4294967295 { return None; }
     Some(Vector { root: v.root, cost: total as u32, sender: v.sender, port: v.port, local: v.local })
 }
+
+/// Current, unexpired information recorded by the controller on one port.
+/// The receiving Port ID includes priority. Cost is the local path metric.
+#[derive(Clone, Copy)]
+pub struct Received {
+    pub local: u16,
+    pub cost: u32,
+    pub info: Bpdu,
+}
+
+fn admissible(previous: u16, p: Received) -> bool
+    ensures { result ≡ specs.admissible previous p }
+{
+    previous < p.local % 4096 && p.cost > 0 && p.info.port % 4096 != 0
+        && p.info.flags < 128 && p.info.flags / 4 % 4 == 3
+        && p.info.age < p.info.max_age
+}
+
+/// Select from an ordered snapshot. None rejects the whole input.
+/// A winning local bridge has local = 0. No port state is changed.
+pub fn select_root(bridge: u64, ports: &[Received]) -> Option<Vector>
+    ensures { result ≡ specs.select_root bridge ports.now }
+{
+    if ports.len() > 255 { return None; }
+    let mut best = Vector { root: bridge, cost: 0, sender: bridge, port: 0, local: 0 };
+    let mut previous = 0u16;
+    for &p in ports {
+        if !admissible(previous, p) { return None; }
+        previous = p.local % 4096;
+        // A changed priority does not change the sender's bridge address.
+        if p.info.sender % 281474976710656 != bridge % 281474976710656 {
+            let path = root_path(message(p.info, p.local), p.cost)?;
+            if !election::better(best, path) { best = path; }
+        }
+    }
+    Some(best)
+}

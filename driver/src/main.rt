@@ -159,6 +159,7 @@ enum Command<'a> {
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
     CompareRstp(Advertisement<'a>, Advertisement<'a>),
+    SelectRoot(u64, Vec<Advertisement<'a>>),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -190,6 +191,14 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         7 => Command::Control(Event::FlushPort(wide(&mut input)?, wide(&mut input)?, short(&mut input)?)),
         8 => Command::InspectRstp(frame(&mut input)?),
         9 => Command::CompareRstp(advertisement(&mut input)?, advertisement(&mut input)?),
+        10 => {
+            let bridge = wide(&mut input)?;
+            let count = short(&mut input)?;
+            if count > MAX_PORTS { return None; }
+            let mut rows = Vec::new();
+            for _i in 0..count { rows.push(advertisement(&mut input)?); }
+            Command::SelectRoot(bridge, rows)
+        }
         _ => return None,
     };
     if !input.is_empty() { return None; }
@@ -294,6 +303,10 @@ fn report_priority(out: &mut Vec<u8>, f: rstp::Flags, v: Vector) {
     out.push(if f.forwarding { 1 } else { 0 });
     out.push(if f.agreement { 1 } else { 0 });
     out.push(rstp::encode_flags(f));
+    report_vector(out, v);
+}
+
+fn report_vector(out: &mut Vec<u8>, v: Vector) {
     out.extend_from_bytes(&v.root.to_be_bytes());
     out.extend_from_bytes(&v.cost.to_be_bytes());
     out.extend_from_bytes(&v.sender.to_be_bytes());
@@ -318,6 +331,18 @@ fn compare_rstp(state: &State, a: Advertisement<'_>, b: Advertisement<'_>) -> Ve
     out
 }
 
+fn select_root(state: &State, bridge: u64, rows: &[Advertisement<'_>]) -> Vec<u8> {
+    let mut ports = Vec::new();
+    for a in rows {
+        let Some(info) = rstp::decode(a.bytes) else { return header(state, false, 0); };
+        ports.push(rstp::Received { local: a.local, cost: a.cost, info });
+    }
+    let Some(root) = rstp::select_root(bridge, ports.as_slice()) else { return header(state, false, 0); };
+    let mut out = header(state, true, 0);
+    report_vector(&mut out, root);
+    out
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -336,6 +361,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         }
         Command::CompareRstp(a, b) => {
             let out = compare_rstp(&state, a, b);
+            return Some((state, out));
+        }
+        Command::SelectRoot(bridge, rows) => {
+            let out = select_root(&state, bridge, rows.as_slice());
             return Some((state, out));
         }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),
