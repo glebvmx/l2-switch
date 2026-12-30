@@ -91,6 +91,7 @@ const (
 	receive
 	snapshot
 	replay
+	flushPort
 )
 
 // Reset starts a new independent trace in the same process.
@@ -127,6 +128,16 @@ func (c *Client) UpdateSTP(generation, sequence uint64, links []Link) (Response,
 		}
 	}
 	return c.call(updateSTP, &e)
+}
+
+// FlushPort removes dynamic entries learned on port in all VLANs. It shares
+// the generation and strictly increasing sequence with UpdateSTP.
+func (c *Client) FlushPort(generation, sequence uint64, port uint16) (Response, error) {
+	var e encoder
+	e.wide(generation)
+	e.wide(sequence)
+	e.short(port)
+	return c.call(flushPort, &e)
 }
 
 func (c *Client) Receive(port uint16, frame []byte) (Response, error) {

@@ -203,6 +203,9 @@ func generate(s int64) []event {
 			e = apply(gen, bad)
 		case 7:
 			e = apply(gen-1, cfg)
+		case 8:
+			seq++
+			e = flush(gen, seq, cfg.Ports[r.Intn(len(cfg.Ports))].ID)
 		default:
 			e = randomReceive(r)
 		}

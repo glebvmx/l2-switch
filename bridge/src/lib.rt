@@ -21,6 +21,9 @@ pub enum Event {
     ApplyConfig(u64, Config),
     AdvanceTime(u64),
     UpdateSTP(u64, u64, Vec<Link>),
+    /// A trusted controller requests a dynamic FDB flush on one port.
+    /// Generation and sequence share the UpdateSTP ordering domain.
+    FlushPort(u64, u64, u16),
     Receive(u16),
 }
 
@@ -184,6 +187,17 @@ fn manage(state: State, event: Event) -> (State, Outcome)
             silent(State {
                 generation: state.generation, sequence: seq, now: state.now,
                 cfg: state.cfg, links, db: state.db,
+            }, true)
+        }
+        Event::FlushPort(g, seq, id) => {
+            if state.generation == 0 || !control::update(state.generation, state.sequence, g, seq)
+                || state.sequence == 0 || ports::link(state.links.as_slice(), id).is_none() {
+                return silent(state, false);
+            }
+            let db = fdb::remove_port(state.db, id);
+            silent(State {
+                generation: state.generation, sequence: seq, now: state.now,
+                cfg: state.cfg, links: state.links, db,
             }, true)
         }
     }

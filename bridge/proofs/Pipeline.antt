@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌&&◌, ◌++◌, ◌||◌, ◌<◌, ◌≡◌, ◌∷◌
 from native.List use get_or, get_elem?
 from Prim.Native.Nat use zero, suc
-from Rattle.bridge.types use State, Outcome, Output, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive
+from Rattle.bridge.types use State, Outcome, Output, Event, ApplyConfig, AdvanceTime, UpdateSTP, FlushPort, Receive
 from Rattle.ports.types use Config, Port, Link
 from Rattle.fdb.types use Entry
 from Rattle.ethernet.types use Frame
@@ -220,6 +220,7 @@ plan _ None _ = closed
 plan _ (Some _) (ApplyConfig _ _) = closed
 plan _ (Some _) (AdvanceTime _) = closed
 plan _ (Some _) (UpdateSTP _ _ _) = closed
+plan _ (Some _) (FlushPort _ _ _) = closed
 
 abbrev pub deliver : List Port → Plan → List Output
 deliver ps d = rows d.allow d.pack ps
@@ -250,9 +251,11 @@ pipeline s None (ApplyConfig g c) =
       (λ ok. rw ok (none s.cfg.ports)) λ no. rw no (none s.cfg.ports)
 pipeline s None (AdvanceTime t) = grind_qf only (none s.cfg.ports)
 pipeline s None (UpdateSTP g seq ls) = grind_qf only (none s.cfg.ports)
+pipeline s None (FlushPort g seq id) = grind_qf only (none s.cfg.ports)
 pipeline s (Some _) (ApplyConfig _ _) = none s.cfg.ports
 pipeline s (Some _) (AdvanceTime _) = none s.cfg.ports
 pipeline s (Some _) (UpdateSTP _ _ _) = none s.cfg.ports
+pipeline s (Some _) (FlushPort _ _ _) = none s.cfg.ports
 pipeline s (Some bs) (Receive id) =
     split (eth.parse bs) (λ bad. rw bad (none s.cfg.ports))
       λ f frame. rw frame (split (b.ingress s.cfg id)

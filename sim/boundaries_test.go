@@ -120,6 +120,35 @@ func TestFDBCollisions(t *testing.T) {
 	verify(t, start(t), "FDB collisions", events)
 }
 
+func TestFlushPort(t *testing.T) {
+	cfg := h.Config{Capacity: 8, TTL: 10, Ports: []h.Port{
+		access(1, 10), access(2, 10), trunk(3, nil, 10, 20), access(4, 20),
+	}}
+	links := forwarding(cfg)
+	blocked := slices.Clone(links)
+	blocked[2].Blocked = true
+	a := host(1)
+	b := [6]byte{2, 0, 0, 0, 1, 2} // shares a chain with a in VLAN 10
+	max := ^uint64(0)
+	events := []event{
+		flush(0, 1, 3), apply(0, cfg), flush(1, 1, 3), update(1, 1, links),
+		rx(3, frame(a, broadcast, h.U16(10), 0x806, nil)),
+		rx(3, frame(a, broadcast, h.U16(20), 0x806, nil)),
+		rx(3, frame(b, broadcast, h.U16(10), 0x806, nil)),
+		tick(1), rx(2, frame(b, a, nil, 0x806, nil)), // moved away from port 3
+		update(1, 2, blocked), flush(1, 2, 3), flush(0, 3, 3), flush(1, 3, 99),
+		flush(1, 3, 3), // remove a on both VLANs, retain moved b
+		update(1, 3, links), rx(1, frame(host(4), a, nil, 0x806, nil)),
+		rx(3, frame(a, b, h.U16(10), 0x806, nil)), // still blocked
+		update(1, 4, links), rx(3, frame(a, b, h.U16(10), 0x806, nil)),
+		flush(1, 3, 3), flush(1, 4, 3), // both stale after relearning
+		flush(1, max, 4), flush(1, max, 3), update(1, 0, blocked),
+		apply(1, cfg), flush(2, 1, 3), update(2, 1, links),
+		rx(3, frame(a, b, h.U16(20), 0x806, nil)), flush(1, max, 3), flush(2, 2, 3),
+	}
+	verify(t, start(t), "port flush", events)
+}
+
 func TestManagementAndFDB(t *testing.T) {
 	cfg := h.Config{Capacity: 2, TTL: 300, Ports: []h.Port{
 		access(1, 10), access(2, 10), trunk(3, nil, 10, 20), access(4, 20),

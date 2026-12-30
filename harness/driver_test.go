@@ -87,6 +87,24 @@ func TestDriverStream(t *testing.T) {
 	if s := accepted(c.Snapshot()); len(s.FDB) != 1 || s.FDB[0] != entry {
 		t.Fatalf("denied packet changed FDB %+v", s.FDB)
 	}
+	// Bypass the encoder to send truncated and trailing fields. A complete
+	// malformed record must not clear entries or consume the next sequence.
+	var flush encoder
+	flush.wide(1)
+	flush.wide(2)
+	flush.short(1)
+	for _, bad := range [][]byte{flush.buf[:17], append(flush.buf, 0)} {
+		if _, err := c.exchange(flushPort, bad); err != errWire {
+			t.Fatalf("malformed flush returned %v", err)
+		}
+		if s := accepted(c.Snapshot()); s.Sequence != 1 || len(s.FDB) != 1 || s.FDB[0] != entry {
+			t.Fatalf("malformed flush changed state %+v", s)
+		}
+	}
+	accepted(c.FlushPort(1, 2, 1))
+	if s := accepted(c.Snapshot()); s.Sequence != 2 || len(s.FDB) != 0 {
+		t.Fatalf("flush left state %+v", s)
+	}
 	accepted(c.Reset())
 	if s := accepted(c.Snapshot()); s.Generation != 0 || s.Now != 0 || len(s.FDB) != 0 {
 		t.Fatalf("reset left state %+v", s)

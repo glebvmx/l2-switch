@@ -151,6 +151,20 @@ func (o *oracle) update(g, seq uint64, links []h.Link) bool {
 	return true
 }
 
+func (o *oracle) flush(g, seq uint64, port uint16) bool {
+	// An installed snapshot covers every configured port, even a blocked one.
+	if _, exists := o.ports[port]; !exists || o.active == nil || g != o.generation || seq <= o.sequence {
+		return false
+	}
+	for k, entry := range o.db {
+		if entry.port == port {
+			delete(o.db, k)
+		}
+	}
+	o.sequence = seq
+	return true
+}
+
 func (o *oracle) advance(t uint64) bool {
 	if t < o.now {
 		return false

@@ -2,9 +2,9 @@
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
     ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌||◌, ◌∷◌
-from Rattle.bridge.types use State, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive, Outcome, Output
+from Rattle.bridge.types use State, Event, ApplyConfig, AdvanceTime, UpdateSTP, FlushPort, Receive, Outcome, Output
 from Rattle.ports.types use Config, Port, Link
-from Rattle.fdb.types use Entry, Expired
+from Rattle.fdb.types use Entry, Expired, Port as ByPort
 from Rattle.fdb.specs use Table as Fdb
 from Rattle.ethernet.types use Frame
 from Rattle.core.specs.Numbers.Bits use of_big_endian
@@ -129,6 +129,20 @@ abbrev pub snapshot : State → ℕ → List Link → State
 snapshot s seq ls = record { generation = s.generation; sequence = seq; now = s.now;
                               cfg = s.cfg; links = ls; db = s.db; }
 
+abbrev pub flush-target : State → ℕ → Bool
+flush-target s id = not (eqb s.sequence 0) &&
+    elim (ports.link s.links id) [ None ↦ false | Some _ ↦ true ]
+
+abbrev pub flush-valid : State → ℕ → ℕ → ℕ → Bool
+flush-valid s g seq id =
+    not (eqb s.generation 0) && law.update s.generation s.sequence g seq && flush-target s id
+
+abbrev pub flushed : State → ℕ → ℕ → State
+flushed s seq id = record {
+    generation = s.generation; sequence = seq; now = s.now; cfg = s.cfg; links = s.links;
+    db = record { capacity = s.db.capacity; entries = fdb.kept (ByPort id) s.db.entries; };
+}
+
 abbrev pub manage : State → Event → State × Outcome
 manage s (Receive _) = silent s false
 manage s (ApplyConfig g c) = cond (law.change s.generation g && ports.valid c)
@@ -137,6 +151,8 @@ manage s (AdvanceTime n) = cond (leb s.now n) (silent (advance s n) true) (silen
 manage s (UpdateSTP g seq ls) =
     cond (not (eqb s.generation 0) && law.update s.generation s.sequence g seq && ports.valid_links s.cfg ls)
         (silent (snapshot s seq ls) true) (silent s false)
+manage s (FlushPort g seq id) =
+    cond (flush-valid s g seq id) (silent (flushed s seq id) true) (silent s false)
 
 abbrev pub step : State → Option (List ℕ) → Event → State × Outcome
 step s None e = manage s e
@@ -144,3 +160,4 @@ step s (Some bs) (Receive id) = receive s id bs
 step s (Some _) (AdvanceTime _) = silent s false
 step s (Some _) (ApplyConfig _ _) = silent s false
 step s (Some _) (UpdateSTP _ _ _) = silent s false
+step s (Some _) (FlushPort _ _ _) = silent s false

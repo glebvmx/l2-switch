@@ -211,8 +211,10 @@ func TestLinuxBridge(t *testing.T) {
 	ends := setup(t, ports)
 	learned := fdb{}
 	checkFDB(t, client, learned)
-	for i, event := range trace() {
-		seq := byte(i + 1)
+	var seq byte
+	compare := func(event step) {
+		t.Helper()
+		seq++
 		t.Logf("%02d %s", seq, event.name)
 		in := ends[event.input]
 		frame := event.frame(seq, event.tag)
@@ -245,5 +247,27 @@ func TestLinuxBridge(t *testing.T) {
 		}
 		checkFDB(t, client, learned)
 	}
-	t.Logf("compared %d frames, %d dynamic entries", len(trace()), len(learned))
+	for _, event := range trace() {
+		compare(event)
+	}
+
+	// A controller flushes one trunk. The guest kernel is the reference for
+	// the FDB operation, not for RSTP signalling or the sequence fence.
+	flushed, err := client.FlushPort(cfg.Generation, stp.Sequence+1, 3)
+	if err != nil || !flushed.Accepted || flushed.Sequence != stp.Sequence+1 || len(flushed.Outputs) != 0 {
+		t.Fatalf("port flush %+v: %v", flushed, err)
+	}
+	run(t, "bridge", "fdb", "flush", "dev", "sw3", "master", "dynamic")
+	maps.DeleteFunc(learned, func(_ key, port uint16) bool { return port == 3 })
+	if len(learned) != 5 {
+		t.Fatalf("expected five entries away from port 3, got %v", learned)
+	}
+	checkFDB(t, client, learned)
+	const a, c, d = 0x020000000001, 0x020000000003, 0x020000000004
+	compare(step{"flushed VLAN 10 floods", 1, 0, a, c, 10, []output{{2, 0}, {3, 10}, {6, 10}}})
+	compare(step{"flushed VLAN 20 floods", 4, 0, a, c, 20, []output{{3, 20}, {6, 20}}})
+	compare(step{"moved MAC retained on access", 1, 0, a, d, 10, []output{{2, 0}}})
+	compare(step{"relearn on flushed trunk", 3, 10, c, a, 10, []output{{1, 0}}})
+	compare(step{"relearned destination", 1, 0, a, c, 10, []output{{3, 10}}})
+	t.Logf("compared %d frames, one port flush, %d dynamic entries", seq, len(learned))
 }

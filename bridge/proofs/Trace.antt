@@ -1,10 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, refl, true, ℕ,
-    ◌&&◌, ◌+◌, ◌≤◌, ◌≡◌, ◌∷◌
-from Rattle.bridge.types use State, Outcome, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive
+    ◌&&◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌∷◌
+from Rattle.bridge.types use State, Outcome, Event, ApplyConfig, AdvanceTime, UpdateSTP, FlushPort, Receive
 from Rattle.ports.types use Config, Port
-from Rattle.fdb.types use Entry, Expired
+from Rattle.ports.specs.Lemmas use aligned-miss
+from Rattle.fdb.types use Entry, Expired, Port as ByPort
 from Rattle.fdb.specs use Table as Fdb
 from Rattle.ethernet.types use Frame
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
@@ -76,6 +77,51 @@ pub reject : (s : State) (c : Config) (g : ℕ) →
     b.step s None (ApplyConfig g c) ≡ b.silent s false
 reject s c g bad = rw bad refl
 
+pub flush-reject : (s : State) (g seq id : ℕ) → b.flush-valid s g seq id ≡ false →
+    b.step s None (FlushPort g seq id) ≡ b.silent s false
+flush-reject s g seq id bad = rw bad refl
+
+pub flush-commit : (s : State) (g seq id : ℕ) → b.flush-valid s g seq id ≡ true →
+    b.step s None (FlushPort g seq id) ≡ b.silent (b.flushed s seq id) true
+flush-commit s g seq id valid = rw valid refl
+
+pub flush-stale : (s : State) (g seq id : ℕ) → seq ≤ s.sequence →
+    b.step s None (FlushPort g seq id) ≡ b.silent s false
+flush-stale s g seq id stale = flush-reject s g seq id (grind_qf only stale)
+
+pub flush-unknown : (s : State) (g seq id : ℕ) → Inv s → ports.index s.cfg id ≡ None →
+    b.step s None (FlushPort g seq id) ≡ b.silent s false
+flush-unknown s g seq id ok absent =
+    by_bool (eqb s.sequence 0)
+      (λ pending. flush-reject s g seq id (grind_qf only pending))
+      λ live. let miss = aligned-miss s.cfg.ports s.links id 0 (ok.4 live).1 absent in
+        flush-reject s g seq id (grind_qf only miss)
+
+pub flush-epoch : (s : State) (g seq id : ℕ) →
+    (b.step s None (FlushPort g seq id)).1.accepted ≡ true →
+    (s.generation ≡ g) × (eqb s.generation 0 ≡ false) × (eqb s.sequence 0 ≡ false)
+        × (s.sequence < seq)
+flush-epoch s g seq id accepted =
+    by_bool (b.flush-valid s g seq id)
+      (λ valid. (grind_qf only valid, grind_qf only valid, grind_qf only valid, grind_qf only valid))
+      λ invalid. absurd (grind_qf only (invalid, accepted))
+
+-- The complete learned entry survives iff its current port differs.
+pub flush-hit : (s : State) (g seq id vid mac : ℕ) (old : Entry) → Inv s →
+    b.flush-valid s g seq id ≡ true → fdb.find vid mac s.db.entries ≡ Some old →
+    fdb.find vid mac (b.step s None (FlushPort g seq id)).0.db.entries
+        ≡ cond (eqb old.port id) None (Some old)
+flush-hit s g seq id vid mac old ok valid hit =
+    rw (flush-commit s g seq id valid)
+        (grind_qf only (db.kept-hit (ByPort id) vid mac s.db.entries old (ok.0.2 vid mac) hit))
+
+pub flush-miss : (s : State) (g seq id vid mac : ℕ) → fdb.find vid mac s.db.entries ≡ None →
+    fdb.find vid mac (b.step s None (FlushPort g seq id)).0.db.entries ≡ None
+flush-miss s g seq id vid mac miss =
+    by_bool (b.flush-valid s g seq id)
+        (λ yes. rw yes (db.kept-miss (ByPort id) vid mac s.db.entries miss))
+        λ no. rw no miss
+
 management : (s : State) (e : Event) → Inv s → Preserved s (b.manage s e).0
 management s (Receive _) ok = unchanged s ok
 management s (ApplyConfig g c) ok =
@@ -95,6 +141,13 @@ management s (UpdateSTP g seq ls) ok =
       (λ yes. rw yes (((ok.0, ok.1, ok.2, λ h. absurd (grind_qf only (yes, h)),
           λ _. (grind_qf only yes, grind_qf only yes)), omega, omega, λ _. grind_qf only yes)))
       λ no. rw no (unchanged s ok)
+management s (FlushPort g seq id) ok =
+    by_bool (b.flush-valid s g seq id)
+      (λ yes. rw yes ((((ok.0.0, omega only (db.kept-length (ByPort id) s.db.entries, ok.0.1),
+          db.kept-unique (ByPort id) s.db.entries ok.0.2), ok.1, ok.2,
+          λ h. absurd (grind_qf only (yes, h)), λ _. ok.4 (grind_qf only yes)),
+          omega, omega, λ _. grind_qf only yes)))
+      λ no. rw no (unchanged s ok)
 
 pub preserved : (s : State) (x : Option (List ℕ)) (e : Event) → Inv s → Preserved s (b.step s x e).0
 preserved s None e ok = management s e ok
@@ -102,6 +155,7 @@ preserved s (Some bs) (Receive id) ok = received s id bs ok
 preserved s (Some _) (ApplyConfig _ _) ok = unchanged s ok
 preserved s (Some _) (AdvanceTime _) ok = unchanged s ok
 preserved s (Some _) (UpdateSTP _ _ _) ok = unchanged s ok
+preserved s (Some _) (FlushPort _ _ _) ok = unchanged s ok
 
 abbrev pub Inputs : Type 0
 Inputs = List (Option (List ℕ) × Event)
@@ -137,6 +191,7 @@ action _ None (Receive _) = law.Receive
 action _ None (ApplyConfig g c) = law.Apply g (ports.valid c)
 action _ None (AdvanceTime n) = law.Advance n
 action s None (UpdateSTP g seq ls) = law.Snapshot g seq (ports.valid_links s.cfg ls)
+action s None (FlushPort g seq id) = law.Snapshot g seq (b.flush-target s id)
 
 pub projection : (s : State) (x : Option (List ℕ)) (e : Event) →
     project (b.step s x e).0 ≡ law.step (project s) (action s x e)
@@ -146,6 +201,7 @@ projection s (Some bs) (Receive id) =
 projection s (Some _) (ApplyConfig _ _) = refl
 projection s (Some _) (AdvanceTime _) = refl
 projection s (Some _) (UpdateSTP _ _ _) = refl
+projection s (Some _) (FlushPort _ _ _) = refl
 projection s None (Receive _) = refl
 projection s None (ApplyConfig g c) =
     by_bool (law.change s.generation g && ports.valid c) (λ ok. rw ok refl) λ no. rw no refl
@@ -154,6 +210,8 @@ projection s None (AdvanceTime n) =
 projection s None (UpdateSTP g seq ls) =
     by_bool (not (eqb s.generation 0) && law.update s.generation s.sequence g seq && ports.valid_links s.cfg ls)
         (λ ok. rw ok refl) λ no. rw no refl
+projection s None (FlushPort g seq id) =
+    by_bool (b.flush-valid s g seq id) (λ ok. rw ok refl) λ no. rw no refl
 
 pub ordered-ports : (s : State) → Inv s → ports.ordered 0 s.cfg.ports ≡ true
 ordered-ports s ok =

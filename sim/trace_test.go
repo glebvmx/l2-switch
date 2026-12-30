@@ -51,6 +51,9 @@ func apply(g uint64, cfg h.Config) event { return event{Op: "config", Generation
 func update(g, s uint64, ls []h.Link) event {
 	return event{Op: "stp", Generation: g, Sequence: s, Links: ls}
 }
+func flush(g, seq uint64, port uint16) event {
+	return event{Op: "flush", Generation: g, Sequence: seq, Port: port}
+}
 func tick(t uint64) event          { return event{Op: "tick", Tick: t} }
 func rx(id uint16, b []byte) event { return event{Op: "receive", Port: id, Frame: b} }
 
@@ -94,6 +97,9 @@ func (o *oracle) check(c *h.Client, e event) ([]h.Output, error) {
 	case "stp":
 		accepted = o.update(e.Generation, e.Sequence, e.Links)
 		resp, err = c.UpdateSTP(e.Generation, e.Sequence, e.Links)
+	case "flush":
+		accepted = o.flush(e.Generation, e.Sequence, e.Port)
+		resp, err = c.FlushPort(e.Generation, e.Sequence, e.Port)
 	case "tick":
 		accepted = o.advance(e.Tick)
 		resp, err = c.AdvanceTime(e.Tick)

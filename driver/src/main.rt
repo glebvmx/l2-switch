@@ -173,6 +173,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             if count == 0 || count > 1000000 { return None; }
             Command::Replay(count, short(&mut input)?, frame(&mut input)?)
         }
+        7 => Command::Control(Event::FlushPort(wide(&mut input)?, wide(&mut input)?, short(&mut input)?)),
         _ => return None,
     };
     if !input.is_empty() { return None; }
