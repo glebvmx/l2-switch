@@ -204,11 +204,12 @@ fn response(state: &State, outcome: Outcome) -> Option<Vec<u8>> {
 }
 
 fn snapshot(state: &State) -> Option<Vec<u8>> {
-    let count = state.db.entries.len();
+    let entries = fdb::snapshot(&state.db);
+    let count = entries.len();
     if count > 65535 { return None; }
     let mut out = header(state, true, 0);
     out.extend_from_bytes(&(count as u32).to_be_bytes());
-    for entry in &state.db.entries {
+    for entry in entries {
         out.extend_from_bytes(&entry.vid.to_be_bytes());
         out.extend_from_bytes(&entry.mac.to_be_bytes());
         out.extend_from_bytes(&entry.port.to_be_bytes());

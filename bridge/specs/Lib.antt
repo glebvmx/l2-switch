@@ -4,7 +4,8 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌||◌, ◌∷◌
 from Rattle.bridge.types use State, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive, Outcome, Output
 from Rattle.ports.types use Config, Port, Link
-from Rattle.fdb.types use Entry, Fdb, Expired
+from Rattle.fdb.types use Entry, Expired
+from Rattle.fdb.specs use Table as Fdb
 from Rattle.ethernet.types use Frame
 from Rattle.core.specs.Numbers.Bits use of_big_endian
 from native.List use get_or, get_elem?

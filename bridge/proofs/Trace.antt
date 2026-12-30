@@ -4,7 +4,8 @@ from RattleGenerated.Prelude use
     ◌&&◌, ◌+◌, ◌≤◌, ◌≡◌, ◌∷◌
 from Rattle.bridge.types use State, Outcome, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive
 from Rattle.ports.types use Config, Port
-from Rattle.fdb.types use Entry, Fdb, Expired
+from Rattle.fdb.types use Entry, Expired
+from Rattle.fdb.specs use Table as Fdb
 from Rattle.ethernet.types use Frame
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from std.Path use sym, ◌∙◌

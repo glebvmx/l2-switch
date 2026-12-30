@@ -6,6 +6,7 @@ rattle_binary(
     o3 = True,
     deps = [
         "//bridge:bridge",
+        "//fdb:fdb",
         "//policy:policy",
         "//ports:ports",
         "//vlan:vlan",

@@ -6,6 +6,11 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, length, ltb, not, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌,
     ◌∷◌, ◌≤◌
 
+-- The observable table retains its insertion order. The index is private.
+pub record Table : Type 0 where
+    pub entries : List Entry
+    pub capacity : ℕ
+
 abbrev pub matches : (vid mac : ℕ) → Entry → Bool
 matches vid mac e = eqb e.vid vid && eqb e.mac mac
 

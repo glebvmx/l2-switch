@@ -1,13 +1,24 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.fdb.crate.given use filter-given, lookup-given
-from Rattle.fdb.specs use find, kept
-from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.fdb.crate.given use empty-given, filter-given, find-given, purge-given
+from Rattle.fdb.specs use find as search-key, kept
+from Rattle.fdb.specs.Index use indexed, purged
+from RattleGenerated.Prelude use [], length, ◌++◌, ◌≡◌
 
-abbrev pub lookup {𝓁} : lookup-given {𝓁, _}
-lookup = record {
-  loop-entry = λ now. find now.vid now.mac now.entry-iterator ≡ find now.vid now.mac now.db.now.entries;
+abbrev pub empty {𝓁} : empty-given {𝓁, _}
+empty = record {
+  loop-i = λ now. (length now.buckets ≡ now.i) × indexed [] now.buckets;
+}
+
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record {
+  loop-entry = λ now. search-key now.vid now.mac now.entry-iterator ≡ search-key now.vid now.mac now.entries.now;
+}
+
+abbrev pub purge {𝓁} : purge-given {𝓁, _}
+purge = record {
+  loop-bucket = λ now. now.result ++ purged now.rule now.bucket-iterator ≡ purged now.rule now.buckets.now;
 }
 
 abbrev pub filter {𝓁} : filter-given {𝓁, _}

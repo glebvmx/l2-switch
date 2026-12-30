@@ -1,5 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.fdb.crate.needs use
+    empty-loop-i-preserved-goal, learn-invariant_of-result-goal, lookup-returns-goal,
+    without-invariant_of-result-goal
 from Rattle.fdb.specs.Lemmas use kept-count, kept-length, updated-count
+from Rattle.fdb.specs.Index use chain-find, indexed-purge, indexed-update
+from RattleGenerated.Prelude use []
+from native.List use elements, get_elem?-eq-get_or, lengths
 from std.List use append-nil, append_assoc
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, kept-count, kept-length, updated-count)
+
+pub empty-loop-i-preserved {𝓁} : empty-loop-i-preserved-goal {𝓁}
+empty-loop-i-preserved known =
+    (grind (auto, lengths), λ i bound. grind (auto, elements, lengths, known.loop-i.invariant.1 i))
+
+pub lookup-returns {𝓁} : lookup-returns-goal {𝓁}
+lookup-returns known =
+    let i = known.slot.result in
+    grind (auto, get_elem?-eq-get_or known.fields_of-db.buckets [] {n = i},
+        known.invariant_of-db.indexed i, chain-find known.args.vid known.args.mac known.fields_of-db.entries)
+
+pub learn-invariant_of-result {𝓁} : learn-invariant_of-result-goal {𝓁}
+learn-invariant_of-result known =
+    let db = known.fields_of-db in
+    let inv = known.invariant_of-db in
+    record {
+        bounded = grind (auto, lengths);
+        distinct = λ v m. grind (auto, updated-count, inv.distinct v m);
+        size = grind (auto, lengths);
+        indexed = λ i bound.
+            grind (auto, get_elem?-eq-get_or db.buckets [] {n = known.slot-i.result},
+                indexed-update known.args.fresh db.entries db.buckets inv.indexed i);
+    }
+
+pub without-invariant_of-result {𝓁} : without-invariant_of-result-goal {𝓁}
+without-invariant_of-result known =
+    let db = known.fields_of-db in
+    let inv = known.invariant_of-db in
+    record {
+        bounded = grind (auto, kept-length);
+        distinct = λ v m. grind (auto, kept-count, inv.distinct v m);
+        size = grind (auto, lengths);
+        indexed = λ i bound. grind (auto, indexed-purge known.args.rule db.entries db.buckets inv.indexed i);
+    }

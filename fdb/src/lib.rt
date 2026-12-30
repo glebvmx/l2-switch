@@ -4,6 +4,9 @@
 //! One bridge. The caller validates the VLAN and 48-bit address before learning
 //! and supplies monotone ticks in the same units as the lifetime.
 
+use std::marker::Model;
+ghost { use Rattle.fdb.specs.Index as idx };
+
 #[derive(Clone, Copy)]
 pub struct Entry {
     pub vid: u16,
@@ -14,27 +17,65 @@ pub struct Entry {
 
 #[derive(Drop)]
 pub struct Fdb {
-    pub entries: Vec<Entry>,
-    pub capacity: usize,
+    // Ordered snapshots are part of the stream protocol. The private
+    // buckets hold copies so erasing an entry cannot invalidate an offset.
+    entries: Vec<Entry>,
+    capacity: usize,
+    buckets: Vec<Vec<Entry>>,
     ghost bounded: { length entries ≤ capacity },
     ghost distinct: { specs.unique entries },
+    ghost size: { length buckets ≡ 257 },
+    ghost indexed: { idx.indexed entries buckets },
+}
+
+impl Model for Fdb {
+    ghost Value = { specs.Table };
+    ghost Fdb = { λ entries capacity buckets. record { entries = entries; capacity = capacity; } };
+}
+
+fn slot(vid: u16, mac: u64) -> usize
+    ensures { (result ≡ idx.slot vid mac) × (result < 257) }
+{
+    ((mac % 257 + vid as u64) % 257) as usize
 }
 
 pub fn empty(capacity: usize) -> Fdb
     ensures { (result.entries ≡ []) × (result.capacity ≡ capacity) }
 {
-    Fdb { entries: Vec::new(), capacity }
+    let mut buckets = Vec::with_capacity(257);
+    for i in 0..257usize {
+        buckets.push(Vec::new());
+    }
+    Fdb { entries: Vec::new(), capacity, buckets }
 }
 
-pub fn lookup(db: &Fdb, vid: u16, mac: u64) -> Option<Entry>
-    ensures { result ≡ specs.find vid mac db.now.entries }
+fn find(entries: &[Entry], vid: u16, mac: u64) -> Option<Entry>
+    ensures { result ≡ specs.find vid mac entries.now }
 {
-    for &entry in db.entries.as_slice() {
+    for &entry in entries {
         if entry.vid == vid && entry.mac == mac {
             return Some(entry);
         }
     }
     None
+}
+
+pub fn lookup(db: &Fdb, vid: u16, mac: u64) -> Option<Entry>
+    ensures { result ≡ specs.find vid mac db.now.entries }
+{
+    find(db.buckets[slot(vid, mac)].as_slice(), vid, mac)
+}
+
+pub fn snapshot<'a>(db: &'a Fdb) -> &'a [Entry]
+    ensures { result.now ≡ db.now.entries }
+{
+    db.entries.as_slice()
+}
+
+pub fn capacity(db: &Fdb) -> usize
+    ensures { result ≡ db.now.capacity }
+{
+    db.capacity
 }
 
 #[derive(Clone, Copy)]
@@ -66,6 +107,16 @@ fn filter(entries: &[Entry], rule: Removal) -> Vec<Entry>
     kept
 }
 
+fn purge(buckets: &[Vec<Entry>], rule: Removal) -> Vec<Vec<Entry>>
+    ensures { result ≡ idx.purged rule buckets.now }
+{
+    let mut result = Vec::with_capacity(buckets.len());
+    for bucket in buckets {
+        result.push(filter(bucket.as_slice(), rule));
+    }
+    result
+}
+
 /// Remove an old binding before testing capacity. A full miss preserves even
 /// the original order. On success, the fresh binding goes last.
 pub fn learn(db: Fdb, fresh: Entry) -> Fdb
@@ -77,9 +128,25 @@ pub fn learn(db: Fdb, fresh: Entry) -> Fdb
     let mut entries = filter(db.entries.as_slice(), Removal::Key(fresh.vid, fresh.mac));
     if entries.len() < db.capacity {
         entries.push(fresh);
-        return Fdb { entries, capacity: db.capacity };
+        let Fdb { entries: _, capacity, mut buckets } = db;
+        let i = slot(fresh.vid, fresh.mac);
+        let mut bucket = filter(buckets[i].as_slice(), Removal::Key(fresh.vid, fresh.mac));
+        bucket.push(fresh);
+        buckets[i] = bucket;
+        return Fdb { entries, capacity, buckets };
     }
     db
+}
+
+fn without(db: Fdb, rule: Removal) -> Fdb
+    ensures {
+        (result.capacity ≡ db.capacity)
+        × (result.entries ≡ specs.kept rule db.entries)
+    }
+{
+    let entries = filter(db.entries.as_slice(), rule);
+    let buckets = purge(db.buckets.as_slice(), rule);
+    Fdb { entries, capacity: db.capacity, buckets }
 }
 
 pub fn age(db: Fdb, tick: u64, ttl: u64) -> Fdb
@@ -88,8 +155,7 @@ pub fn age(db: Fdb, tick: u64, ttl: u64) -> Fdb
         × (result.entries ≡ specs.kept (types.Expired tick ttl) db.entries)
     }
 {
-    let entries = filter(db.entries.as_slice(), Removal::Expired(tick, ttl));
-    Fdb { entries, capacity: db.capacity }
+    without(db, Removal::Expired(tick, ttl))
 }
 
 pub fn remove_port(db: Fdb, port: u16) -> Fdb
@@ -98,6 +164,5 @@ pub fn remove_port(db: Fdb, port: u16) -> Fdb
         × (result.entries ≡ specs.kept (types.Port port) db.entries)
     }
 {
-    let entries = filter(db.entries.as_slice(), Removal::Port(port));
-    Fdb { entries, capacity: db.capacity }
+    without(db, Removal::Port(port))
 }

@@ -1,8 +1,10 @@
+from native.List use get_or, get_or-map_same, get_or-set_same, get_or-set-ne, length-map, length-set, set
+from std.List use map
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.fdb.specs use find, kept, stays, updated
 from Rattle.fdb.types use Entry, Key, Removal
 from RattleGenerated.Prelude use
-    List, [], cond, eqb, refl, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌
+    List, [], cond, eqb, length, refl, ℕ, ◌%◌, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌
 
 -- Reduce the MAC before adding the VID so even a u64 MAC need not wrap.
 abbrev pub slot : (vid mac : ℕ) → ℕ
@@ -56,3 +58,29 @@ chain-updated b fresh (e ∷ xs) =
       λ drop. by_bool (eqb (slot e.vid e.mac) b)
           (λ yes. rw (drop, yes) (grind_qf only (drop, yes, tail)))
           λ no. rw (drop, no) tail
+
+abbrev pub indexed : List Entry → List (List Entry) → Type 0
+indexed xs bs = (i : ℕ) → i < length bs → get_or bs i [] ≡ chain i xs
+
+abbrev pub purged : Removal → List (List Entry) → List (List Entry)
+purged rule bs = map (kept rule) bs
+
+pub indexed-purge : (rule : Removal) (xs : List Entry) (bs : List (List Entry))
+    → indexed xs bs → indexed (kept rule xs) (purged rule bs)
+indexed-purge rule xs bs ok i below =
+    let bound : i < length bs = omega only (below, length-map bs (kept rule)) in
+    rw (get_or-map_same bs [] i (kept rule) bound, ok i bound, chain-kept i rule xs) refl
+
+pub indexed-update : (fresh : Entry) (xs : List Entry) (bs : List (List Entry))
+    → indexed xs bs
+    → let k = slot fresh.vid fresh.mac in
+      indexed (updated fresh xs) (set bs k (updated fresh (get_or bs k [])))
+indexed-update fresh xs bs ok i below =
+    let k = slot fresh.vid fresh.mac in
+    let bucket = updated fresh (get_or bs k []) in
+    let bound : i < length bs = omega only (below, length-set bs k bucket) in
+    by_bool (eqb k i)
+      (λ same. rw (chain-updated i fresh xs, same)
+          (grind_qf only (same, ok i bound, get_or-set_same bs k bucket [] (grind_qf only (same, bound)))))
+      λ other. rw (chain-updated i fresh xs, other, get_or-set-ne bs k i bucket [] (grind_qf only other))
+          (ok i bound)
