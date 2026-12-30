@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: Apache-2.0
+//! One writer, explicit time, no I/O. All decisions refer to one snapshot.
+#![targets("x86_64-linux")]
+#![total]
+use ethernet::Frame;
+use fdb::{Entry, Fdb};
+pub use ports::{Config, Link, Port};
+
+#[derive(Drop)]
+pub struct State {
+    pub generation: u64,
+    pub sequence: u64,
+    pub now: u64,
+    pub cfg: Config,
+    pub links: Vec<Link>,
+    pub db: Fdb,
+}
+
+#[derive(Drop)]
+pub enum Event {
+    ApplyConfig(u64, Config),
+    AdvanceTime(u64),
+    UpdateSTP(u64, u64, Vec<Link>),
+    Receive(u16),
+}
+
+#[derive(Drop)]
+pub struct Output {
+    pub port: u16,
+    pub bytes: Vec<u8>,
+}
+#[derive(Drop)]
+pub struct Outcome {
+    pub accepted: bool,
+    pub outputs: Vec<Output>,
+}
+
+pub fn init() -> State
+    ensures { result ≡ specs.initial }
+{
+    State {
+        generation: 0, sequence: 0, now: 0,
+        cfg: Config { ports: Vec::new(), capacity: 0, ttl: 300 },
+        links: Vec::new(), db: fdb::empty(0),
+    }
+}
+
+fn silent(state: State, ok: bool) -> (State, Outcome)
+    ensures { result ≡ specs.silent state ok }
+{
+    (state, Outcome { accepted: ok, outputs: Vec::new() })
+}
+
+fn mac(a: [u8; 6]) -> u64
+    ensures { result ≡ specs.mac a }
+{
+    u64::from_be_bytes([0, 0, a[0], a[1], a[2], a[3], a[4], a[5]])
+}
+
+fn addresses(f: &Frame) -> bool
+    ensures { result ≡ specs.addresses f.now }
+{
+    if f.src[0] % 2 != 0 || mac(f.src) == 0 { return false; }
+    // Drop the reserved bridge group 01:80:c2:00:00:00 through :0f.
+    let d = mac(f.dst);
+    d < 0x0180c2000000 || d > 0x0180c200000f
+}
+
+fn destination(db: &Fdb, vid: u16, f: &Frame) -> Option<u16>
+    ensures { result ≡ specs.destination db.now.entries vid f.now }
+{
+    if f.dst[0] % 2 == 1 { return None; }
+    match fdb::lookup(db, vid, mac(f.dst)) {
+        None => None,
+        Some(hit) => Some(hit.port),
+    }
+}
+
+fn transmit(p: &Port, f: &Frame, tag: Option<u16>) -> Option<Output>
+    ensures { result ≡ specs.transmit p.now f.now tag }
+{
+    let mut payload = Vec::new();
+    payload.extend_from_bytes(f.payload.as_slice());
+    let outgoing = Frame {
+        src: f.src, dst: f.dst, tci: tag, ethertype: f.ethertype, payload,
+    };
+    let Some(bytes) = ethernet::serialize(&outgoing) else { return None; };
+    Some(Output { port: p.id, bytes })
+}
+
+fn copy_to(input: &Port, p: &Port, links: &[Link], f: &Frame, vid: u16, hit: Option<u16>)
+    -> Option<Output>
+    ensures { result ≡ specs.copy_to input.now p.now links.now f.now vid hit }
+{
+    if let Some(dst) = hit {
+        if dst != p.id { return None; }
+    }
+    let Some(l) = ports::link(links, p.id) else { return None; };
+    if !control::forwards(p.admin, l.blocked, l.mode) { return None; }
+    if !control::path(input.id, p.id, input.hairpin, input.isolated, p.isolated) {
+        return None;
+    }
+    let Some(tag) = vlan::egress(&p.vlan, vid, f.tci) else { return None; };
+    if !policy::permit(&p.egress, vid, f) { return None; }
+    transmit(p, f, tag)
+}
+
+fn copies(input: &Port, all: &[Port], links: &[Link], f: &Frame, vid: u16, hit: Option<u16>)
+    -> Vec<Output>
+    ensures { result ≡ specs.copies input.now all.now links.now f.now vid hit }
+{
+    let mut out = Vec::new();
+    for p in all {
+        if let Some(copy) = copy_to(input, p, links, f, vid, hit) {
+            out.push(copy);
+        }
+    }
+    out
+}
+
+fn admit(input: &Port, links: &[Link], f: &Frame) -> Option<(u16, bool)>
+    ensures { result ≡ specs.admit input.now links.now f.now }
+{
+    let Some(l) = ports::link(links, input.id) else { return None; };
+    if !control::learns(input.admin, l.blocked, l.mode) || !addresses(f) { return None; }
+    let Some(vid) = vlan::classify(&input.vlan, f.tci) else { return None; };
+    if !policy::permit(&input.ingress, vid, f) { return None; }
+    Some((vid, l.mode == 2))
+}
+
+fn process(input: &Port, cfg: &Config, links: &[Link], f: &Frame, now: u64, db: Fdb)
+    -> (Fdb, Outcome)
+    ensures { result ≡ specs.process input.now cfg.now links.now f.now now db }
+{
+    let Some((vid, forward)) = admit(input, links, f) else {
+        return (db, Outcome { accepted: false, outputs: Vec::new() });
+    };
+    let fresh = Entry { vid, mac: mac(f.src), port: input.id, seen: now };
+    let learned = fdb::learn(db, fresh);
+    let mut outputs = Vec::new();
+    if forward {
+        let hit = destination(&learned, vid, f);
+        outputs = copies(input, cfg.ports.as_slice(), links, f, vid, hit);
+    }
+    (learned, Outcome { accepted: true, outputs })
+}
+
+fn receive(state: State, id: u16, bytes: &[u8]) -> (State, Outcome)
+    ensures { result ≡ specs.receive state id bytes.now }
+{
+    let Some(frame) = ethernet::parse(bytes) else { return silent(state, false); };
+    let Some(i) = ports::index(&state.cfg, id) else { return silent(state, false); };
+    let State { generation, sequence, now, cfg, links, db } = state;
+    let (table, decision) = process(&cfg.ports[i], &cfg, links.as_slice(), &frame, now, db);
+    (State { generation, sequence, now, cfg, links, db: table }, decision)
+}
+
+fn manage(state: State, event: Event) -> (State, Outcome)
+    ensures { result ≡ specs.manage state event }
+{
+    match event {
+        Event::Receive(_) => silent(state, false),
+        Event::ApplyConfig(g, cfg) => {
+            if !control::change(state.generation, g) || !ports::valid(&cfg) {
+                return silent(state, false);
+            }
+            let db = fdb::empty(cfg.capacity);
+            silent(State {
+                generation: state.generation + 1, sequence: 0, now: state.now,
+                cfg, links: Vec::new(), db,
+            }, true)
+        }
+        Event::AdvanceTime(tick) => {
+            if tick < state.now { return silent(state, false); }
+            let State { generation, sequence, now: _, cfg, links, db } = state;
+            let table = fdb::age(db, tick, cfg.ttl);
+            silent(State { generation, sequence, now: tick, cfg, links, db: table }, true)
+        }
+        Event::UpdateSTP(g, seq, links) => {
+            if state.generation == 0 || !control::update(state.generation, state.sequence, g, seq)
+                || !ports::valid_links(&state.cfg, links.as_slice()) {
+                return silent(state, false);
+            }
+            silent(State {
+                generation: state.generation, sequence: seq, now: state.now,
+                cfg: state.cfg, links, db: state.db,
+            }, true)
+        }
+    }
+}
+
+/// An unexpected or absent frame is rejected without consuming a generation.
+pub fn step(state: State, frame: Option<&[u8]>, event: Event) -> (State, Outcome)
+    ensures { result ≡ specs.step state (elim frame [ None ↦ None | Some xs ↦ Some xs.now ]) event }
+{
+    match frame {
+        None => manage(state, event),
+        Some(bytes) => match event {
+            Event::Receive(id) => receive(state, id, bytes),
+            _ => silent(state, false),
+        },
+    }
+}

@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "bridge",
+    logic = "//model:logic",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//control:control",
+        "//ethernet:ethernet",
+        "//fdb:fdb",
+        "//policy:policy",
+        "//ports:ports",
+        "//vlan:vlan",
+        "@rattle//library/std",
+    ],
+)

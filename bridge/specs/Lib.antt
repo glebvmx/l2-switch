@@ -1,0 +1,145 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
+    ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌||◌, ◌∷◌
+from Rattle.bridge.types use State, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive, Outcome, Output
+from Rattle.ports.types use Config, Port, Link
+from Rattle.fdb.types use Entry, Fdb, Expired
+from Rattle.ethernet.types use Frame
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from native.List use get_or, get_elem?
+use Rattle.ports.specs as ports
+use Rattle.fdb.specs as fdb
+use Rattle.policy.specs as policy
+use Rattle.ethernet.specs as ethernet
+use Rattle.vlan.specs as vlan
+use SwitchLaw as law
+
+abbrev pub empty : ℕ → Fdb
+empty cap = record { capacity = cap; entries = []; }
+
+abbrev pub initial : State
+initial = record {
+    generation = 0; sequence = 0; now = 0; links = []; db = empty 0;
+    cfg = record { ports = []; capacity = 0; ttl = 300; };
+}
+
+abbrev pub decision : Bool → List Output → Outcome
+decision ok os = record { accepted = ok; outputs = os; }
+
+abbrev pub silent : State → Bool → State × Outcome
+silent s ok = (s, decision ok [])
+
+abbrev pub mac : List ℕ → ℕ
+mac a = of_big_endian [ 0, 0, get_or a 0 0, get_or a 1 0, get_or a 2 0,
+                        get_or a 3 0, get_or a 4 0, get_or a 5 0 ]
+
+abbrev pub addresses : Frame → Bool
+addresses f = eqb (get_or f.src 0 0 % 2) 0 && not (eqb (mac f.src) 0)
+    && (ltb (mac f.dst) 1652522221568 || ltb 1652522221583 (mac f.dst))
+
+abbrev pub destination : List Entry → ℕ → Frame → Option ℕ
+destination xs vid f = cond (eqb (get_or f.dst 0 0 % 2) 1) None
+    (elim (fdb.find vid (mac f.dst) xs) [ None ↦ None | Some e ↦ Some e.port ])
+
+abbrev pub retag : Frame → Option ℕ → Frame
+retag f tag = record { dst = f.dst; src = f.src; tci = tag; ethertype = f.ethertype; payload = f.payload; }
+
+abbrev pub make : ℕ → List ℕ → Output
+make id bs = record { port = id; bytes = bs; }
+
+abbrev pub transmit : Port → Frame → Option ℕ → Option Output
+transmit p f tag = elim (ethernet.serialize (retag f tag)) [
+    None ↦ None | Some bs ↦ Some (make p.id bs) ]
+
+abbrev pub candidate : Option ℕ → ℕ → Bool
+candidate None _ = true
+candidate (Some dest) id = eqb dest id
+
+abbrev pub eligible : Port → Port → List Link → Frame → ℕ → Option ℕ → Bool
+eligible i p ls f vid hit = candidate hit p.id
+    && (elim (ports.link ls p.id) [ None ↦ false | Some l ↦ law.forwards p.admin l.blocked l.mode ])
+    && law.path i.id p.id i.hairpin i.isolated p.isolated && policy.permit p.egress vid f
+
+abbrev pub copy_to : Port → Port → List Link → Frame → ℕ → Option ℕ → Option Output
+copy_to i p ls f vid hit = cond (eligible i p ls f vid hit)
+    (elim (vlan.egress p.vlan vid f.tci) [ None ↦ None | Some tag ↦ transmit p f tag ]) None
+
+abbrev pub one : Option Output → List Output
+one None = []
+one (Some o) = [ o ]
+
+abbrev pub copies : Port → List Port → List Link → Frame → ℕ → Option ℕ → List Output
+copies _ [] _ _ _ _ = []
+copies i (p ∷ ps) ls f vid hit =
+    one (copy_to i p ls f vid hit) ++ copies i ps ls f vid hit
+
+abbrev pub admit : Port → List Link → Frame → Option (ℕ × Bool)
+admit i ls f = elim (ports.link ls i.id) [
+    None ↦ None
+  | Some l ↦ cond (law.learns i.admin l.blocked l.mode && addresses f)
+      (elim (vlan.classify i.vlan f.tci) [
+        None ↦ None
+      | Some v ↦ cond (policy.permit i.ingress v f) (Some (v, eqb l.mode 2)) None
+      ]) None
+    ]
+
+abbrev pub learn : Fdb → Frame → ℕ → ℕ → ℕ → Fdb
+learn db f vid id now =
+    let e : Entry = record { vid = vid; port = id; mac = mac f.src; seen = now; } in
+    record { capacity = db.capacity; entries = fdb.learned db.capacity e db.entries; }
+
+abbrev pub process : Port → Config → List Link → Frame → ℕ → Fdb → Fdb × Outcome
+process i cfg ls f now db = elim (admit i ls f) [
+    None ↦ (db, decision false [])
+  | Some a ↦ let table = learn db f a.0 i.id now in
+    (table, decision true (cond a.1
+        (copies i cfg.ports ls f a.0 (destination table.entries a.0 f)) []))
+    ]
+
+abbrev pub with_table : State → Fdb → State
+with_table s db = record { generation = s.generation; sequence = s.sequence; now = s.now;
+                           cfg = s.cfg; links = s.links; db = db; }
+
+abbrev pub ingress : Config → ℕ → Option Port
+ingress cfg id = elim (ports.index cfg id) [
+    None ↦ None | Some n ↦ get_elem? cfg.ports n ]
+
+abbrev pub receive : State → ℕ → List ℕ → State × Outcome
+receive s id bs = elim (ethernet.parse bs) [
+    None ↦ silent s false
+  | Some f ↦ elim (ingress s.cfg id) [
+      None ↦ silent s false
+    | Some i ↦ let r = process i s.cfg s.links f s.now s.db in (with_table s r.0, r.1)
+    ]
+  ]
+
+abbrev pub configure : State → Config → State
+configure s cfg = record { generation = s.generation + 1; sequence = 0; now = s.now;
+                           cfg = cfg; links = []; db = empty cfg.capacity; }
+
+abbrev pub advance : State → ℕ → State
+advance s n = record { generation = s.generation; sequence = s.sequence; now = n;
+    cfg = s.cfg; links = s.links;
+    db = record { capacity = s.db.capacity; entries = fdb.kept (Expired n s.cfg.ttl) s.db.entries; };
+}
+
+abbrev pub snapshot : State → ℕ → List Link → State
+snapshot s seq ls = record { generation = s.generation; sequence = seq; now = s.now;
+                              cfg = s.cfg; links = ls; db = s.db; }
+
+abbrev pub manage : State → Event → State × Outcome
+manage s (Receive _) = silent s false
+manage s (ApplyConfig g c) = cond (law.change s.generation g && ports.valid c)
+    (silent (configure s c) true) (silent s false)
+manage s (AdvanceTime n) = cond (leb s.now n) (silent (advance s n) true) (silent s false)
+manage s (UpdateSTP g seq ls) =
+    cond (not (eqb s.generation 0) && law.update s.generation s.sequence g seq && ports.valid_links s.cfg ls)
+        (silent (snapshot s seq ls) true) (silent s false)
+
+abbrev pub step : State → Option (List ℕ) → Event → State × Outcome
+step s None e = manage s e
+step s (Some bs) (Receive id) = receive s id bs
+step s (Some _) (AdvanceTime _) = silent s false
+step s (Some _) (ApplyConfig _ _) = silent s false
+step s (Some _) (UpdateSTP _ _ _) = silent s false
