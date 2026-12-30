@@ -38,6 +38,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 18 | elapsed seconds 4, enabled flag, advertisement, timers, length 2, untagged frame without FCS | Update one received-information row |
 | 19 | fields of opcode 13, target Port ID 2, length 2, untagged frame without FCS | Apply one arrival and reselect roles on the resulting snapshot |
 | 20 | fields of opcode 19, list of observations | Check a new Proposal against the resulting roles |
+| 21 | fields of opcode 20, list of (additional seconds 4, list of observations) | Track one Proposal through discard completion |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -203,3 +204,12 @@ contains a ready flag and one discard flag per port in order. An ignored
 frame or mismatched observation returns the arrival with no plan. A pending
 [Proposal](../DESIGN.md#fresh-proposal) has a present plan with ready zero.
 This query leaves the bridge unchanged.
+
+Opcode 21 allows 0–256 polls. Each observation list has the same envelope
+limit as opcode 20. Format errors return byte 2. A failed start, failed
+timer step or poll after a terminal result returns only a negative header.
+On success the positive header is followed by the final 24-byte root vector,
+one role byte per port, all final timed rows in input order and the optional
+plan in the format of opcode 20. There is no action byte or repeated row
+count. Cancellation preserves the updated rows with the plan absent.
+The [round](../DESIGN.md#pending-proposal) lives only within this query.

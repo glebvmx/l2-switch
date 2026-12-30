@@ -161,9 +161,26 @@ The controller supplies elapsed time, port identity and an ordered event stream.
 
 An ignored capture cannot start a new round. Recorded and Repeated both replace the target flags with those of the incoming BPDU. A plan requires its Proposal bit, a remote sender and a resulting Root or Alternate role. The observations must match every port and the roles elected **after** the arrival, with selection complete and no pending updates. The calculation uses those elected roles directly.
 
-For example, if a Root expires and the target becomes Root, observations that still describe it as Alternate suppress the plan. A present plan with `ready = false` instead identifies ports that must stop learning or forwarding. Use fresh observations to recheck an outstanding round with `synchronize` after discard. Do not replay the arrival or elapsed interval.
+For example, if a Root expires and the target becomes Root, observations that still describe it as Alternate suppress the plan. A present plan with `ready = false` identifies ports that must stop learning or forwarding. Use the [pending round](#pending-proposal) interface to track discard completion across timer ticks.
 
 Freshness here ties a plan to the bytes supplied in this call. The controller must ensure point-to-point operation, observation freshness, event ordering and cancellation of obsolete rounds. Identical bytes supplied twice can represent two events. The model does not authenticate peers, send Agreement or change link state.
+
+## Pending Proposal
+
+`rstp::begin_round` takes the same arguments as `receive_proposal` and consumes one capture. It binds the local bridge, full receiving Port ID, resulting timed rows, roles and plan in a `ProposalRound`. Use `round_view` to inspect the state. A missing plan and a ready plan are terminal. Only a plan still requesting discard can be polled.
+
+`poll_round(round, seconds, obs)` consumes that round, advances the timers by the additional whole seconds and reselects roles. Zero seconds allows a new observation without a tick. No new BPDU enters a poll. Applying an interval twice would double-count it.
+
+| Result | Controller action |
+|---|---|
+| Plan present, ready false | Apply the new discard mask and observe again. |
+| Plan present, ready true | End the round. Every observed non-Root port is quiet. |
+| Plan absent | End the round without Agreement. Keep the resulting rows and election. |
+| Outer `None` | The initial arrival failed, a poll was attempted on a terminal state or the timer step failed. No partial result is returned. |
+
+This profile cancels conservatively on **any** role change, including a change from Alternate to Root, even with matching new observations. Expiry of the Proposal or invalid observations also cancel the plan. An unrelated message may expire without cancelling the round if the roles and offer remain valid.
+
+`end_round` consumes the round and returns its rows, selection and optional plan. End the round on a new capture, configuration change or other intervening protocol action. The caller must invalidate obsolete plans and provide fresh observations. The model does not send Agreement, apply port states or prevent an external caller replaying the initial inputs.
 
 ## Port state transitions
 

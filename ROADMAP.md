@@ -22,6 +22,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [IEEE 802.3 and LLC framing](PROOFS.md#rst-bpdu-framing) preserves the RST BPDU and capture padding. [Reception](PROOFS.md#rstp-reception) handles expiry, replacement and refresh on one port.
   - [Snapshot reception](PROOFS.md#rstp-snapshot-reception) advances every port once, processes one capture and returns the resulting rows and roles atomically.
   - [Fresh Proposal](PROOFS.md#fresh-proposal) ties a synchronization plan to an accepted capture and the resulting roles. An ignored frame cannot start a new round.
-  - Next, model a pending Proposal while discard completes. Recheck the round after timer expiry and role changes without replaying the frame, and cancel obsolete rounds. Study network-wide loop freedom independently.
+  - [Pending Proposal](PROOFS.md#pending-proposal) tracks discard completion without replaying the arrival. Timer expiry and role changes can cancel the round.
+  - Next, derive an Agreement transmission request from a ready round. Bind it to the receiving port and final election, and prevent a second request from the same round. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

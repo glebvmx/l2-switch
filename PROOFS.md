@@ -162,6 +162,19 @@ The [AnTT theorems](rstp/specs/Fresh.antt) connect [snapshot reception](#rstp-sn
 
 The [Go test](harness/fresh_test.go) checks full arrivals with and without a plan, role changes at expiry, reflections, stale observations and flag combinations. The proof covers one event. Replay prevention between calls, real observation times and agreement transmission remain outside it.
 
+## Pending Proposal
+
+The [AnTT proofs](rstp/specs/Pending.antt) cover [discard completion](DESIGN.md#pending-proposal) using one initial capture followed by clock intervals and observations.
+
+| Property | Checked result |
+|---|---|
+| Origin and termination | `start` ties a waiting round to a decoded Proposal at the target. `terminal` rejects polling a closed or ready round. |
+| Recheck | `checked` and `complete` relate each poll to the timer step. `changed` cancels the plan on a role change. `current` and `resume` connect a surviving plan to synchronization with unchanged roles. |
+| Finite traces | `sequence` reduces the final rows and election of any nonempty successful poll sequence to one advance by the summed intervals. A surviving plan uses the last observations and preserves the original roles. |
+| Expiry and readiness | `live` requires strictly more remaining target lifetime at the start than the elapsed duration. `safety` rules out observed learning and forwarding on every non-Root port when ready. |
+
+The [stream test](harness/pending_test.go) covers partial discard, cancellation, 42 pairs of intervals and up to 256 polls. The trace assumes no intervening capture or configuration change. It establishes no real-time scheduling, transmission, convergence or network-wide loop freedom.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.
