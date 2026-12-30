@@ -1,0 +1,126 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, refl, true, ℕ,
+    ◌&&◌, ◌+◌, ◌≤◌, ◌≡◌, ◌∷◌
+from Rattle.bridge.types use State, Outcome, Event, ApplyConfig, AdvanceTime, UpdateSTP, Receive
+from Rattle.ports.types use Config, Port
+from Rattle.fdb.types use Entry, Fdb, Expired
+from Rattle.ethernet.types use Frame
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from std.Path use sym, ◌∙◌
+use Rattle.bridge.specs as b
+use Rattle.ports.specs as ports
+use Rattle.fdb.specs as fdb
+use Rattle.fdb.specs.Lemmas as db
+use Rattle.ethernet.specs as eth
+use SwitchLaw as law
+
+pub split : {A P : Type 0} (x : Option A) → (x ≡ None → P) → ((a : A) → x ≡ Some a → P) → P
+split None empty _ = empty refl
+split (Some x) _ found = found x refl
+
+abbrev pub Table : ℕ → Fdb → Type 0
+Table cap t = (t.capacity ≡ cap) × (length t.entries ≤ t.capacity) × fdb.unique t.entries
+
+abbrev pub Inv : State → Type 0
+Inv s = Table s.cfg.capacity s.db
+    × (s.generation ≡ 0 → s.cfg ≡ b.initial.cfg)
+    × (eqb s.generation 0 ≡ false → ports.valid s.cfg ≡ true)
+    × (s.sequence ≡ 0 → s.links ≡ [])
+    × (eqb s.sequence 0 ≡ false → (eqb s.generation 0 ≡ false) × (ports.valid_links s.cfg s.links ≡ true))
+
+abbrev pub Preserved : State → State → Type 0
+Preserved s t = Inv t × (s.now ≤ t.now) × (s.generation ≤ t.generation)
+    × (s.generation ≡ t.generation → s.sequence ≤ t.sequence)
+
+initial-table : (n : ℕ) → Table n (b.empty n)
+initial-table n = (refl, omega, λ v m. omega)
+
+pub initial : Inv b.initial
+initial = (initial-table 0, λ _. refl, λ h. absurd (grind_qf only h),
+    λ _. refl, λ h. absurd (grind_qf only h))
+
+unchanged : (s : State) → Inv s → Preserved s s
+unchanged s ok = (ok, omega, omega, λ _. omega)
+
+replaced : (s : State) (t : Fdb) → Inv s → Table s.cfg.capacity t → Preserved s (b.with_table s t)
+replaced s t ok bounded = ((bounded, ok.1, ok.2, ok.3, ok.4), omega, omega, λ _. omega)
+
+learned : (s : State) (i : Port) (f : Frame) (v : ℕ) → Inv s →
+    Table s.cfg.capacity (b.learn s.db f v i.id s.now)
+learned s i f v ok =
+    let fresh : Entry = record { vid = v; port = i.id; mac = b.mac f.src; seen = s.now; } in
+    (ok.0.0, db.learned-bounded s.db.capacity fresh s.db.entries ok.0.1,
+        db.learned-unique s.db.capacity fresh s.db.entries ok.0.2)
+
+processed : (s : State) (i : Port) (f : Frame) → Inv s →
+    Table s.cfg.capacity (b.process i s.cfg s.links f s.now s.db).0
+processed s i f ok =
+    split (b.admit i s.links f) (λ no. rw no ok.0)
+        λ a yes. rw yes (learned s i f a.0 ok)
+
+received : (s : State) (id : ℕ) (bs : List ℕ) → Inv s → Preserved s (b.receive s id bs).0
+received s id bs ok =
+    split (eth.parse bs) (λ bad. rw bad (unchanged s ok))
+        λ f frame. rw frame (split (b.ingress s.cfg id) (λ absent. rw absent (unchanged s ok))
+          λ i hit. rw hit (replaced s (b.process i s.cfg s.links f s.now s.db).0 ok (processed s i f ok)))
+
+pub commit : (s : State) (c : Config) (g : ℕ) →
+    law.change s.generation g ≡ true → ports.valid c ≡ true →
+    b.step s None (ApplyConfig g c) ≡ b.silent (b.configure s c) true
+commit s c g current valid = rw current (rw valid refl)
+
+pub reject : (s : State) (c : Config) (g : ℕ) →
+    law.change s.generation g && ports.valid c ≡ false →
+    b.step s None (ApplyConfig g c) ≡ b.silent s false
+reject s c g bad = rw bad refl
+
+management : (s : State) (e : Event) → Inv s → Preserved s (b.manage s e).0
+management s (Receive _) ok = unchanged s ok
+management s (ApplyConfig g c) ok =
+    by_bool (law.change s.generation g && ports.valid c)
+      (λ yes. rw yes (((initial-table c.capacity, λ h. absurd (omega only h),
+          λ _. grind_qf only yes, λ _. refl, λ h. absurd (grind_qf only h)),
+          omega, omega, λ h. absurd (omega only h))))
+      λ no. rw no (unchanged s ok)
+management s (AdvanceTime n) ok =
+    by_bool (leb s.now n)
+      (λ yes. rw yes ((((ok.0.0, omega only (db.kept-length (Expired n s.cfg.ttl) s.db.entries, ok.0.1),
+          db.kept-unique (Expired n s.cfg.ttl) s.db.entries ok.0.2), ok.1, ok.2, ok.3, ok.4),
+          grind_qf only yes, omega, λ _. omega)))
+      λ no. rw no (unchanged s ok)
+management s (UpdateSTP g seq ls) ok =
+    by_bool (not (eqb s.generation 0) && law.update s.generation s.sequence g seq && ports.valid_links s.cfg ls)
+      (λ yes. rw yes (((ok.0, ok.1, ok.2, λ h. absurd (grind_qf only (yes, h)),
+          λ _. (grind_qf only yes, grind_qf only yes)), omega, omega, λ _. grind_qf only yes)))
+      λ no. rw no (unchanged s ok)
+
+pub preserved : (s : State) (x : Option (List ℕ)) (e : Event) → Inv s → Preserved s (b.step s x e).0
+preserved s None e ok = management s e ok
+preserved s (Some bs) (Receive id) ok = received s id bs ok
+preserved s (Some _) (ApplyConfig _ _) ok = unchanged s ok
+preserved s (Some _) (AdvanceTime _) ok = unchanged s ok
+preserved s (Some _) (UpdateSTP _ _ _) ok = unchanged s ok
+
+abbrev pub Inputs : Type 0
+Inputs = List (Option (List ℕ) × Event)
+
+abbrev pub run : State → Inputs → State
+run s [] = s
+run s (x ∷ xs) = run (b.step s x.0 x.1).0 xs
+
+pub trace : (s : State) (xs : Inputs) → Inv s → Preserved s (run s xs)
+trace s [] ok = unchanged s ok
+trace s (x ∷ xs) ok =
+    let here = preserved s x.0 x.1 ok in
+    let later = trace (b.step s x.0 x.1).0 xs here.0 in
+    (later.0, omega only (here.1, later.1), omega only (here.2, later.2),
+        λ same. omega only (here.3 (omega only (same, here.2, later.2)),
+                            later.3 (omega only (same, here.2, later.2))))
+
+pub reachable : (prefix : Inputs) → Inv (run b.initial prefix)
+reachable prefix = (trace b.initial prefix initial).0
+
+pub deterministic : (s : State) (x : Option (List ℕ)) (e : Event) (a b2 : State × Outcome) →
+    b.step s x e ≡ a → b.step s x e ≡ b2 → a ≡ b2
+deterministic _ _ _ _ _ left right = sym left ∙ right

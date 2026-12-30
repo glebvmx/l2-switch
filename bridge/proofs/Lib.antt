@@ -1,4 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
+pub mod Trace
+
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from std.List use append-nil, append_assoc
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
