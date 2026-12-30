@@ -1,0 +1,38 @@
+#!/bin/busybox sh
+set -eu
+# This script is only the guest's PID 1.
+[ "$$" = 1 ] && [ -f /vm.args ] || exit 125
+export PATH=/bin:/sbin HOME=/tmp TMPDIR=/tmp RATTLER_DRIVER=/bin/rattler
+/bin/busybox mount -t devtmpfs devtmpfs /dev
+exec </dev/null >/dev/console 2>&1
+read -r commit test_name nonce < /vm.args
+
+finish() {
+    trap - EXIT
+    printf '\nRATTLER_VM_GUEST commit=%s test=%s nonce=%s status=%s exit=%s\n' \
+        "$commit" "$test_name" "$nonce" "$1" "$2"
+    /bin/busybox reboot -f
+    exit 1
+}
+trap 'finish FAIL "$?"' EXIT
+
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+for module in tun veth bridge af_packet; do
+    modprobe "$module"
+done
+[ -c /dev/net/tun ]
+ip link set lo up
+
+cd /tmp
+rc=0
+/bin/integration.test -test.v -test.run="^${test_name}$" -test.timeout=120s > /tmp/test.log 2>&1 || rc=$?
+/bin/busybox cat /tmp/test.log
+[ "$rc" = 0 ] || finish FAIL "$rc"
+# A missing test, t.Skip, a skipped subtest or a bare zero exit cannot pass.
+/bin/busybox grep -Eq "^--- PASS: ${test_name} [(][0-9.]+s[)]$" /tmp/test.log
+/bin/busybox grep -qx 'PASS' /tmp/test.log
+if /bin/busybox grep -Eq '^[[:space:]]*--- SKIP:' /tmp/test.log; then
+    finish FAIL 1
+fi
+finish PASS 0
