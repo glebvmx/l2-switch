@@ -55,7 +55,7 @@ func checkFraming(t *testing.T, c *Client, state Response, packet [36]byte) {
 	// Vary address, BPDU fields and padding independently. An RST frame
 	// must never be interpreted as an Ethernet II payload by the bridge.
 	rng := rand.New(rand.NewPCG(17, 53))
-	for n := range 512 {
+	for range 512 {
 		p = bytes.Clone(wire)
 		for _, field := range [][]byte{p[6:12], p[21:52], p[53:]} {
 			for i := range field {

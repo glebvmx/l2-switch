@@ -34,6 +34,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 14 | fields of opcode 13, observation, delay 2, sync flag, disputed flag, reRoot flag, rapid flag, agreed flag | Request one port transition |
 | 15 | fields of opcode 13, observation, Hello Time 2, edge flag, wasActive flag, received flag, propagated flag | Inspect one rapid topology change step |
 | 16 | fields of opcode 13, source Port ID 2, list of TC inputs | Select propagation and FDB flush targets |
+| 17 | length 2, untagged IEEE 802.3 frame without FCS | Inspect an LLC-encapsulated RST BPDU |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -163,3 +164,10 @@ On success the positive header with zero outputs is followed by one flag
 per row, without another count. Each true flag selects that position for
 [propagation and FDB flushing](../DESIGN.md#topology-change-targets).
 A quiet source returns all zero flags. No event is applied to the bridge.
+
+Opcode 17 accepts up to 4096 bytes in the request envelope. Malformed
+envelopes return byte 2. A [framing](../DESIGN.md#rst-bpdu-framing) or BPDU
+error returns a negative header. A positive header has zero outputs and is
+followed by the source address (6 bytes), re-encoded BPDU (36 bytes),
+padding length (2 bytes), the padding itself (0 or 7 bytes) and the full
+re-encoded frame (53 or 60 bytes). The query leaves the bridge unchanged.

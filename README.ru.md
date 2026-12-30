@@ -10,11 +10,11 @@
 
 ## Пакет исходников
 
-На странице [Releases](https://github.com/glebvmx/rattler-switch/releases) публикуются архив и контрольная сумма SHA-256. В состав версии 0.1.0 входят только исходники и сопроводительные материалы. Поместите `rattler-switch-0.1.0.tar.gz` и `SHA256SUMS` в пустой каталог. Перед распаковкой сверьте SHA-256 с описанием выпуска.
+В [выпуск v0.1.11](https://github.com/glebvmx/rattler-switch/releases/tag/v0.1.11) входят исходники коммутатора, доказательства и тесты. Поместите `rattler-switch-0.1.11.tar.gz` и `SHA256SUMS` в пустой каталог. Перед распаковкой сверьте SHA-256 с описанием выпуска.
 
 ```sh
 sha256sum --check --strict SHA256SUMS &&
-    tar -xzf rattler-switch-0.1.0.tar.gz
+    tar -xzf rattler-switch-0.1.11.tar.gz
 ```
 
 Укажите распакованный каталог как локальный путь к модулю `rattler_switch` в [примере](example/MODULE.bazel). Сохраните закреплённые источники зависимостей в корневом модуле потребителя. Для запуска сценариев CI нужна рабочая копия Git на точном коммите выпуска.
@@ -38,6 +38,8 @@ sha256sum --check --strict SHA256SUMS &&
 В ветке `main` [модуль RSTP](rstp/src/lib.rt) разбирает и формирует [36-байтовые BPDU](DESIGN.md#rst-bpdu-profile) без заголовка LLC и заполнения. AnTT проверяет [обратимость кодека](PROOFS.md#rst-bpdu-codec-after-v010), [флаги и приоритеты](PROOFS.md#rstp-flags-and-priorities), [выбор корневого порта](PROOFS.md#rstp-root-choice), [выбор локальных ролей](PROOFS.md#rstp-local-roles), [синхронизацию при получении Proposal](PROOFS.md#rstp-synchronization) и [повторный выбор ролей при истечении таймеров](PROOFS.md#rstp-timers). [Модель переходов](PROOFS.md#rstp-port-state-transitions) запрашивает по одному изменению состояния порта за шаг. Контроллер передаёт актуальные наблюдения и применяет состояния портов. [Модель изменения топологии](PROOFS.md#rstp-topology-change-signals) учитывает подтверждённое состояние пересылки и отслеживает `tcWhile` для каждого порта.
 
 [Порты для распространения TC и очистки FDB](PROOFS.md#rstp-topology-change-targets) выбираются по подтверждённому снимку. Контроллер сопоставляет идентификаторы портов и выполняет очистку каждого порта.
+
+После v0.1.11 в `main` добавлено [обрамление RST BPDU в IEEE 802.3 и LLC](PROOFS.md#rst-bpdu-framing). Кодек поддерживает кадры без FCS длиной 53 и 60 байт. Правила приёма рассматриваются отдельно.
 
 ## Эксперименты
 

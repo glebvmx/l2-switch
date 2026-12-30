@@ -10,11 +10,11 @@ The [Rattler core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md
 
 ## Source package
 
-The [Releases page](https://github.com/glebvmx/rattler-switch/releases) carries the project archive and its SHA-256 checksum. Version 0.1.0 is source-only. Place `rattler-switch-0.1.0.tar.gz` and `SHA256SUMS` in an empty directory. Check the digest against the release notes before extraction.
+The [v0.1.11 source release](https://github.com/glebvmx/rattler-switch/releases/tag/v0.1.11) includes the switch, proofs and test sources. Place `rattler-switch-0.1.11.tar.gz` and `SHA256SUMS` in an empty directory. Check the digest against the release notes before extraction.
 
 ```sh
 sha256sum --check --strict SHA256SUMS &&
-    tar -xzf rattler-switch-0.1.0.tar.gz
+    tar -xzf rattler-switch-0.1.11.tar.gz
 ```
 
 Use the extracted directory as the local module path for `rattler_switch` in the [example](example/MODULE.bazel). Keep the pinned archive overrides in the consuming root module. The repository CI scripts use Git metadata and require a checkout of the exact release commit.
@@ -38,6 +38,8 @@ On `main`, FDB lookups scan one of 257 ordered chains. The [index invariant](PRO
 The [RSTP code on main](rstp/src/lib.rt) handles a [strict 36-byte BPDU payload](DESIGN.md#rst-bpdu-profile). AnTT checks [both round trips](PROOFS.md#rst-bpdu-codec-after-v010), [flags and priorities](PROOFS.md#rstp-flags-and-priorities), [root port selection](PROOFS.md#rstp-root-choice), [local port roles](PROOFS.md#rstp-local-roles), [Proposal synchronization](PROOFS.md#rstp-synchronization) and [timer expiry with role reselection](PROOFS.md#rstp-timers). The [port transition model](PROOFS.md#rstp-port-state-transitions) requests one phase at a time. The controller supplies fresh observations and applies port states. [Topology change signalling](PROOFS.md#rstp-topology-change-signals) uses confirmed forwarding state and tracks `tcWhile` per port.
 
 [Propagation and FDB flush targets](PROOFS.md#rstp-topology-change-targets) are selected from the confirmed snapshot. The controller maps port IDs and applies each flush.
+
+After v0.1.11, [IEEE 802.3 and LLC framing](PROOFS.md#rst-bpdu-framing) on `main` handles both 53-byte and 60-byte RST BPDU captures without FCS. Reception policy is still separate.
 
 ## Experiments
 

@@ -1,5 +1,7 @@
 # Evidence matrix
 
+The [v0.1.11 release notes](https://github.com/glebvmx/rattler-switch/releases/tag/v0.1.11) freeze the P01–P16 results, indexed FDB, port flush and RSTP through target selection at [fc489b8](https://github.com/glebvmx/rattler-switch/commit/fc489b89c1743c26d6d8993af1f19496a25aa110). The [framing proofs](#rst-bpdu-framing) were added on the development branch after that release.
+
 The P01–P16 matrix for the 0.1.0 source series applies to the implementation and proof inputs checked at [3f32bbb](https://github.com/glebvmx/rattler-switch/commit/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb) on x86-64 Linux. For the exact release revision, full stand digest and source archive digest, consult the [release notes](https://github.com/glebvmx/rattler-switch/releases). The [stand record](evidence/README.md) identifies the checked inputs and results.
 
 The library functions carry total Rattler contracts. The [bridge entry point](bridge/src/lib.rt) refines [the transition](bridge/specs/Lib.antt). The proof modules below use those same definitions. Each ID names an argument in that chain. Bounds safety is a family of generated verification conditions. The remaining rows use named AnTT declarations in addition to the generated obligations.
@@ -65,6 +67,19 @@ The [total Rattler functions](rstp/src/lib.rt) implement the [AnTT specification
 | Rejection | `decoded` recovers the length, header, flag and final-octet checks and the decoded fields. `reject` covers every failed profile check. `reserved` excludes encoding a set high flag bit. |
 
 The [driver test](harness/rstp_test.go) compares individual decoded numbers against Go and checks the re-encoded bytes. The stand checks the linked verdict and [compiled proof digests](ci/switch.sha256). The codec proves no properties of LLC framing, BPDU reception policy, role selection, timer validity or protocol transitions.
+
+## RST BPDU framing
+
+The [AnTT theorems](rstp/specs/Framing.antt) compose the [IEEE 802.3 and LLC envelope](DESIGN.md#rst-bpdu-framing) with the checked 36-byte codec.
+
+| Property | Checked result |
+|---|---|
+| Structured round trip | `frame-roundtrip` gives successful serialization and recovery for a six-byte source, valid payload fields and zero or seven padding bytes. |
+| Accepted frames | `checked` ties success to the destination, declared length, LLC header, total size, source, inner decoder and exact padding suffix. `valid` establishes the field and size premises on byte inputs. |
+| Wire round trip | `exact` reconstructs every accepted octet, including nonzero padding. |
+| Size and rejection | `wire-size` gives the precise envelope length. `bad-padding` and `bad-flags` reject malformed padding lengths and reserved flag bits on serialization. |
+
+The [stream test](harness/framing_test.go) exercises every length field, 15 byte positions, truncations and 512 pairs of padded and stripped captures. It also checks rejection on the ordinary data path. FCS, source policy, reception, transmission and protocol state updates are outside the framing proof.
 
 ## RSTP flags and priorities
 

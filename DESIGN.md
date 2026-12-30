@@ -53,6 +53,23 @@ The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile f
 
 All multibyte fields use network byte order. The codec shares the [pinned field type](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/codec/src/lib.rt) with classic STP. Use `rstp::decode` and `rstp::encode` for this profile. The classic codec applies different flag and port rules. A structurally valid payload may have expired timers, an unassigned port or inconsistent role flags. Decoding grants no forwarding permission. The test driver exposes inspection separately from the Ethernet II data path. No BPDU is generated or consumed by the bridge transition.
 
+## RST BPDU framing
+
+`rstp::decode_frame` and `rstp::encode_frame` wrap the 36-byte payload above in one untagged IEEE 802.3 frame. The envelope uses the [Bridge Group Address and LLC assignment in IEEE 802.1D-2004, tables 7-9 and 7-10](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038) and the [IEEE 802.3 MAC format](https://www.linecall.de/wp-content/uploads/2016/11/802.3-2015_SECTION1.pdf). The length field counts the three LLC octets and the BPDU. It excludes padding.
+
+| Byte offsets | Contents |
+|---|---|
+| 0–5 | Bridge Group Address `01:80:c2:00:00:00` |
+| 6–11 | Source address, preserved verbatim |
+| 12–13 | Length `00 27` (39 decimal) |
+| 14–16 | LLC DSAP, SSAP and UI control `42 42 03` |
+| 17–52 | Complete RST BPDU subject to the payload checks above |
+| 53–59 | Seven padding octets when present |
+
+The input excludes preamble and FCS. A capture can have 53 bytes with padding stripped, or 60 bytes including the complete minimum-frame padding. No intermediate length is accepted. The encoder preserves any supplied padding so captures round trip exactly. A transmitter must supply zeroed padding or delegate padding to its MAC. The 53-byte form alone is too short for transmission on Ethernet.
+
+This is a structural codec. The caller must check source address policy and reception context. Neither parsing nor inspection installs received information. The bridge's Ethernet II classifier still rejects length 39. No control frame is forwarded by this interface.
+
 ## Advertised roles and priority vectors
 
 The [flag layout](https://www.cisco.com/en/US/docs/general/Test/dwerblo/broken_guide/spantree.html) uses bits 0, 1, 4, 5 and 6 for topology change, proposal, learning, forwarding and agreement. Bits 2–3 advertise the sender's role. The four codes are Unknown (0), Alternate or Backup (1), Root (2) and Designated (3). Code 1 does not distinguish the two roles. The strict profile rejects bit 7. Reading these bits never assigns a local role.
