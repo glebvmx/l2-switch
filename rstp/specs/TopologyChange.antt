@@ -1,0 +1,124 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], true, false, eqb, ℕ, ◌%◌, ◌+◌, ◌⊎◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌<◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use TcInput, TcSignal, LocalRole, RootPort, DesignatedPort, TimedPort, Selection
+from Rattle.rstp.specs use tc_active, tc_signal, tc_at, tc_step, advance_time, advance, select_roles, snapshot, ordered, assign, elapse
+from Rattle.rstp.specs.Timers use reelect, position, expiry
+from Rattle.rstp.specs.Transitions use above
+use Rattle.rstp.specs.Roles as roles
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+
+pub inactive : (c : TcInput) (n : ℕ) → tc_active c ≡ false →
+    let d = tc_signal c n in
+    (d.active ≡ false) × (d.detected ≡ false) × (d.propagate ≡ false) ×
+    (d.new_info ≡ false) × (d.tc_while ≡ 0)
+inactive c n off = (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf)
+
+pub entry : (c : TcInput) (n : ℕ) → tc_active c ≡ true → c.was_active ≡ false →
+    let d = tc_signal c n in
+    (d.detected ≡ true) × (d.propagate ≡ true) × (d.new_info ≡ true) × (0 < d.tc_while)
+entry c n on fresh = (grind_qf, grind_qf, grind_qf, grind_qf)
+
+-- In an already active port only a fresh receipt propagates to other ports.
+-- A propagated event may start the local timer but cannot echo on its own.
+pub steady : (c : TcInput) (n : ℕ) → tc_active c ≡ true → c.was_active ≡ true →
+    let d = tc_signal c n in
+    (d.detected ≡ false) × (d.propagate ≡ c.received) ×
+    (n ≡ 0 → d.new_info ≡ c.propagated) × (0 < n → d.new_info ≡ false)
+steady c n on old = (grind_qf, grind_qf, λ expired. grind_qf, λ running. grind_qf)
+
+pub running : (c : TcInput) (n : ℕ) → tc_active c ≡ true → 0 < n →
+    (tc_signal c n).tc_while ≡ n
+running c n on live = grind_qf
+
+pub reload : (c : TcInput) → tc_active c ≡ true →
+    let d = tc_signal c 0 in
+    (c.was_active ≡ false → d.tc_while ≡ c.hello + 256) ×
+    (c.propagated ≡ true → d.tc_while ≡ c.hello + 256) ×
+    (c.was_active ≡ true → c.propagated ≡ false → d.tc_while ≡ 0)
+reload c on = (λ fresh. grind_qf, λ prop. grind_qf, λ old idle. grind_qf)
+
+abbrev pub Target : List TimedPort → List LocalRole → TcInput → TcSignal → Type 0
+Target xs rs c d = (i : ℕ) × (x : TimedPort) × (get_elem? xs i ≡ Some x)
+    × (get_elem? rs i ≡ Some c.observed.role) × (x.port.local ≡ c.observed.local)
+    × (d ≡ tc_signal c x.timers.tc_while)
+
+source : (xs : List TimedPort) (rs : List LocalRole) (c : TcInput) (d : TcSignal) →
+    tc_at xs rs c ≡ Some d → Target xs rs c d
+source [] rs c d hit = absurd (grind_qf only hit)
+source (_ ∷ _) [] c d hit = absurd (grind_qf only hit)
+source (x ∷ xs) (r ∷ rs) c d hit = by_bool (eqb x.port.local c.observed.local)
+    (λ here. (0, x, refl, grind_qf only (here, hit), grind_qf only here, grind_qf only (here, hit)))
+    λ later. let w = source xs rs c d (grind_qf only (later, hit)) in
+        (suc w.0, w.1, w.2, w.3, w.4, w.5)
+
+pub checked : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : TcInput) (d : TcSignal) →
+    tc_step b xs s c ≡ Some d →
+    let ys = advance xs s in
+    (256 ≤ c.hello) × (c.observed.selected ≡ true) × (c.observed.updating ≡ false)
+    × (c.observed.forwarding ≡ true → c.observed.learning ≡ true)
+    × (choice : Selection) × (select_roles b (snapshot ys) ≡ Some choice)
+    × Target ys choice.roles c d
+checked b xs s c d hit = cases (advance_time b xs s) refl
+  where
+    cases : (v : Option (List TimedPort × Selection)) → advance_time b xs s ≡ v →
+        let ys = advance xs s in
+        (256 ≤ c.hello) × (c.observed.selected ≡ true) × (c.observed.updating ≡ false)
+        × (c.observed.forwarding ≡ true → c.observed.learning ≡ true)
+        × (choice : Selection) × (select_roles b (snapshot ys) ≡ Some choice)
+        × Target ys choice.roles c d
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some (ys, choice)) step =
+        let end = reelect b xs s ys choice step in
+        (grind_qf only hit, grind_qf only hit, grind_qf only hit, λ f. grind_qf only (hit, f),
+            choice, grind_qf only (end.2, end.3),
+            source (advance xs s) choice.roles c d (grind_qf only (step, hit, end.2)))
+
+pub detection : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : TcInput) (d : TcSignal) →
+    tc_step b xs s c ≡ Some d → d.detected ≡ true →
+    (c.edge ≡ false) × (c.was_active ≡ false) × (c.observed.learning ≡ true) ×
+    (c.observed.forwarding ≡ true) × ((c.observed.role ≡ RootPort) ⊎ (c.observed.role ≡ DesignatedPort))
+detection b xs s c d hit event =
+    let valid = checked b xs s c d hit in
+    let result = valid.6.5 in
+    let fwd : c.observed.forwarding ≡ true = grind_qf only (result, event) in
+    (grind_qf only (result, event), grind_qf only (result, event), valid.3 fwd, fwd,
+        grind_qf only (result, event))
+
+found : (xs : List TimedPort) (rs : List LocalRole) (prev i : ℕ) (x : TimedPort) (c : TcInput) →
+    ordered prev (snapshot xs) ≡ true → get_elem? xs i ≡ Some x →
+    get_elem? rs i ≡ Some c.observed.role → x.port.local ≡ c.observed.local →
+    tc_at xs rs c ≡ Some (tc_signal c x.timers.tc_while)
+found [] rs prev i x c ok at role id = absurd (grind_qf only at)
+found (_ ∷ _) [] prev i x c ok at role id = absurd (grind_qf only role)
+found (y ∷ ys) (a ∷ rs) prev zero x c ok at role id = grind_qf only (at, role, id)
+found (y ∷ ys) (a ∷ rs) prev (suc i) x c ok at role id =
+    let tail : ordered (y.port.local % 4096) (snapshot ys) ≡ true = grind_qf only ok in
+    let later = above ys (y.port.local % 4096) i x tail at in
+    let hit = found ys rs (y.port.local % 4096) i x c tail at role id in
+    grind_qf only (id, later, hit)
+
+-- A coherent sample for an elected port computes the signal from exactly
+-- its original timer after consuming the elapsed interval once.
+pub complete : (b : ℕ) (xs : List TimedPort) (s : ℕ) (c : TcInput) (choice : Selection)
+    (i : ℕ) (x : TimedPort) → 256 ≤ c.hello → c.observed.selected ≡ true →
+    c.observed.updating ≡ false → (c.observed.forwarding ≡ true → c.observed.learning ≡ true) →
+    get_elem? xs i ≡ Some x → x.port.local ≡ c.observed.local →
+    advance_time b xs s ≡ Some (advance xs s, choice) →
+    assign b choice.root (elapse x s).port ≡ c.observed.role →
+    tc_step b xs s c ≡ Some (tc_signal c (elapse x s).timers.tc_while)
+complete b xs s c choice i x hello selected stable learn at id step role =
+    let ys = advance xs s in
+    let y = elapse x s in
+    let election = (reelect b xs s ys choice step).3 in
+    let valid = roles.snapshot b (snapshot ys) choice election in
+    let item = position xs s i x at in
+    let chosen = valid.4 i y.port item.1 in
+    let hit = found ys choice.roles 0 i y c valid.1 item.0 (grind_qf only (chosen, role))
+        (grind_qf only (id, (expiry x s).0)) in
+    by_bool c.observed.forwarding
+        (λ f. let l = learn f in grind_qf only (hello, selected, stable, step, hit, f, l))
+        (λ f. grind_qf only (hello, selected, stable, step, hit, f))

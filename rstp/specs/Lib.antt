@@ -6,6 +6,7 @@ pub mod Roles
 pub mod Sync
 pub mod Timers
 pub mod Transitions
+pub mod TopologyChange
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -15,6 +16,7 @@ from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Ro
 from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort, Alternate, Backup, Selection
 from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
+from Rattle.rstp.types use TcInput, TcSignal
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -318,3 +320,34 @@ port_step b xs s c = cond (ltb c.delay 256) None (elim (advance_time b xs s) [
     None ↦ None
   | Some result ↦ at_port result.0 result.1.roles c (retired result.0 c.observed.local)
 ])
+
+abbrev pub tc_active : TcInput → Bool
+tc_active c = not c.edge && c.observed.forwarding &&
+    (eqb (role_id c.observed.role) 1 || eqb (role_id c.observed.role) 2)
+
+abbrev pub tc_signal : TcInput → ℕ → TcSignal
+tc_signal c left =
+    let active = tc_active c in
+    let local = not c.was_active in
+    record {
+        active = active;
+        detected = active && local;
+        propagate = active && (local || c.received);
+        new_info = active && (local || (c.propagated && eqb left 0));
+        tc_while = cond active (cond (eqb left 0 && (local || c.propagated)) (c.hello + 256) left) 0;
+    }
+
+abbrev pub tc_at : List TimedPort → List LocalRole → TcInput → Option TcSignal
+tc_at [] _ c = None
+tc_at (_ ∷ _) [] c = None
+tc_at (x ∷ xs) (r ∷ rs) c = cond (eqb x.port.local c.observed.local)
+    (cond (eqb (role_id r) (role_id c.observed.role)) (Some (tc_signal c x.timers.tc_while)) None)
+    (tc_at xs rs c)
+
+abbrev pub tc_step : ℕ → List TimedPort → ℕ → TcInput → Option TcSignal
+tc_step b xs s c =
+    let o = c.observed in
+    cond (leb 256 c.hello && o.selected && not o.updating && (not o.forwarding || o.learning))
+        (elim (advance_time b xs s) [
+            None ↦ None | Some result ↦ tc_at result.0 result.1.roles c
+        ]) None

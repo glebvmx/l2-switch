@@ -485,3 +485,71 @@ pub fn port_step(bridge: u64, rows: &[TimedPort], seconds: u32, c: Controls) -> 
     let clear = retired(next.as_slice(), c.observed.local);
     at_port(next.as_slice(), choice.roles.as_slice(), c, clear)
 }
+
+/// Rapid mode only. Carry was_active from the preceding confirmed sample.
+/// Both notification bits are events, never inferred from a stored BPDU.
+#[derive(Clone, Copy)]
+pub struct TcInput {
+    pub observed: Observed,
+    pub hello: u16,
+    pub edge: bool,
+    pub was_active: bool,
+    pub received: bool,
+    pub propagated: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct TcSignal {
+    pub active: bool,
+    pub detected: bool,
+    pub propagate: bool,
+    pub new_info: bool,
+    pub tc_while: u32,
+}
+
+fn tc_signal(c: TcInput, left: u32) -> TcSignal
+    ensures { result ≡ specs.tc_signal c left }
+{
+    let id = role_id(c.observed.role);
+    if c.edge || !c.observed.forwarding || (id != 1 && id != 2) {
+        return TcSignal {
+            active: false, detected: false, propagate: false, new_info: false, tc_while: 0,
+        };
+    }
+    let detected = !c.was_active;
+    let start = left == 0 && (detected || c.propagated);
+    TcSignal {
+        active: true,
+        detected,
+        propagate: detected || c.received,
+        new_info: detected || start,
+        tc_while: if start { (c.hello as u32) + 256 } else { left },
+    }
+}
+
+fn tc_at(rows: &[TimedPort], roles: &[LocalRole], c: TcInput) -> Option<TcSignal>
+    ensures { result ≡ specs.tc_at rows.now roles.now c }
+{
+    let mut rest = roles;
+    for &x in rows {
+        let (role, tail) = rest.split_first()?;
+        if x.port.local == c.observed.local {
+            if role_id(*role) != role_id(c.observed.role) { return None; }
+            return Some(tc_signal(c, x.timers.tc_while));
+        }
+        rest = tail;
+    }
+    None
+}
+
+/// Evaluate one confirmed port after expiry. No transmission or FDB mutation.
+pub fn tc_step(bridge: u64, rows: &[TimedPort], seconds: u32, c: TcInput) -> Option<TcSignal>
+    ensures { result ≡ specs.tc_step bridge rows.now seconds c }
+{
+    let o = c.observed;
+    if c.hello < 256 || !o.selected || o.updating || (o.forwarding && !o.learning) {
+        return None;
+    }
+    let (next, choice) = advance_time(bridge, rows, seconds)?;
+    tc_at(next.as_slice(), choice.roles.as_slice(), c)
+}

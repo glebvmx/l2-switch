@@ -150,6 +150,13 @@ struct Advertisement<'a> {
     bytes: &'a [u8],
 }
 
+#[derive(Clone, Copy)]
+enum TimerQuery {
+    Snapshot,
+    Transition(rstp::Controls),
+    Topology(rstp::TcInput),
+}
+
 #[derive(Drop)]
 enum Command<'a> {
     Reset,
@@ -162,7 +169,7 @@ enum Command<'a> {
     SelectRoot(u64, Vec<Advertisement<'a>>),
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
     Synchronize(u64, Vec<(bool, Advertisement<'a>)>, u16, Vec<rstp::Observed>),
-    TickRstp(u64, u32, Vec<(bool, Advertisement<'a>, rstp::Timers)>, Option<rstp::Controls>),
+    TickRstp(u64, u32, Vec<(bool, Advertisement<'a>, rstp::Timers)>, TimerQuery),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -246,7 +253,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count { obs.push(observed(&mut input)?); }
             Command::Synchronize(bridge, rows, target, obs)
         }
-        13 | 14 => {
+        13 | 14 | 15 => {
             let bridge = wide(&mut input)?;
             let seconds = word(&mut input)?;
             let count = short(&mut input)?;
@@ -255,14 +262,20 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count {
                 rows.push((flag(&mut input)?, advertisement(&mut input)?, timers(&mut input)?));
             }
-            let control = if opcode == 14 {
-                Some(rstp::Controls {
+            let query = match opcode {
+                14 => TimerQuery::Transition(rstp::Controls {
                     observed: observed(&mut input)?, delay: short(&mut input)?,
                     sync: flag(&mut input)?, disputed: flag(&mut input)?, re_root: flag(&mut input)?,
                     rapid: flag(&mut input)?, agreed: flag(&mut input)?,
-                })
-            } else { None };
-            Command::TickRstp(bridge, seconds, rows, control)
+                }),
+                15 => TimerQuery::Topology(rstp::TcInput {
+                    observed: observed(&mut input)?, hello: short(&mut input)?,
+                    edge: flag(&mut input)?, was_active: flag(&mut input)?,
+                    received: flag(&mut input)?, propagated: flag(&mut input)?,
+                }),
+                _ => TimerQuery::Snapshot,
+            };
+            Command::TickRstp(bridge, seconds, rows, query)
         }
         _ => return None,
     };
@@ -441,13 +454,24 @@ fn synchronize(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)], t
 }
 
 fn tick_rstp(state: &State, bridge: u64, seconds: u32,
-    rows: &[(bool, Advertisement<'_>, rstp::Timers)], control: Option<rstp::Controls>) -> Vec<u8> {
+    rows: &[(bool, Advertisement<'_>, rstp::Timers)], query: TimerQuery) -> Vec<u8> {
     let mut input = Vec::new();
     for row in rows {
         let Some(port) = decode_port(row.0, &row.1) else { return header(state, false, 0); };
         input.push(rstp::TimedPort { port, timers: row.2 });
     }
-    if let Some(c) = control {
+    if let TimerQuery::Topology(c) = query {
+        let Some(d) = rstp::tc_step(bridge, input.as_slice(), seconds, c) else {
+            return header(state, false, 0);
+        };
+        let mut out = header(state, true, 0);
+        for bit in [d.active, d.detected, d.propagate, d.new_info] {
+            out.push(if bit { 1 } else { 0 });
+        }
+        out.extend_from_bytes(&d.tc_while.to_be_bytes());
+        return out;
+    }
+    if let TimerQuery::Transition(c) = query {
         let Some(change) = rstp::port_step(bridge, input.as_slice(), seconds, c) else {
             return header(state, false, 0);
         };
@@ -514,8 +538,8 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             let out = synchronize(&state, bridge, rows.as_slice(), target, obs.as_slice());
             return Some((state, out));
         }
-        Command::TickRstp(bridge, seconds, rows, control) => {
-            let out = tick_rstp(&state, bridge, seconds, rows.as_slice(), control);
+        Command::TickRstp(bridge, seconds, rows, query) => {
+            let out = tick_rstp(&state, bridge, seconds, rows.as_slice(), query);
             return Some((state, out));
         }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),

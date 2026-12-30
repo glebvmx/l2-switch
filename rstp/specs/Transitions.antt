@@ -103,7 +103,7 @@ checked b xs s c d hit = cases (advance_time b xs s) refl
         (grind_qf only hit, choice, grind_qf only (step, end.2), grind_qf only (end.2, end.3),
             source (advance xs s) choice.roles c _ d (grind_qf only (step, hit, end.2)))
 
-above : (xs : List TimedPort) (prev i : ℕ) (x : TimedPort) →
+pub above : (xs : List TimedPort) (prev i : ℕ) (x : TimedPort) →
     ordered prev (snapshot xs) ≡ true → get_elem? xs i ≡ Some x → prev < x.port.local % 4096
 above [] prev i x ok at = absurd (grind_qf only at)
 above (y ∷ ys) prev zero x ok at = grind_qf only (ok, at)
