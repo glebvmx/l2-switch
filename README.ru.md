@@ -13,8 +13,8 @@
 На странице [Releases](https://github.com/glebvmx/rattler-switch/releases) публикуются архив и контрольная сумма SHA-256. В состав версии 0.1.0 входят только исходники и сопроводительные материалы. Поместите `rattler-switch-0.1.0.tar.gz` и `SHA256SUMS` в пустой каталог. Перед распаковкой сверьте SHA-256 с описанием выпуска.
 
 ```sh
-sha256sum --check --strict SHA256SUMS
-tar -xzf rattler-switch-0.1.0.tar.gz
+sha256sum --check --strict SHA256SUMS &&
+    tar -xzf rattler-switch-0.1.0.tar.gz
 ```
 
 Укажите распакованный каталог как локальный путь к модулю `rattler_switch` в [примере](example/MODULE.bazel). Сохраните закреплённые источники зависимостей в корневом модуле потребителя. Для запуска сценариев CI нужна рабочая копия Git на точном коммите выпуска.

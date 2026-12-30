@@ -13,8 +13,8 @@ The [Rattler core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md
 The [Releases page](https://github.com/glebvmx/rattler-switch/releases) carries the project archive and its SHA-256 checksum. Version 0.1.0 is source-only. Place `rattler-switch-0.1.0.tar.gz` and `SHA256SUMS` in an empty directory. Check the digest against the release notes before extraction.
 
 ```sh
-sha256sum --check --strict SHA256SUMS
-tar -xzf rattler-switch-0.1.0.tar.gz
+sha256sum --check --strict SHA256SUMS &&
+    tar -xzf rattler-switch-0.1.0.tar.gz
 ```
 
 Use the extracted directory as the local module path for `rattler_switch` in the [example](example/MODULE.bazel). Keep the pinned archive overrides in the consuming root module. The repository CI scripts use Git metadata and require a checkout of the exact release commit.
