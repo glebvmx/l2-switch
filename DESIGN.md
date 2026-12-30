@@ -208,7 +208,17 @@ The field mapping follows [IEEE 802.1D-2004 §§17.21.20 and 17.21.25](https://d
 
 The extra observation must match the port and role with selection complete and no pending update. Supply it from the same current sample. The model cannot establish observation freshness or address ownership.
 
-This profile checks the effective advertised times in 1/256-second ticks. It allows Hello Time from 1 to 2 seconds, Max Age from 6 to 40 and Forward Delay from 4 to 30. Max Age must lie between twice (Hello Time + 1 second) and twice (Forward Delay − 1 second), inclusive. A rounded age at or above Max Age suppresses output even if reception retained the message. These checks cover the outgoing fields only. The controller still schedules transmission, enforces rate limits, handles retries and invalidates obsolete rounds.
+This profile checks the effective advertised times in 1/256-second ticks. It allows Hello Time from 1 to 2 seconds, Max Age from 6 to 40 and Forward Delay from 4 to 30. Max Age must lie between twice (Hello Time + 1 second) and twice (Forward Delay − 1 second), inclusive. A rounded age at or above Max Age suppresses output even if reception retained the message. The frame builder alone applies no rate limit.
+
+## Agreement transmit eligibility
+
+Use `rstp::release_agreement(round, tx, hold)` directly for one rapid transmit decision. It calls the frame builder internally. The controller supplies the current observations and configuration for a point-to-point link in rapid mode (`sendRSTP`). A ready Agreement is the pending information (`newInfo`) in this profile.
+
+The target is the full receiving Port ID, even when another port supplied the elected root vector. The target must have `hello_when > 0` and `tx_count < hold`, with `hold` (TxHoldCount) in 1–10. Failure of any check, including frame preparation, returns the entire round unchanged and no frame. Success consumes the plan and accounts for one frame at issue. On return to Idle the target has its count incremented by one and its Hello timer reloaded from `tx.hello` in 1/256-second ticks. All other timers and ports retain their values.
+
+This step advances no time. A deferred ready plan remains ready and `poll_round` rejects it. The controller must end a stale round. Periodic Hello processing, waiting across ticks, delivery and retries after a link failure are outside this step.
+
+The historical references for this profile are [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) §17.26 and Table 17-1. The edition is superseded. A clause comparison against [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/) remains open.
 
 ## Port state transitions
 

@@ -41,6 +41,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 21 | fields of opcode 20, list of (additional seconds 4, list of observations) | Track one Proposal through discard completion |
 | 22 | fields of opcode 21 | Attempt Agreement before each poll and twice at the end |
 | 23 | fields of opcode 21, source MAC 6, one observation, Max Age 2, Hello Time 2, Forward Delay 2 | Prepare an Agreement frame |
+| 24 | fields of opcode 23, TxHoldCount 1 | Check Agreement transmit eligibility and update the sending port |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -234,3 +235,11 @@ precedes the optional 60-byte frame without FCS. The next byte reports
 whether the second attempt succeeded and must be zero. The rest follows
 opcode 21 after its header. Invalid output parameters suppress the frame
 and leave the round unchanged. This query does not transmit.
+
+Opcode 24 calls [`release_agreement`](../DESIGN.md#agreement-transmit-eligibility)
+twice with the same parameters, passing the resulting round to the second
+call. It uses the response layout of opcode 23. A missing limit is a
+malformed request. A limit outside 1–10, a zero Hello timer or a count at
+or above the limit suppresses the frame and preserves the round after
+the last sample. On success the residual snapshot shows the reloaded
+Hello timer and incremented count only on the transmitting port.

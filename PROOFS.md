@@ -201,6 +201,19 @@ The [AnTT proofs](rstp/specs/AgreementFrame.antt) compose [frame preparation](DE
 
 The [Go oracle](harness/agreement_frame_test.go) compares the frame and residual state byte for byte. The proof assumes ordered controller events and fresh samples. It covers frame preparation without transmission, rate control or a network-wide convergence claim.
 
+## Agreement transmit eligibility
+
+The [AnTT proofs](rstp/specs/Transmit.antt) relate one [transmit decision](DESIGN.md#agreement-transmit-eligibility) to frame preparation and the resulting timed snapshot.
+
+| Property | Checked result |
+|---|---|
+| Deferral | `deferred` covers a failed guard, zero Hello timer, exhausted count or excessive limit. `unchanged` proves that every result without a frame preserves the entire round. |
+| Eligibility | `sent` extracts the target row, successful guard and identical prepared frame. `complete` proves the converse given those inputs. |
+| Accounting | `accounting` ties the changed row to the advertised Port ID and the Proposal target. Its count increases by one within the limit and its Hello timer reloads. `Single` preserves length and every other index. The election stays fixed and the plan clears. |
+| One issue | `once` excludes a second issue from the returned round even with different transmit parameters or a different limit. |
+
+The [Go oracle](harness/agreement_frame_test.go) compares the frame and every row after two attempts. [Timer cases](harness/pending_test.go) exercise opposite budgets on Root and Alternate and the tick at Hello expiry. The proof assumes rapid mode, a current sample and serialized use of returned rounds. It establishes no eventual issue, physical delivery, standards conformance or network-wide loop freedom.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.
