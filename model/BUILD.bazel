@@ -1,0 +1,10 @@
+load("@rattle//bazel:antt.bzl", "antt_library")
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+
+antt_library(name = "model")
+
+rattle_logic(
+    name = "logic",
+    libraries = {":model": "SwitchLaw"},
+    visibility = ["//visibility:public"],
+)

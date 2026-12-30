@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+pub fn change(g: u64, expected: u64) -> bool
+    ensures { result ≡ specs.change g expected }
+{
+    expected == g && g < 18446744073709551615
+}
+
+pub fn update(g: u64, s: u64, expected: u64, incoming: u64) -> bool
+    ensures { result ≡ specs.update g s expected incoming }
+{
+    g == expected && incoming > s
+}
+
+pub fn learns(admin: bool, blocked: bool, mode: u8) -> bool
+    ensures { result ≡ specs.learns admin blocked mode }
+{
+    admin && !blocked && (mode == 1 || mode == 2)
+}
+
+pub fn forwards(admin: bool, blocked: bool, mode: u8) -> bool
+    ensures { result ≡ specs.forwards admin blocked mode }
+{
+    admin && !blocked && mode == 2
+}
+
+pub fn path(i: u16, o: u16, hairpin: bool, isolated: bool, other: bool) -> bool
+    ensures { result ≡ specs.path i o hairpin isolated other }
+{
+    (i != o || hairpin) && !(isolated && other)
+}

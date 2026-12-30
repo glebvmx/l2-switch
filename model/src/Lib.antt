@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Projection onto the configuration generation, STP fence and logical clock.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌+◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub change : ℕ → ℕ → Bool
+change g expected = eqb expected g && ltb g 18446744073709551615
+
+abbrev pub update : ℕ → ℕ → ℕ → ℕ → Bool
+update g s expected incoming = eqb expected g && ltb s incoming
+
+abbrev pub learns : Bool → Bool → ℕ → Bool
+learns admin blocked mode = admin && not blocked && (eqb mode 1 || eqb mode 2)
+
+abbrev pub forwards : Bool → Bool → ℕ → Bool
+forwards admin blocked mode = admin && not blocked && eqb mode 2
+
+abbrev pub path : ℕ → ℕ → Bool → Bool → Bool → Bool
+path i o hairpin isolated other = (not (eqb i o) || hairpin) && not (isolated && other)
+
+pub no-reflection : (i : ℕ) (a b : Bool) → path i i false a b ≡ false
+no-reflection i a b = grind
+pub isolation : (i o : ℕ) (h : Bool) → path i o h true true ≡ false
+isolation i o h = grind
+pub forwarding : (a b : Bool) (m : ℕ) → forwards a b m ≡ true →
+    (a ≡ true) × (b ≡ false) × (m ≡ 2) × (learns a b m ≡ true)
+forwarding a b m ok = (grind, grind, grind, grind)
+
+pub record Epoch : Type 0 where
+  pub generation : ℕ
+  pub sequence : ℕ
+  pub tick : ℕ
+
+pub data Event : Type 0 where
+  Receive : Event
+  Advance : ℕ → Event
+  Apply : ℕ → Bool → Event
+  Snapshot : ℕ → ℕ → Bool → Event
+
+abbrev pub initial : Epoch
+initial = record { generation = 0; sequence = 0; tick = 0; }
+
+-- A validation failure cannot advance a fence.
+abbrev pub step : Epoch → Event → Epoch
+step x Receive = x
+step x (Advance n) = cond (leb x.tick n)
+    (record { generation = x.generation; sequence = x.sequence; tick = n; }) x
+step x (Apply g ok) = cond (ok && change x.generation g)
+    (record { generation = x.generation + 1; sequence = 0; tick = x.tick; }) x
+step x (Snapshot g s ok) = cond (ok && update x.generation x.sequence g s)
+    (record { generation = x.generation; sequence = s; tick = x.tick; }) x
+
+pub invalid-config : (x : Epoch) (g : ℕ) → step x (Apply g false) ≡ x
+invalid-config x g = refl
+pub stale : (x : Epoch) (g s : ℕ) → s ≤ x.sequence → step x (Snapshot g s true) ≡ x
+stale x g s old = grind
+pub progress : (x : Epoch) (e : Event) →
+    (x.generation ≤ (step x e).generation) × (x.tick ≤ (step x e).tick)
+progress x Receive = (omega, omega)
+progress x (Advance n) = (grind, grind)
+progress x (Apply g ok) = (grind, grind)
+progress x (Snapshot g s ok) = (grind, grind)
+
+abbrev pub run : Epoch → List Event → Epoch
+run x [] = x
+run x (e ∷ es) = run (step x e) es
+
+pub trace-progress : (x : Epoch) (es : List Event) →
+    (x.generation ≤ (run x es).generation) × (x.tick ≤ (run x es).tick)
+trace-progress x [] = (omega, omega)
+trace-progress x (e ∷ es) =
+    let here = progress x e in
+    let later = trace-progress (step x e) es in
+    (omega (here.0, later.0), omega (here.1, later.1))
