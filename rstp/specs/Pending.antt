@@ -36,7 +36,7 @@ start b xs s t bs os q hit pending = cases (receive_proposal b xs s t bs os) ref
         (w.0, w.1, w.2, grind_qf only (hit, ok), grind_qf only (hit, ok),
             w.4, w.5, grind_qf only (hit, ok, w.7), w.8, w.9)
 
-equal : (xs ys : List LocalRole) → same_roles xs ys ≡ true → xs ≡ ys
+pub equal : (xs ys : List LocalRole) → same_roles xs ys ≡ true → xs ≡ ys
 equal [] [] ok = refl
 equal [] (_ ∷ _) ok = absurd (grind_qf only ok)
 equal (_ ∷ _) [] ok = absurd (grind_qf only ok)

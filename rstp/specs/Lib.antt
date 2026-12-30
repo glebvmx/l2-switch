@@ -16,6 +16,7 @@ pub mod Pending
 pub mod Agreement
 pub mod AgreementFrame
 pub mod Transmit
+pub mod Wait
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -545,12 +546,19 @@ abbrev pub recheck : ProposalRound → List TimedPort → Selection → List Obs
 recheck q ys c os = cond (same_roles q.state.choice.roles c.roles)
     (sync_plan q.bridge q.target (snapshot ys) c.roles os) None
 
-abbrev pub poll_round : ProposalRound → ℕ → List Observed → Option ProposalRound
-poll_round q s os = cond (waiting q) (elim (advance_time q.bridge q.state.rows s) [
+abbrev pub ready_plan : ProposalRound → Bool
+ready_plan q = elim q.state.plan [ None ↦ false | Some p ↦ p.ready ]
+
+abbrev pub resample : ProposalRound → ℕ → List Observed → Bool → Option ProposalRound
+resample q s os ready = cond (cond ready (ready_plan q) (waiting q))
+    (elim (advance_time q.bridge q.state.rows s) [
     None ↦ None
   | Some result ↦ Some (round q.bridge q.target result.0 result.1
         (recheck q result.0 result.1 os))
 ]) None
+
+abbrev pub poll_round : ProposalRound → ℕ → List Observed → Option ProposalRound
+poll_round q s os = resample q s os false
 
 abbrev pub take_agreement : ProposalRound → ProposalRound × Option AgreementRequest
 take_agreement q = elim q.state.plan [
@@ -631,14 +639,17 @@ abbrev pub tx_eligible : TimedPort → ℕ → Bool
 tx_eligible x hold = ltb 0 hold && leb hold 10 &&
     ltb 0 x.timers.hello_when && ltb x.timers.tx_count hold
 
-abbrev pub charged : TimedPort → ℕ → TimedPort
-charged x hello =
+abbrev pub with_tx : TimedPort → ℕ → ℕ → TimedPort
+with_tx x hello count =
     let t = x.timers in
     record { port = x.port; timers = record {
         hello_when = hello; tc_while = t.tc_while; fd_while = t.fd_while;
         rcvd_info_while = t.rcvd_info_while; rr_while = t.rr_while; rb_while = t.rb_while;
-        mdelay_while = t.mdelay_while; edge_delay_while = t.edge_delay_while; tx_count = t.tx_count + 1;
+        mdelay_while = t.mdelay_while; edge_delay_while = t.edge_delay_while; tx_count = count;
     }; }
+
+abbrev pub charged : TimedPort → ℕ → TimedPort
+charged x hello = with_tx x hello (x.timers.tx_count + 1)
 
 abbrev pub account : ProposalRound → TimedPort → ℕ → ProposalRound
 account q x hello = round q.bridge q.target
@@ -651,4 +662,24 @@ release_agreement q tx hold = elim (find_timed q.state.rows q.target) [
         (let step = take_agreement_frame q tx in
         elim step.1 [ None ↦ (step.0, None) | Some f ↦ (account step.0 x tx.hello, Some f) ])
         (q, None)
+]
+
+abbrev pub periodic : ProposalRound → ℕ → ProposalRound
+periodic q hello = elim (find_timed q.state.rows q.target) [
+    None ↦ q
+  | Some x ↦ cond (ready_plan q && eqb x.timers.hello_when 0)
+        (round q.bridge q.target (replace_timed q.state.rows q.target
+            (with_tx x hello x.timers.tx_count)) q.state.choice q.state.plan) q
+]
+
+abbrev pub wait_guard : TimedPort → ℕ → ℕ → ℕ → Bool
+wait_guard x s h hello = ltb 0 h && leb h 10 && leb 256 hello && leb hello 512 &&
+    cond (eqb x.timers.hello_when 0) (eqb s 0) (eqb s 1 && leb h x.timers.tx_count)
+
+abbrev pub wait_agreement : ProposalRound → ℕ → List Observed → ℕ → ℕ → Option ProposalRound
+wait_agreement q s os h hello = elim (find_timed q.state.rows q.target) [
+    None ↦ None
+  | Some x ↦ cond (wait_guard x s h hello) (elim (resample q s os true) [
+        None ↦ None | Some r ↦ Some (periodic r hello)
+    ]) None
 ]

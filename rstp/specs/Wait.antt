@@ -1,0 +1,123 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Some, Option, [], eqb, true, false, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌*◌
+from Rattle.rstp.types use ProposalRound, TimedPort, Selection, SyncPlan, Observed,
+    AgreementTx, RstFrame, RootPort
+from Rattle.rstp.specs use wait_agreement, wait_guard, ready_plan, periodic, resample,
+    release_agreement, advance_time, advance, round, recheck, snapshot, synchronize,
+    find_timed, replace_timed, with_tx
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.rstp.specs.Pending as pending
+use Rattle.rstp.specs.Timers as timers
+use Rattle.rstp.specs.Sync as sync
+use Rattle.rstp.specs.Transmit as transmit
+use Rattle.rstp.specs.AgreementFrame as frame
+use Rattle.rstp.specs.Agreement as agreement
+
+-- Hello service cannot affect a port advertisement or its position.
+project : (xs : List TimedPort) (id hello : ℕ) (x : TimedPort) →
+    find_timed xs id ≡ Some x →
+    snapshot (replace_timed xs id (with_tx x hello x.timers.tx_count)) ≡ snapshot xs
+project [] id hello x at = absurd (grind_qf only at)
+project (a ∷ xs) id hello x at = by_bool (eqb a.port.local id)
+    (λ yes. grind_qf only (yes, at))
+    λ no. rw no (λ i. a.port ∷ project xs id hello x (grind_qf only (no, at)) i)
+
+pub reload : (q : ProposalRound) (x : TimedPort) (hello : ℕ) →
+    find_timed q.state.rows q.target ≡ Some x → ready_plan q ≡ true → x.timers.hello_when ≡ 0 →
+    transmit.Single q.state.rows (periodic q hello).state.rows x (with_tx x hello x.timers.tx_count)
+reload q x hello at ready zeroed =
+    let rows : (periodic q hello).state.rows ≡
+            replace_timed q.state.rows q.target (with_tx x hello x.timers.tx_count) =
+        grind_qf only (at, ready, zeroed) in
+    rw rows (transmit.single q.state.rows q.target x (with_tx x hello x.timers.tx_count) at).1
+
+pub skip : (q : ProposalRound) (x : TimedPort) (hello : ℕ) →
+    (ready_plan q ≡ false → periodic q hello ≡ q)
+    × (find_timed q.state.rows q.target ≡ Some x → 0 < x.timers.hello_when → periodic q hello ≡ q)
+skip q x hello = (λ no. grind_qf only no, λ at live. grind_qf only (at, live))
+
+unchanged : (q : ProposalRound) (hello : ℕ) →
+    snapshot (periodic q hello).state.rows ≡ snapshot q.state.rows
+unchanged q hello = cases (find_timed q.state.rows q.target) refl
+  where
+    cases : (v : Option TimedPort) → find_timed q.state.rows q.target ≡ v →
+        snapshot (periodic q hello).state.rows ≡ snapshot q.state.rows
+    cases None miss = grind_qf only miss
+    cases (Some x) at = grind_qf only (at, project q.state.rows q.target hello x at)
+
+pub admissible : (q r : ProposalRound) (s h hello : ℕ) (os : List Observed) →
+    wait_agreement q s os h hello ≡ Some r →
+    (ready_plan q ≡ true) × (s ≤ 1) × (0 < h) × (h ≤ 10) × (256 ≤ hello) × (hello ≤ 512)
+    × ((tx : AgreementTx) → release_agreement q tx h ≡ (q, None))
+admissible q r s h hello os hit = (grind_qf only hit, grind_qf only hit, grind_qf only hit,
+    grind_qf only hit, grind_qf only hit, grind_qf only hit, λ tx. grind_qf only hit)
+
+pub complete : (q : ProposalRound) (s h hello : ℕ) (os : List Observed)
+    (x : TimedPort) (ys : List TimedPort) (c : Selection) →
+    ready_plan q ≡ true → find_timed q.state.rows q.target ≡ Some x →
+    wait_guard x s h hello ≡ true → advance_time q.bridge q.state.rows s ≡ Some (ys, c) →
+    wait_agreement q s os h hello ≡
+        Some (periodic (round q.bridge q.target ys c (recheck q ys c os)) hello)
+complete q s h hello os x ys c ready at guard step = grind_qf only (ready, at, guard, step)
+
+abbrev pub After : ProposalRound → List Observed → ℕ → ℕ → ProposalRound → Type 0
+After q os s hello r =
+    let ys = advance q.state.rows s in
+    let c = r.state.choice in
+    (advance_time q.bridge q.state.rows s ≡ Some (ys, c))
+    × (r ≡ periodic (round q.bridge q.target ys c (recheck q ys c os)) hello)
+    × (r.state.plan ≡ recheck q ys c os)
+    × (snapshot r.state.rows ≡ snapshot ys) × (r.bridge ≡ q.bridge) × (r.target ≡ q.target)
+
+pub checked : (q r : ProposalRound) (s h hello : ℕ) (os : List Observed) →
+    wait_agreement q s os h hello ≡ Some r → After q os s hello r
+checked q r s h hello os hit = cases (resample q s os true) refl
+  where
+    cases : (v : Option ProposalRound) → resample q s os true ≡ v → After q os s hello r
+    cases None miss = absurd (grind_qf only (miss, hit))
+    cases (Some a) step =
+        let result : r ≡ periodic a hello = grind_qf only (step, hit) in
+        let taken : advance_time q.bridge q.state.rows s ≡ Some (a.state.rows, a.state.choice) =
+            grind_qf only step in
+        let rows = (timers.reelect q.bridge q.state.rows s a.state.rows a.state.choice taken).2 in
+        (grind_qf only (taken, result, rows), grind_qf only (step, result, rows),
+            grind_qf only (step, result, rows), grind_qf only (result, rows, unchanged a hello),
+            grind_qf only (step, result), grind_qf only (step, result))
+
+-- No plan survives a role change, expired offer or failed recheck.
+pub current : (q r : ProposalRound) (s h hello : ℕ) (os : List Observed) (p : SyncPlan) →
+    wait_agreement q s os h hello ≡ Some r → r.state.plan ≡ Some p →
+    (q.state.choice.roles ≡ r.state.choice.roles)
+    × (synchronize q.bridge q.target (snapshot r.state.rows) os ≡ Some p)
+    × (i : ℕ) × (x : TimedPort) × (get_elem? q.state.rows i ≡ Some x)
+    × (x.port.local ≡ q.target) × (s * 256 < x.timers.rcvd_info_while)
+current q r s h hello os p hit plan =
+    let w = checked q r s h hello os hit in
+    let ys = advance q.state.rows s in
+    let elected = (timers.reelect q.bridge q.state.rows s ys r.state.choice w.0).3 in
+    let valid : synchronize q.bridge q.target (snapshot ys) os ≡ Some p =
+        grind_qf only (w.2, plan, elected) in
+    let live = timers.proposal-live q.bridge q.target q.state.rows ys s r.state.choice os p w.0 valid in
+    (pending.equal q.state.choice.roles r.state.choice.roles (grind_qf only (w.2, plan)),
+        grind_qf only (w.3, valid), live.0, live.1, live.2, live.3, live.4)
+
+-- Even when the transmit budget just opened, a retry requires a new
+-- synchronized sample and uses the original target.
+pub retry : (q r z : ProposalRound) (s h : ℕ) (os : List Observed)
+    (tx : AgreementTx) (f : RstFrame) →
+    wait_agreement q s os h tx.hello ≡ Some r → release_agreement r tx h ≡ (z, Some f) →
+    (f.bpdu.port ≡ q.target) × (q.state.choice.roles ≡ r.state.choice.roles)
+    × ((i : ℕ) (o : Observed) → get_elem? os i ≡ Some o → o.role ≢ RootPort →
+        (o.learning ≡ false) × (o.forwarding ≡ false))
+retry q r z s h os tx f hit sent =
+    let w = checked q r s h tx.hello os hit in
+    let a = transmit.sent r tx h z f sent in
+    let b = frame.issued r tx a.3 f a.4 in
+    let p = agreement.issued r a.3 b.0 b.3 in
+    let c = current q r s h tx.hello os p.0 hit p.1 in
+    let port = (transmit.accounting r tx h z f a).1 in
+    (grind_qf only (w.5, port), c.0, λ i o.
+        sync.safety q.bridge q.target (snapshot r.state.rows) os p.0 i o c.1 p.2)

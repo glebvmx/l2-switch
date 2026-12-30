@@ -766,7 +766,7 @@ pub fn receive_proposal(bridge: u64, rows: &[TimedPort], seconds: u32, target: u
     Some((d, plan))
 }
 
-/// A missing plan closes the round. A ready plan is also terminal.
+/// A missing plan closes the round. A ready plan ends discard polling.
 #[derive(Drop)]
 pub struct RoundState {
     pub rows: Vec<TimedPort>,
@@ -774,7 +774,7 @@ pub struct RoundState {
     pub plan: Option<SyncPlan>,
 }
 
-/// Only begin_round and poll_round construct the state used for a recheck.
+/// A controller starts a round from one arrival and threads its successors.
 #[derive(Drop)]
 pub struct ProposalRound {
     bridge: u64,
@@ -820,8 +820,14 @@ fn same_roles(before: &[LocalRole], after: &[LocalRole]) -> bool
 pub fn poll_round(q: ProposalRound, seconds: u32, obs: &[Observed]) -> Option<ProposalRound>
     ensures { result ≡ specs.poll_round q seconds obs.now }
 {
+    resample(q, seconds, obs, false)
+}
+
+fn resample(q: ProposalRound, seconds: u32, obs: &[Observed], ready: bool) -> Option<ProposalRound>
+    ensures { result ≡ specs.resample q seconds obs.now ready }
+{
     let Some(old) = q.state.plan else { return None; };
-    if old.ready { return None; }
+    if old.ready != ready { return None; }
     let (rows, choice) = advance_time(q.bridge, q.state.rows.as_slice(), seconds)?;
     let plan = if same_roles(q.state.choice.roles.as_slice(), choice.roles.as_slice()) {
         let ports = snapshot(rows.as_slice());
@@ -955,4 +961,26 @@ pub fn release_agreement(q: ProposalRound, tx: AgreementTx, hold: u8)
         next.state.rows = replace_timed(next.state.rows.as_slice(), next.target, x);
     }
     (next, frame)
+}
+
+/// Revalidate a rate-deferred ready Agreement. Service an expired Hello
+/// immediately or wait one second for the transmit count to fall.
+pub fn wait_agreement(q: ProposalRound, seconds: u32, obs: &[Observed], hold: u8, hello: u16)
+    -> Option<ProposalRound>
+    ensures { result ≡ specs.wait_agreement q seconds obs.now hold hello }
+{
+    if hold == 0 || hold > 10 || hello < 256 || hello > 512 { return None; }
+    let t = find_timed(q.state.rows.as_slice(), q.target)?.timers;
+    if t.hello_when == 0 {
+        if seconds != 0 { return None; }
+    } else if seconds != 1 || t.tx_count < (hold as u32) { return None; }
+    let mut next = resample(q, seconds, obs, true)?;
+    let Some(plan) = &next.state.plan else { return Some(next); };
+    if !plan.ready { return Some(next); }
+    let Some(mut x) = find_timed(next.state.rows.as_slice(), next.target) else { return Some(next); };
+    if x.timers.hello_when == 0 {
+        x.timers.hello_when = hello as u32;
+        next.state.rows = replace_timed(next.state.rows.as_slice(), next.target, x);
+    }
+    Some(next)
 }

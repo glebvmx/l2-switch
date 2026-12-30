@@ -8,13 +8,14 @@ import (
 	"testing"
 )
 
+type poll struct {
+	seconds uint32
+	obs     []observation
+}
+
 func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	t.Helper()
 	const bridge = uint64(0x9000020000000009)
-	type poll struct {
-		seconds uint32
-		obs     []observation
-	}
 	request := func(rows []clockRow, target int, seconds uint32, frame []byte, initial []observation, polls ...poll) []byte {
 		e := encoder{buf: arrivalRequest(bridge, rows, seconds, rows[target].local, frame)}
 		e.buf[0] = 21
@@ -239,4 +240,5 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	t.Log("RSTP Agreement checked early and repeated takes, Root, Alternate and final election")
 	t.Log("RSTP Agreement frame checked Root, Alternate, self, age rounding, TC and rejection")
 	t.Log("RSTP transmit checked hold limits, Hello expiry, target accounting and deferred plans")
+	checkWait(t, c, state, bridge, rows, quiet, request)
 }

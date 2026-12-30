@@ -67,7 +67,7 @@ later : (a : TimedPort) (xs ys : List TimedPort) (i : ℕ) →
 later a xs ys i rest zero diff = refl
 later a xs ys i rest (suc j) diff = rest j (λ eq. diff (ap suc eq))
 
-single : (xs : List TimedPort) (id : ℕ) (x z : TimedPort) → find_timed xs id ≡ Some x →
+pub single : (xs : List TimedPort) (id : ℕ) (x z : TimedPort) → find_timed xs id ≡ Some x →
     (x.port.local ≡ id) × Single xs (replace_timed xs id z) x z
 single [] id x z at = absurd (grind_qf only at)
 single (a ∷ xs) id x z at = by_bool (eqb a.port.local id)
