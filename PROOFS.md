@@ -214,6 +214,19 @@ The [AnTT proofs](rstp/specs/Transmit.antt) relate one [transmit decision](DESIG
 
 The [Go oracle](harness/agreement_frame_test.go) compares the frame and every row after two attempts. [Timer cases](harness/pending_test.go) exercise opposite budgets on Root and Alternate and the tick at Hello expiry. The proof assumes rapid mode, a current sample and serialized use of returned rounds. It establishes no eventual issue, physical delivery, standards conformance or network-wide loop freedom.
 
+## Deferred Agreement
+
+The [AnTT proofs](rstp/specs/Wait.antt) cover one [wait step](DESIGN.md#deferred-agreement) and its composition with a retry.
+
+| Property | Checked result |
+|---|---|
+| Admission | `admissible` requires a ready plan, bounded parameters, at most one second and a blocked release for every transmit input at that limit. `complete` constructs the result from the guard and a valid timer step. |
+| Timers | `checked` identifies the exact post-tick election, recheck and periodic action. The port projection is unchanged by that action. `reload` replaces one row, retaining its post-tick count. `skip` leaves a live timer or a non-ready round untouched. |
+| Freshness | `current` ties every surviving plan to unchanged roles, synchronization on the new observations and a target lifetime strictly greater than the interval. |
+| Retry | `retry` binds the issued Port ID to the original target of the wait and proves every observed non-Root port is neither learning nor forwarding. |
+
+The [Go cases](harness/wait_test.go) compare the complete residual state, including a timer reload while the budget remains exhausted. The proof assumes a current sample and consistent configuration across calls. Longer wait sequences are tested up to 256 steps. Eventual transmission and general periodic BPDU generation remain open.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.

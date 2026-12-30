@@ -174,7 +174,7 @@ Freshness here ties a plan to the bytes supplied in this call. The controller mu
 | Result | Controller action |
 |---|---|
 | Plan present, ready false | Apply the new discard mask and observe again. |
-| Plan present, ready true | Take the Agreement request or end the round without one. Every observed non-Root port is quiet. |
+| Plan present, ready true | Attempt Agreement, [wait on the transmit limit](#deferred-agreement) or end the round. Every observed non-Root port is quiet. |
 | Plan absent | End the round without Agreement. Keep the resulting rows and election. |
 | Outer `None` | The initial arrival failed, a poll was attempted on a terminal state or the timer step failed. No partial result is returned. |
 
@@ -216,9 +216,25 @@ Use `rstp::release_agreement(round, tx, hold)` directly for one rapid transmit d
 
 The target is the full receiving Port ID, even when another port supplied the elected root vector. The target must have `hello_when > 0` and `tx_count < hold`, with `hold` (TxHoldCount) in 1–10. Failure of any check, including frame preparation, returns the entire round unchanged and no frame. Success consumes the plan and accounts for one frame at issue. On return to Idle the target has its count incremented by one and its Hello timer reloaded from `tx.hello` in 1/256-second ticks. All other timers and ports retain their values.
 
-This step advances no time. A deferred ready plan remains ready and `poll_round` rejects it. The controller must end a stale round. Periodic Hello processing, waiting across ticks, delivery and retries after a link failure are outside this step.
+This step advances no time. A deferred ready plan remains ready and `poll_round` rejects it. Use the separate wait step below when the target's timer or counter blocks transmission.
 
 The historical references for this profile are [IEEE 802.1D-2004](https://standards.ieee.org/ieee/802.1D/3387/) §17.26 and Table 17-1. The edition is superseded. A clause comparison against [IEEE 802.1Q-2022](https://standards.ieee.org/ieee/802.1Q/10323/) remains open.
+
+## Deferred Agreement
+
+`rstp::wait_agreement(round, seconds, obs, hold, hello)` consumes a ready round. Supply the same TxHoldCount (1–10) and local Hello Time (256–512 ticks) as for release. The guard determines which event can run next.
+
+| Target before the step | Required elapsed seconds |
+|---|---|
+| Hello timer already zero | 0, even at the transmit limit |
+| Positive Hello timer and count at or above the limit | 1 |
+| Positive Hello timer and count below the limit | No wait allowed |
+
+Any other interval, invalid configuration, missing target, closed or pending plan, or failed timer step returns outer `None`. A valid step advances all ports once and rechecks roles, the offer and the complete observation list as in discard polling. Cancellation keeps the updated rows and election. A new discard request returns a pending plan that needs `poll_round`.
+
+Only a still-ready plan services an expired Hello timer on the target, including expiry during this step. Reloading preserves the post-tick count. For example, with limit 3, a count of 4 and 256 ticks left, one second leaves count 3 and a reloaded Hello timer. Another wait is necessary. Retry `release_agreement` on the returned round using the current sample.
+
+This local periodic action serves an existing Agreement only. It neither schedules unrelated BPDUs nor sends packets. The controller supplies coherent samples, serializes events and ends the round on a new capture or configuration change.
 
 ## Port state transitions
 

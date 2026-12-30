@@ -42,6 +42,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 22 | fields of opcode 21 | Attempt Agreement before each poll and twice at the end |
 | 23 | fields of opcode 21, source MAC 6, one observation, Max Age 2, Hello Time 2, Forward Delay 2 | Prepare an Agreement frame |
 | 24 | fields of opcode 23, TxHoldCount 1 | Check Agreement transmit eligibility and update the sending port |
+| 25 | fields of opcode 24, with wait samples in place of polls | Recheck a deferred Agreement before retrying |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -243,3 +244,13 @@ malformed request. A limit outside 1–10, a zero Hello timer or a count at
 or above the limit suppresses the frame and preserves the round after
 the last sample. On success the residual snapshot shows the reloaded
 Hello timer and incremented count only on the transmitting port.
+
+Opcode 25 uses the layout of opcode 24. Each of the 0–256 samples
+calls [`wait_agreement`](../DESIGN.md#deferred-agreement) with the supplied
+limit and Hello Time. A wait requires a ready plan and either zero seconds
+for a timer already at zero or one second for a live timer with the count
+at or above the limit. An invalid wait returns only the negative header.
+Cancellation or renewed discard on the last sample returns the resulting
+snapshot without a frame. After the samples the same two release attempts
+as in opcode 24 run, using the supplied transmit observation. Zero samples
+skip the wait checks. Envelope errors still return byte 2.

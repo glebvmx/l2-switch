@@ -26,6 +26,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Agreement requests](PROOFS.md#agreement-request) consume a ready plan once and identify the receiving port and final elected root vector.
   - [Agreement frames](PROOFS.md#agreement-frame) bind the advertised fields and timers to the selected root and confirmed transmitting port. The padded frame round trips through the codec.
   - [Agreement transmit eligibility](PROOFS.md#agreement-transmit-eligibility) checks the Hello timer and transmit hold count. Deferral preserves the plan. Success updates only the transmitting port.
-  - Next, model waiting across ticks for a deferred Agreement and the periodic Hello action. Revalidate the offer, roles and observations before retrying. Study network-wide loop freedom independently.
+  - [Deferred Agreement](PROOFS.md#deferred-agreement) rechecks the offer, roles and observations on each wait and services Hello expiry on the target before a retry.
+  - Next, compose discard polling, transmit waits and release over a single event sequence. Bind the final transmit observation to that sequence and prove that cancellation cannot revive a plan. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
