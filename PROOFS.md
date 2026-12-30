@@ -52,7 +52,7 @@ The [bridge specification](bridge/specs/Lib.antt) and [trace proofs](bridge/proo
 | Membership | Under the state invariant, `flush-hit` removes a hit exactly when its current port matches. Every other hit keeps the entire entry, including its timestamp. `flush-miss` preserves absence. Both quantify over VID and MAC. |
 | Composition | `preserved`, `reachable` and `projection` include this event. The control projection tracks the shared sequence. The [pipeline](bridge/proofs/Pipeline.antt) covers the silent command and the rejection of accompanying frame bytes. |
 
-The controller supplies the decision and target. The proofs leave topology change detection, choice of affected ports, RSTP signalling, convergence and network-wide loop freedom open. A sequence of port flushes has no joint atomicity guarantee.
+The controller supplies the decision and target. The separate [RSTP target calculation](#rstp-topology-change-targets) covers selection within a confirmed snapshot. Mapping to bridge ports and issuing the commands remain controller responsibilities. A sequence of port flushes has no joint atomicity guarantee.
 
 ## RST BPDU codec after v0.1.0
 
@@ -147,7 +147,19 @@ The [AnTT theorems](rstp/specs/TopologyChange.antt) cover one [rapid signalling 
 | Repeated events | `steady` excludes repeated local detection, propagates exactly fresh receipts and requests new information only for propagation onto an idle timer. `inactive` clears all signals and the countdown. |
 | Timer | `running` preserves a positive remainder on an active port. `reload` gives the exact conditions for starting an expired timer and the Hello Time plus one second duration. |
 
-The [driver test](harness/topology_change_test.go) checks 2,560 combinations of five roles and nine binary inputs, a sequence with feedback, simultaneous expiry, malformed requests and port limits. The controller supplies the previous active bit, current observations, edge status, event provenance and Hello Time. There is no proof of freshness, delivery, cross-port propagation, FDB flush selection or convergence.
+The [driver test](harness/topology_change_test.go) checks 2,560 combinations of five roles and nine binary inputs, a sequence with feedback, simultaneous expiry, malformed requests and port limits. The controller supplies the previous active bit, current observations, edge status, event provenance and Hello Time. There is no proof of freshness, delivery or convergence.
+
+## RSTP topology change targets
+
+The [AnTT proofs](rstp/specs/Targets.antt) cover [one source and a full port snapshot](DESIGN.md#topology-change-targets).
+
+| Property | Checked result |
+|---|---|
+| Coherence | `coverage` and `aligned` give matching counts, full IDs, elected roles and valid observations at each position. `origin` locates the source sample. |
+| Composition | `checked` connects each successful result to the source's `tc_step` on the same input and interval, and gives one bit per original row. `complete` guarantees success after a valid timer step with coherent inputs and a present source. |
+| Exact selection | `exact` gives each bit as the conjunction of source propagation, a different Port ID and an active recipient. `safety` traces every true bit to a non-edge Root or Designated port observed learning and forwarding. |
+
+The [driver test](harness/targets_test.go) checks 24,576 masks on six ports, rejection of invalid samples even for a quiet source, role reselection, port limits and malformed envelopes. The surrounding stream test checks that the FDB and sequence remain unchanged. The proof assumes controller-supplied event history and observations. It does not cover delivery, translation to configured IDs, application of flushes or global loop freedom.
 
 ## Trusted base and limits
 

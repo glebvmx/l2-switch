@@ -141,6 +141,14 @@ Events in the same sample combine by union. A running `tc_while` keeps its post-
 
 Initialize `was_active` to false for a new port. Carry the returned `active` bit and timer for the same port and generation. When evaluating multiple ports, use the same starting snapshot and elapsed interval for all queries, then update each target timer in the once-advanced snapshot. The controller supplies trusted edge status and fresh, single-use receipt and propagation events. A TC bit in stored priority information does not count as a receipt. The controller must invalidate stale events and associate local propagation with a different source port. This step does not select flush targets, clear the FDB, process legacy TCN or acknowledgments, or send BPDUs.
 
+## Topology change targets
+
+`rstp::tc_targets(bridge, rows, seconds, source, inputs)` returns a propagation and FDB flush mask for **one** full source Port ID. Supply one `TcInput` per timed row in the same order, including edge and disabled ports. The function expires stored messages and reselects roles once. Every sample must satisfy the [single-port checks](#topology-change-signals) against that result. A missing source, an extra or missing sample, an ID or role mismatch or any invalid sample rejects the whole request.
+
+The source's `tc_step` determines whether to propagate. A quiet source yields a valid all-false mask. Otherwise each true bit selects a different non-edge Root or Designated port observed learning and forwarding. For example, for a Root, two Designated ports and an Alternate in that order, with the third port edge and the first three forwarding, a fresh receipt on the second port selects only the first. A propagation event by itself on the first port does not echo back.
+
+Read the mask in snapshot order. For simultaneous sources evaluate each against the same starting snapshot and interval. Each mask excludes its own source. The controller owns event scheduling and must avoid applying the elapsed interval twice. It maps RSTP Port IDs to configured bridge IDs, checks the configuration generation and issues any [flush commands](PROOFS.md#port-flush-after-v010) separately with increasing sequence numbers. The calculation never changes the FDB, timers or links. It does not handle flushing on other transitions such as a port going down.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

@@ -33,6 +33,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 13 | bridge ID 8, elapsed seconds 4, list of (enabled flag, advertisement, timers) | Expire messages and select roles |
 | 14 | fields of opcode 13, observation, delay 2, sync flag, disputed flag, reRoot flag, rapid flag, agreed flag | Request one port transition |
 | 15 | fields of opcode 13, observation, Hello Time 2, edge flag, wasActive flag, received flag, propagated flag | Inspect one rapid topology change step |
+| 16 | fields of opcode 13, source Port ID 2, list of TC inputs | Select propagation and FDB flush targets |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -54,6 +55,7 @@ The body size limit still applies.
 | Link | ID 2, mode 1 (0 discarding, 1 learning, 2 forwarding), blocked flag |
 | Advertisement | receiving port ID 2, local path cost 4, length 2, RST BPDU bytes (up to 4096) |
 | Observation | local port ID 2, local role code 1, selected flag, updating flag, learning flag, forwarding flag |
+| TC input | observation, Hello Time 2, edge flag, wasActive flag, received flag, propagated flag |
 | Timers | nine 4-byte values in order helloWhen, tcWhile, fdWhile, rcvdInfoWhile, rrWhile, rbWhile, mdelayWhile, edgeDelayWhile, txCount |
 
 ## Replies
@@ -152,3 +154,12 @@ forwarding without learning or Hello Time below 256 yield a negative header.
 On success the positive header with zero outputs is followed by four flags
 in order (active, detected, propagate, newInfo) and the next tcWhile (4 bytes).
 The caller carries active into wasActive. No bridge state changes.
+
+Opcode 16 takes one TC input per timed row in order. Each list has an
+envelope limit of 256 and a model limit of 255. Malformed fields, excessive
+envelope counts and trailing bytes return byte 2. An invalid snapshot,
+absent source or any invalid or mismatched sample yields a negative header.
+On success the positive header with zero outputs is followed by one flag
+per row, without another count. Each true flag selects that position for
+[propagation and FDB flushing](../DESIGN.md#topology-change-targets).
+A quiet source returns all zero flags. No event is applied to the bridge.

@@ -43,6 +43,7 @@ grep -Fq 'RSTP sync checked 8192 Proposal cases, stale roles, reflections and 25
 grep -Fq 'RSTP timers checked rounding, expiry, reselection, Proposal and 512 generated snapshots' "$out/traces.log"
 grep -Fq 'RSTP transitions checked 40960 guard combinations, expiry, role changes and delay reload' "$out/traces.log"
 grep -Fq 'RSTP TC checked 2560 combinations, entry, receipt, propagation and tcWhile expiry' "$out/traces.log"
+grep -Fq 'RSTP targets checked 24576 source masks, quiet sources, reselection and 255 ports' "$out/traces.log"
 for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
