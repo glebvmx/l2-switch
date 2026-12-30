@@ -1,0 +1,37 @@
+pub mod Lemmas
+
+from Rattle.fdb.types use Entry, Expired, Key, Port, Removal
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, length, ltb, not, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌,
+    ◌∷◌, ◌≤◌
+
+abbrev pub matches : (vid mac : ℕ) → Entry → Bool
+matches vid mac e = eqb e.vid vid && eqb e.mac mac
+
+abbrev pub find : (vid mac : ℕ) → List Entry → Option Entry
+find _ _ [] = None
+find vid mac (e ∷ xs) = cond (matches vid mac e) (Some e) (find vid mac xs)
+
+-- Count all occurrences independently of the first-hit lookup.
+abbrev pub count : (vid mac : ℕ) → List Entry → ℕ
+count _ _ [] = 0
+count vid mac (e ∷ xs) = cond (matches vid mac e) 1 0 + count vid mac xs
+
+abbrev pub unique : List Entry → Type 0
+unique xs = (vid mac : ℕ) → count vid mac xs ≤ 1
+
+abbrev pub stays : Removal → Entry → Bool
+stays (Key vid mac) e = not (matches vid mac e)
+stays (Port port) e = not (eqb e.port port)
+stays (Expired tick ttl) e = ltb (tick - e.seen) ttl
+
+abbrev pub kept : Removal → List Entry → List Entry
+kept _ [] = []
+kept rule (e ∷ xs) = cond (stays rule e) (e ∷ kept rule xs) (kept rule xs)
+
+abbrev pub updated : Entry → List Entry → List Entry
+updated fresh xs = kept (Key fresh.vid fresh.mac) xs ++ [ fresh ]
+
+abbrev pub learned : (capacity : ℕ) → Entry → List Entry → List Entry
+learned capacity fresh xs =
+    cond (ltb (length (kept (Key fresh.vid fresh.mac) xs)) capacity) (updated fresh xs) xs

@@ -1,0 +1,151 @@
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.fdb.specs use count, find, kept, learned, matches, stays, unique, updated
+from Rattle.fdb.types use Entry, Expired, Key, Port, Removal
+from RattleGenerated.Prelude use
+    List, None, Some, [], cond, length, ltb, refl, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use length-append
+
+-- P07. A purge cannot increase either the number of occurrences of a
+-- particular key or the number of occupied slots.
+pub kept-count : (rule : Removal) (vid mac : ℕ) (xs : List Entry)
+    → count vid mac (kept rule xs) ≤ count vid mac xs
+kept-count _ _ _ [] = omega
+kept-count rule vid mac (e ∷ xs) =
+    let tail = kept-count rule vid mac xs in
+    by_bool (stays rule e) (λ yes. rw yes (grind_qf only tail))
+      λ no. rw no (grind_qf only tail)
+
+pub kept-length : (rule : Removal) (xs : List Entry) → length (kept rule xs) ≤ length xs
+kept-length _ [] = omega
+kept-length rule (e ∷ xs) =
+    let tail = kept-length rule xs in
+    by_bool (stays rule e) (λ yes. rw yes (omega only tail)) λ no. rw no (omega only tail)
+
+pub kept-unique : (rule : Removal) (xs : List Entry) → unique xs → unique (kept rule xs)
+kept-unique rule xs distinct vid mac = omega only (kept-count rule vid mac xs, distinct vid mac)
+
+pub updated-count : (fresh : Entry) (xs : List Entry) (vid mac : ℕ)
+    → count vid mac (updated fresh xs) ≡ cond (matches vid mac fresh) 1 (count vid mac xs)
+updated-count fresh [] vid mac = grind_qf
+updated-count fresh (e ∷ xs) vid mac =
+    let tail = updated-count fresh xs vid mac in
+    by_bool (stays (Key fresh.vid fresh.mac) e)
+      (λ yes. rw yes (grind_qf only (yes, tail)))
+      λ no. rw no (grind_qf only (no, tail))
+
+pub learned-unique : (capacity : ℕ) (fresh : Entry) (xs : List Entry)
+    → unique xs → unique (learned capacity fresh xs)
+learned-unique capacity fresh xs distinct vid mac =
+    by_bool (ltb (length (kept (Key fresh.vid fresh.mac) xs)) capacity)
+      (λ yes. rw yes (grind_qf only (updated-count fresh xs vid mac, distinct vid mac)))
+      λ no. rw no (distinct vid mac)
+
+pub learned-bounded : (capacity : ℕ) (fresh : Entry) (xs : List Entry)
+    → length xs ≤ capacity → length (learned capacity fresh xs) ≤ capacity
+learned-bounded capacity fresh xs bound =
+    by_bool (ltb (length (kept (Key fresh.vid fresh.mac) xs)) capacity)
+      (λ yes. rw yes (grind_qf only (yes, length-append (kept (Key fresh.vid fresh.mac) xs) [ fresh ])))
+      λ no. rw no bound
+
+-- P08. The capacity test sees exactly the old length less all old copies
+-- of the learned key. For a valid table this frees zero or one slot.
+pub removed-count : (vid mac : ℕ) (xs : List Entry)
+    → length (kept (Key vid mac) xs) + count vid mac xs ≡ length xs
+removed-count _ _ [] = refl
+removed-count vid mac (e ∷ xs) =
+    let tail = removed-count vid mac xs in
+    by_bool (stays (Key vid mac) e)
+      (λ yes. rw yes (grind_qf only (yes, tail)))
+      λ no. rw no (grind_qf only (no, tail))
+
+pub no-match : (vid mac : ℕ) (xs : List Entry)
+    → count vid mac xs ≡ 0 → find vid mac xs ≡ None
+no-match _ _ [] _ = refl
+no-match vid mac (e ∷ xs) empty =
+    grind_qf only (empty, no-match vid mac xs (grind_qf only empty))
+
+pub no-count : (vid mac : ℕ) (xs : List Entry)
+    → find vid mac xs ≡ None → count vid mac xs ≡ 0
+no-count _ _ [] _ = refl
+no-count vid mac (e ∷ xs) miss =
+    grind_qf only (miss, no-count vid mac xs (grind_qf only miss))
+
+pub with-space : (capacity : ℕ) (fresh : Entry) (xs : List Entry)
+    → length xs < capacity → learned capacity fresh xs ≡ updated fresh xs
+with-space capacity fresh xs room =
+    grind_qf only (room, kept-length (Key fresh.vid fresh.mac) xs)
+
+pub full-miss : (capacity : ℕ) (fresh : Entry) (xs : List Entry)
+    → length xs ≡ capacity → find fresh.vid fresh.mac xs ≡ None → learned capacity fresh xs ≡ xs
+full-miss capacity fresh xs full miss =
+    grind_qf only (full, no-count fresh.vid fresh.mac xs miss, removed-count fresh.vid fresh.mac xs)
+
+pub replacement : (capacity : ℕ) (fresh old : Entry) (xs : List Entry)
+    → length xs ≤ capacity → find fresh.vid fresh.mac xs ≡ Some old
+    → learned capacity fresh xs ≡ updated fresh xs
+replacement capacity fresh old xs bound hit =
+    let positive : 0 < count fresh.vid fresh.mac xs =
+          by_bool (ltb 0 (count fresh.vid fresh.mac xs)) (λ yes. grind_qf only yes)
+            λ no. absurd (grind_qf only (hit, no-match fresh.vid fresh.mac xs (grind_qf only no))) in
+    grind_qf only (bound, positive, removed-count fresh.vid fresh.mac xs)
+
+-- This is a first-hit result for every queried pair, including the same
+-- MAC on a different VLAN. The entire fresh record, including seen, wins.
+pub updated-lookup : (fresh : Entry) (xs : List Entry) (vid mac : ℕ)
+    → find vid mac (updated fresh xs) ≡ cond (matches vid mac fresh) (Some fresh) (find vid mac xs)
+updated-lookup fresh [] vid mac = refl
+updated-lookup fresh (e ∷ xs) vid mac =
+    let tail = updated-lookup fresh xs vid mac in
+    by_bool (stays (Key fresh.vid fresh.mac) e)
+      (λ yes. rw yes (grind_qf only (yes, tail)))
+      λ no. rw no (grind_qf only (no, tail))
+
+pub learned-lookup : (capacity : ℕ) (fresh : Entry) (xs : List Entry) (vid mac : ℕ)
+    → learned capacity fresh xs ≡ updated fresh xs
+    → find vid mac (learned capacity fresh xs) ≡ cond (matches vid mac fresh) (Some fresh) (find vid mac xs)
+learned-lookup capacity fresh xs vid mac accepted =
+    rw accepted (updated-lookup fresh xs vid mac)
+
+-- P09. Filtering a unique table changes a hit exactly when the matching
+-- entry fails the predicate. A miss cannot become a hit.
+pub kept-miss : (rule : Removal) (vid mac : ℕ) (xs : List Entry)
+    → find vid mac xs ≡ None → find vid mac (kept rule xs) ≡ None
+kept-miss rule vid mac xs miss =
+    no-match vid mac (kept rule xs) (omega only (kept-count rule vid mac xs, no-count vid mac xs miss))
+
+pub kept-hit : (rule : Removal) (vid mac : ℕ) (xs : List Entry) (old : Entry)
+    → count vid mac xs ≤ 1 → find vid mac xs ≡ Some old
+    → find vid mac (kept rule xs) ≡ cond (stays rule old) (Some old) None
+kept-hit _ _ _ [] _ _ hit = absurd (grind_qf only hit)
+kept-hit rule vid mac (e ∷ xs) old distinct hit =
+    by_bool (matches vid mac e)
+      (λ same.
+        let empty = no-match vid mac (kept rule xs)
+              (grind_qf only (same, distinct, kept-count rule vid mac xs)) in
+        by_bool (stays rule e)
+          (λ yes. rw yes (grind_qf only (same, hit, yes)))
+          λ no. rw no (grind_qf only (same, hit, no, empty)))
+      λ other.
+        let tail = kept-hit rule vid mac xs old
+              (grind_qf only distinct) (grind_qf only (other, hit)) in
+        by_bool (stays rule e)
+          (λ yes. rw yes (grind_qf only (other, tail)))
+          λ no. rw no tail
+
+pub expires : (tick ttl vid mac : ℕ) (xs : List Entry) (old : Entry)
+    → unique xs → find vid mac xs ≡ Some old → ttl ≤ tick - old.seen
+    → find vid mac (kept (Expired tick ttl) xs) ≡ None
+expires tick ttl vid mac xs old distinct hit elapsed =
+    grind_qf only (elapsed, kept-hit (Expired tick ttl) vid mac xs old (distinct vid mac) hit)
+
+pub survives : (tick ttl vid mac : ℕ) (xs : List Entry) (old : Entry)
+    → unique xs → find vid mac xs ≡ Some old → tick - old.seen < ttl
+    → find vid mac (kept (Expired tick ttl) xs) ≡ Some old
+survives tick ttl vid mac xs old distinct hit live =
+    grind_qf only (live, kept-hit (Expired tick ttl) vid mac xs old (distinct vid mac) hit)
+
+pub port-removed : (vid mac : ℕ) (xs : List Entry) (old : Entry)
+    → unique xs → find vid mac xs ≡ Some old
+    → find vid mac (kept (Port old.port) xs) ≡ None
+port-removed vid mac xs old distinct hit =
+    grind_qf only (kept-hit (Port old.port) vid mac xs old (distinct vid mac) hit)

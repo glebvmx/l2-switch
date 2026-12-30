@@ -1,0 +1,5 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.fdb.specs.Lemmas use kept-count, kept-length, updated-count
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, kept-count, kept-length, updated-count)

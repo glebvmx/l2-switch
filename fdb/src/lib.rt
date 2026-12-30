@@ -1,0 +1,103 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! One bridge. The caller validates the VLAN and 48-bit address before learning
+//! and supplies monotone ticks in the same units as the lifetime.
+
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub vid: u16,
+    pub mac: u64,
+    pub port: u16,
+    pub seen: u64,
+}
+
+#[derive(Drop)]
+pub struct Fdb {
+    pub entries: Vec<Entry>,
+    pub capacity: usize,
+    ghost bounded: { length entries ≤ capacity },
+    ghost distinct: { specs.unique entries },
+}
+
+pub fn empty(capacity: usize) -> Fdb
+    ensures { (result.entries ≡ []) × (result.capacity ≡ capacity) }
+{
+    Fdb { entries: Vec::new(), capacity }
+}
+
+pub fn lookup(db: &Fdb, vid: u16, mac: u64) -> Option<Entry>
+    ensures { result ≡ specs.find vid mac db.now.entries }
+{
+    for &entry in db.entries.as_slice() {
+        if entry.vid == vid && entry.mac == mac {
+            return Some(entry);
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+enum Removal {
+    Key(u16, u64),
+    Port(u16),
+    Expired(u64, u64),
+}
+
+fn stays(rule: Removal, entry: Entry) -> bool
+    ensures { result ≡ specs.stays rule entry }
+{
+    match rule {
+        Removal::Key(vid, mac) => entry.vid != vid || entry.mac != mac,
+        Removal::Port(port) => entry.port != port,
+        Removal::Expired(tick, ttl) => tick.saturating_sub(entry.seen) < ttl,
+    }
+}
+
+fn filter(entries: &[Entry], rule: Removal) -> Vec<Entry>
+    ensures { result ≡ specs.kept rule entries.now }
+{
+    let mut kept = Vec::new();
+    for &entry in entries {
+        if stays(rule, entry) {
+            kept.push(entry);
+        }
+    }
+    kept
+}
+
+/// Remove an old binding before testing capacity. A full miss preserves even
+/// the original order. On success, the fresh binding goes last.
+pub fn learn(db: Fdb, fresh: Entry) -> Fdb
+    ensures {
+        (result.capacity ≡ db.capacity)
+        × (result.entries ≡ specs.learned db.capacity fresh db.entries)
+    }
+{
+    let mut entries = filter(db.entries.as_slice(), Removal::Key(fresh.vid, fresh.mac));
+    if entries.len() < db.capacity {
+        entries.push(fresh);
+        return Fdb { entries, capacity: db.capacity };
+    }
+    db
+}
+
+pub fn age(db: Fdb, tick: u64, ttl: u64) -> Fdb
+    ensures {
+        (result.capacity ≡ db.capacity)
+        × (result.entries ≡ specs.kept (types.Expired tick ttl) db.entries)
+    }
+{
+    let entries = filter(db.entries.as_slice(), Removal::Expired(tick, ttl));
+    Fdb { entries, capacity: db.capacity }
+}
+
+pub fn remove_port(db: Fdb, port: u16) -> Fdb
+    ensures {
+        (result.capacity ≡ db.capacity)
+        × (result.entries ≡ specs.kept (types.Port port) db.entries)
+    }
+{
+    let entries = filter(db.entries.as_slice(), Removal::Port(port));
+    Fdb { entries, capacity: db.capacity }
+}
