@@ -14,8 +14,8 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 		seconds uint32
 		obs     []observation
 	}
-	request := func(rows []clockRow, target int, frame []byte, initial []observation, polls ...poll) []byte {
-		e := encoder{buf: arrivalRequest(bridge, rows, 0, rows[target].local, frame)}
+	request := func(rows []clockRow, target int, seconds uint32, frame []byte, initial []observation, polls ...poll) []byte {
+		e := encoder{buf: arrivalRequest(bridge, rows, seconds, rows[target].local, frame)}
 		e.buf[0] = 21
 		appendObs := func(obs []observation) {
 			e.short(uint16(len(obs)))
@@ -48,16 +48,20 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 
 	// The oracle refreshes just once, then advances by the sum of all
 	// intervals and independently sorts the resulting path keys.
-	check := func(input []clockRow, target int, mask []byte, polls ...poll) {
+	checkRound := func(input []clockRow, target int, seconds uint32, capture []byte, action byte, initial []observation, mask []byte, polls ...poll) {
 		t.Helper()
 		var elapsed uint64
 		for _, p := range polls {
 			elapsed += uint64(p.seconds)
 		}
 		next := slices.Clone(input)
-		next[target] = next[target].after(0, frame, repeated)
 		ports := make([]rolePort, len(next))
 		for i, x := range next {
+			if i == target {
+				x = x.after(seconds, capture, action)
+			} else {
+				x = x.after(seconds, nil, ignored)
+			}
 			next[i] = x.after(uint32(min(elapsed, 0xffffffff)), nil, ignored)
 			ports[i] = next[i].rolePort
 		}
@@ -65,19 +69,46 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 		if report == nil {
 			t.Fatal("invalid pending fixture")
 		}
-		want := rstpHeader(state, true)
-		want.buf = append(want.buf, report...)
+		result := encoder{buf: report}
 		for _, x := range next {
-			x.appendRow(&want)
+			x.appendRow(&result)
 		}
-		want.flag(mask != nil)
-		if mask != nil {
-			want.flag(!slices.Contains(mask, 1))
-			want.buf = append(want.buf, mask...)
+		req := request(input, target, seconds, capture, initial, polls...)
+		ready := mask != nil && !slices.Contains(mask, 1)
+		for _, opcode := range []byte{21, 22} {
+			req[0] = opcode
+			want := rstpHeader(state, true)
+			if opcode == 22 {
+				want.flag(ready)
+				if ready {
+					want.wide(bridge)
+					want.short(input[target].local)
+					want.buf = append(want.buf, report[:24]...)
+				}
+				want.flag(false) // Second take on the returned round.
+			}
+			want.buf = append(want.buf, result.buf...)
+			present := mask != nil && !(opcode == 22 && ready)
+			want.flag(present)
+			if present {
+				want.flag(ready)
+				want.buf = append(want.buf, mask...)
+			}
+			checkRSTPReply(t, c, req, want.buf)
 		}
-		checkRSTPReply(t, c, request(input, target, frame, busy, polls...), want.buf)
+	}
+	check := func(input []clockRow, target int, mask []byte, polls ...poll) {
+		t.Helper()
+		checkRound(input, target, 0, frame, repeated, busy, mask, polls...)
 	}
 	ready := []byte{0, 0, 0}
+	// For the Alternate the receiving ID is 0x8002, but root.local is 0xf001.
+	checkRound(rows, 0, 0, frame, repeated, quiet, ready)
+	checkRound(rows, 1, 0, frame, repeated, quiet, ready)
+	checkRound(rows, 1, 0, frame[:52], ignored, quiet, nil)
+	without := packet
+	without[4] &^= 2
+	checkRound(rows, 1, 0, rstFrame(without), repeated, quiet, nil)
 	check(rows, 1, []byte{0, 1, 1})
 	check(rows, 1, []byte{0, 0, 1}, poll{1, part})
 	check(rows, 1, ready, poll{1, part}, poll{1, quiet})
@@ -102,6 +133,9 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	changed := slices.Clone(quiet)
 	changed[0].role, changed[0].learn, changed[0].forward = 2, false, false
 	changed[1].role = 1
+	// Expiry during arrival establishes a new root vector. Expiry during
+	// polling invalidates the old round even with the same observations.
+	checkRound(moved, 1, 1, frame, recorded, changed, ready)
 	check(moved, 1, nil, poll{1, changed})
 	check(moved, 1, nil, poll{1, quiet})
 	// Only a neighbor changes role. The target is still Root.
@@ -128,12 +162,14 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	// A terminal result cannot be polled again, even at zero elapsed time.
 	again := poll{0, quiet}
 	for _, req := range [][]byte{
-		request(rows, 1, frame, quiet, again),
-		request(rows, 1, frame[:52], busy, again),
-		request(rows, 1, frame, busy, again, again),
-		request(rows, 1, frame, busy, poll{6, quiet}, again),
-		request(moved, 1, frame, busy, poll{1, changed}, again),
+		request(rows, 1, 0, frame, quiet, again),
+		request(rows, 1, 0, frame[:52], busy, again),
+		request(rows, 1, 0, frame, busy, again, again),
+		request(rows, 1, 0, frame, busy, poll{6, quiet}, again),
+		request(moved, 1, 0, frame, busy, poll{1, changed}, again),
 	} {
+		checkRSTPReply(t, c, req, rstpHeader(state, false).buf)
+		req[0] = 22
 		checkRSTPReply(t, c, req, rstpHeader(state, false).buf)
 	}
 	polls := make([]poll, 257)
@@ -141,11 +177,16 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 		polls[i] = poll{0, busy}
 	}
 	check(rows, 1, []byte{0, 1, 1}, polls[:256]...)
-	checkRSTPReply(t, c, request(rows, 1, frame, busy, polls...), []byte{2})
-	req := request(rows, 1, frame, busy, poll{1, quiet})
-	for n := range len(req) {
-		checkRSTPReply(t, c, req[:n], []byte{2})
+	overflow := request(rows, 1, 0, frame, busy, polls...)
+	req := request(rows, 1, 0, frame, busy, poll{1, quiet})
+	for _, opcode := range []byte{21, 22} {
+		req[0], overflow[0] = opcode, opcode
+		checkRSTPReply(t, c, overflow, []byte{2})
+		for n := range len(req) {
+			checkRSTPReply(t, c, req[:n], []byte{2})
+		}
+		checkRSTPReply(t, c, append(req, 0), []byte{2})
 	}
-	checkRSTPReply(t, c, append(req, 0), []byte{2})
 	t.Log("RSTP pending Proposal checked discard, cancellation, 42 interval pairs and 256 polls")
+	t.Log("RSTP Agreement checked early and repeated takes, Root, Alternate and final election")
 }

@@ -93,7 +93,7 @@ first q r e es s os hit = cases (poll_round q e.0 e.1) refl
     cases None miss = absurd (grind_qf only (miss, hit))
     cases (Some a) ok = (a, ok, grind_qf only (hit, ok))
 
-pending-plan : (q : ProposalRound) → waiting q ≡ true →
+pub pending-plan : (q : ProposalRound) → waiting q ≡ true →
     (p : SyncPlan) × (q.state.plan ≡ Some p)
 pending-plan q wait = cases q.state.plan refl
   where
@@ -109,9 +109,10 @@ pub sequence : (q r : ProposalRound) (es : List (ℕ × List Observed)) (s : ℕ
     × (advance_time q.bridge q.state.rows (elapsed es s) ≡ Some (r.state.rows, r.state.choice))
     × ((p : SyncPlan) → r.state.plan ≡ Some p → (q.state.choice.roles ≡ r.state.choice.roles)
         × (synchronize q.bridge q.target (snapshot r.state.rows) os ≡ Some p))
+    × (r.bridge ≡ q.bridge) × (r.target ≡ q.target)
 sequence q r [] s os hit =
     let w = checked q r s os hit in
-    (w.0, w.3, λ p. current q r s os p hit)
+    (w.0, w.3, (λ p. current q r s os p hit), w.1, w.2)
 sequence q r (e ∷ es) s os hit =
     let a = first q r e es s os hit in
     let w = checked q a.0 e.0 e.1 a.1 in
@@ -120,9 +121,10 @@ sequence q r (e ∷ es) s os hit =
     let same = (current q a.0 e.0 e.1 active.0 a.1 active.1).0 in
     let step = timers.two-steps q.bridge q.state.rows a.0.state.rows r.state.rows
         e.0 (elapsed es s) a.0.state.choice r.state.choice w.3 (grind_qf only (w.1, tail.1)) in
-    (w.0, step, λ p plan.
+    (w.0, step, (λ p plan.
         let last = tail.2 p plan in
-        (grind_qf only (same, last.0), grind_qf only (w.1, w.2, last.1)))
+        (grind_qf only (same, last.0), grind_qf only (w.1, w.2, last.1))),
+        grind_qf only (w.1, tail.3), grind_qf only (w.2, tail.4))
 
 pub live : (q r : ProposalRound) (es : List (ℕ × List Observed)) (s : ℕ) (os : List Observed)
     (p : SyncPlan) → trace q es s os ≡ Some r → r.state.plan ≡ Some p →

@@ -1,0 +1,118 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, true, false, ℕ, ◌≡◌, ◌≢◌, ◌/◌, ◌%◌, ◌⊎◌
+from Rattle.rstp.types use ProposalRound, AgreementRequest, SyncPlan, ArrivalResult,
+    Observed, TimedPort, RstFrame, LocalRole, RootPort, Alternate
+from Rattle.rstp.specs use take_agreement, waiting, round, poll_round, begin_round,
+    receive_proposal, select_roles, elapse, snapshot, synchronize, decode_frame
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.rstp.specs.Pending as pending
+use Rattle.rstp.specs.Fresh as fresh
+use Rattle.rstp.specs.Arrival as arrival
+use Rattle.rstp.specs.Timers as timers
+use Rattle.rstp.specs.Sync as sync
+
+pub skip : (q : ProposalRound) →
+    (waiting q ≡ true → take_agreement q ≡ (q, None))
+    × (q.state.plan ≡ None → take_agreement q ≡ (q, None))
+skip q = (λ early. grind_qf only early, λ closed. grind_qf only closed)
+
+pub ready : (q : ProposalRound) (p : SyncPlan) →
+    q.state.plan ≡ Some p → p.ready ≡ true →
+    take_agreement q ≡ (round q.bridge q.target q.state.rows q.state.choice None,
+        Some (record { bridge = q.bridge; target = q.target; root = q.state.choice.root; }))
+ready q p plan ok = grind_qf only (plan, ok)
+
+pub issued : (q r : ProposalRound) (a : AgreementRequest) → take_agreement q ≡ (r, Some a) →
+    (p : SyncPlan) × (q.state.plan ≡ Some p) × (p.ready ≡ true)
+    × (a.bridge ≡ q.bridge) × (a.target ≡ q.target) × (a.root ≡ q.state.choice.root)
+    × (r ≡ round q.bridge q.target q.state.rows q.state.choice None)
+issued q r a hit = cases q.state.plan refl
+  where
+    cases : (v : Option SyncPlan) → q.state.plan ≡ v →
+        (p : SyncPlan) × (q.state.plan ≡ Some p) × (p.ready ≡ true)
+        × (a.bridge ≡ q.bridge) × (a.target ≡ q.target) × (a.root ≡ q.state.choice.root)
+        × (r ≡ round q.bridge q.target q.state.rows q.state.choice None)
+    cases None miss = absurd (grind_qf only (miss, hit))
+    cases (Some p) plan = (p, plan, grind_qf only (hit, plan),
+        grind_qf only (hit, plan), grind_qf only (hit, plan), grind_qf only (hit, plan),
+        grind_qf only (hit, plan))
+
+-- The residual state is a fixed point for takes and rejects every poll.
+pub once : (q r : ProposalRound) (a : AgreementRequest) → take_agreement q ≡ (r, Some a) →
+    (take_agreement r ≡ (r, None)) × ((s : ℕ) (os : List Observed) → poll_round r s os ≡ None)
+once q r a hit =
+    let closed : r.state.plan ≡ None = grind_qf only (issued q r a hit).6 in
+    ((skip r).1 closed, λ s os. pending.terminal r s os (grind_qf only closed))
+
+-- Common port and election guarantees for an immediate request and a
+-- request made after any nonempty trace of successful polls.
+abbrev pub Bound : ℕ → ℕ → List ℕ → ProposalRound → AgreementRequest → List Observed → Type 0
+Bound b t bs q a os =
+    (a.bridge ≡ b) × (a.target ≡ t) × (a.root ≡ q.state.choice.root)
+    × (select_roles b (snapshot q.state.rows) ≡ Some q.state.choice)
+    × (f : RstFrame) × (decode_frame bs ≡ Some f) × (f.bpdu.flags / 2 % 2 ≡ 1)
+    × (i : ℕ) × (role : LocalRole) × (get_elem? q.state.choice.roles i ≡ Some role)
+    × ((role ≡ RootPort) ⊎ (role ≡ Alternate))
+    × (x : TimedPort) × (get_elem? q.state.rows i ≡ Some x) × (x.port.local ≡ t)
+    × (x.port.info ≡ Some f.bpdu)
+    × (p : SyncPlan) × (synchronize b t (snapshot q.state.rows) os ≡ Some p) × (p.ready ≡ true)
+
+origin : (b : ℕ) (xs : List TimedPort) (u t : ℕ) (bs : List ℕ) (os : List Observed)
+    (q : ProposalRound) (p : SyncPlan) → begin_round b xs u t bs os ≡ Some q →
+    q.state.plan ≡ Some p →
+    (d : ArrivalResult) × (receive_proposal b xs u t bs os ≡ Some (d, Some p))
+    × (q ≡ round b t d.rows d.choice (Some p))
+origin b xs u t bs os q p start plan = cases (receive_proposal b xs u t bs os) refl
+  where
+    cases : (v : Option (ArrivalResult × Option SyncPlan)) → receive_proposal b xs u t bs os ≡ v →
+        (d : ArrivalResult) × (receive_proposal b xs u t bs os ≡ Some (d, Some p))
+        × (q ≡ round b t d.rows d.choice (Some p))
+    cases None miss = absurd (grind_qf only (start, miss))
+    cases (Some (d, v)) ok = (d, grind_qf only (start, plan, ok), grind_qf only (start, plan, ok))
+
+pub immediate : (b : ℕ) (xs : List TimedPort) (u t : ℕ) (bs : List ℕ) (os : List Observed)
+    (q r : ProposalRound) (a : AgreementRequest) → begin_round b xs u t bs os ≡ Some q →
+    take_agreement q ≡ (r, Some a) → Bound b t bs q a os
+immediate b xs u t bs os q r a start hit =
+    let w = issued q r a hit in
+    let d = origin b xs u t bs os q w.0 start w.1 in
+    let f = fresh.source b xs u t bs os d.0 w.0 d.1 in
+    let check = fresh.checked b xs u t bs os d.0 w.0 d.1 in
+    let elected = (arrival.checked b xs u t bs d.0 check.0).7 in
+    (grind_qf only (d.2, w.3), grind_qf only (d.2, w.4), w.5, grind_qf only (d.2, elected),
+        f.0, f.1, f.2, f.4, f.6, grind_qf only (d.2, f.10), f.11,
+        f.5, grind_qf only (d.2, f.7), f.8, f.9, w.0, grind_qf only (d.2, check.3), w.2)
+
+pub delayed : (b : ℕ) (xs : List TimedPort) (u t : ℕ) (bs : List ℕ) (initial : List Observed)
+    (q z r : ProposalRound) (es : List (ℕ × List Observed)) (s : ℕ) (os : List Observed)
+    (a : AgreementRequest) → begin_round b xs u t bs initial ≡ Some q →
+    pending.trace q es s os ≡ Some z → take_agreement z ≡ (r, Some a) → Bound b t bs z a os
+delayed b xs u t bs initial q z r es s os a start trace hit =
+    let w = issued z r a hit in
+    let run = pending.sequence q z es s os trace in
+    let keep = run.2 w.0 w.1 in
+    let dur = pending.elapsed es s in
+    let end = timers.reelect q.bridge q.state.rows dur z.state.rows z.state.choice run.1 in
+    let p = pending.pending-plan q run.0 in
+    let d = origin b xs u t bs initial q p.0 start p.1 in
+    let f = fresh.source b xs u t bs initial d.0 p.0 d.1 in
+    let check = fresh.checked b xs u t bs initial d.0 p.0 d.1 in
+    let ok = (arrival.stable b xs u t bs d.0 check.0).2 in
+    let live = pending.live q z es s os w.0 trace w.1 in
+    let same = arrival.distinct d.0.rows 0 f.4 live.0 f.5 live.1 ok f.7
+        (grind_qf only (d.2, live.2)) (grind_qf only (d.2, f.8, live.3)) in
+    let at = timers.position q.state.rows dur live.0 live.1 live.2 in
+    let old = (timers.expiry live.1 dur).4 live.4 in
+    (grind_qf only (d.2, w.3, run.3), grind_qf only (d.2, w.4, run.4),
+        w.5, grind_qf only (d.2, end.3), f.0, f.1, f.2, live.0, f.6,
+        grind_qf only (d.2, keep.0, same, f.10), f.11,
+        elapse live.1 dur, grind_qf only (end.2, at.0), grind_qf only (d.2, live.3),
+        grind_qf only (d.2, old, f.7, f.9, same, live.2),
+        w.0, grind_qf only (d.2, keep.1), w.2)
+
+pub safety : (b t : ℕ) (bs : List ℕ) (q : ProposalRound) (a : AgreementRequest)
+    (os : List Observed) (i : ℕ) (o : Observed) → Bound b t bs q a os →
+    get_elem? os i ≡ Some o → o.role ≢ RootPort → (o.learning ≡ false) × (o.forwarding ≡ false)
+safety b t bs q a os i o w = sync.safety b t (snapshot q.state.rows) os w.15 i o w.16 w.17

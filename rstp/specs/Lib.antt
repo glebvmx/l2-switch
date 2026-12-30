@@ -13,6 +13,7 @@ pub mod Reception
 pub mod Arrival
 pub mod Fresh
 pub mod Pending
+pub mod Agreement
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -24,7 +25,7 @@ from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
 from Rattle.rstp.types use TcInput, TcSignal, RstFrame
 from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated, ArrivalResult
-from Rattle.rstp.types use RoundState, ProposalRound
+from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -548,3 +549,12 @@ poll_round q s os = cond (waiting q) (elim (advance_time q.bridge q.state.rows s
   | Some result ↦ Some (round q.bridge q.target result.0 result.1
         (recheck q result.0 result.1 os))
 ]) None
+
+abbrev pub take_agreement : ProposalRound → ProposalRound × Option AgreementRequest
+take_agreement q = elim q.state.plan [
+    None ↦ (q, None)
+  | Some p ↦ cond p.ready
+        (round q.bridge q.target q.state.rows q.state.choice None,
+            Some (record { bridge = q.bridge; target = q.target; root = q.state.choice.root; }))
+        (q, None)
+]

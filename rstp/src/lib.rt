@@ -830,3 +830,29 @@ pub fn poll_round(q: ProposalRound, seconds: u32, obs: &[Observed]) -> Option<Pr
     let state = RoundState { rows, choice, plan };
     Some(ProposalRound { bridge: q.bridge, target: q.target, state })
 }
+
+/// Controller intent only. target can be an Alternate, distinct from root.local.
+#[derive(Drop)]
+pub struct AgreementRequest {
+    pub bridge: u64,
+    pub target: u16,
+    pub root: Vector,
+}
+
+/// Taking a ready plan closes the round. An early take leaves it pollable.
+pub fn take_agreement(q: ProposalRound) -> (ProposalRound, Option<AgreementRequest>)
+    ensures { result ≡ specs.take_agreement q }
+{
+    let (plan, request) = match q.state.plan {
+        None => (None, None),
+        Some(p) => {
+            if p.ready {
+                (None, Some(AgreementRequest {
+                    bridge: q.bridge, target: q.target, root: q.state.choice.root,
+                }))
+            } else { (Some(p), None) }
+        }
+    };
+    let state = RoundState { rows: q.state.rows, choice: q.state.choice, plan };
+    (ProposalRound { bridge: q.bridge, target: q.target, state }, request)
+}
