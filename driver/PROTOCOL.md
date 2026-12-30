@@ -26,6 +26,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 6 | count 4, ingress 2, length 2, Ethernet bytes | Replay the receive event 1–1,000,000 times |
 | 7 | generation 8, sequence 8, port ID 2 | Flush the port's dynamic FDB entries in every VLAN |
 | 8 | length 2, RST BPDU bytes | Inspect a version 2 payload without changing the bridge |
+| 9 | advertisement A, advertisement B | Compare message and root path priorities without changing the bridge |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -45,6 +46,7 @@ The body size limit still applies.
 | Ethernet rule | optional source 6, optional destination 6, optional VID 2, optional EtherType 2, action 1 (0 deny, 1 permit, 2 delegate to IPv4) |
 | IPv4 rule | source 4, destination 4, source prefix 1, destination prefix 1, protocol 1, source low 2, source high 2, destination low 2, destination high 2, permit flag |
 | Link | ID 2, mode 1 (0 discarding, 1 learning, 2 forwarding), blocked flag |
+| Advertisement | receiving port ID 2, local path cost 4, length 2, RST BPDU bytes (up to 4096) |
 
 ## Replies
 
@@ -72,3 +74,12 @@ header has acceptance one, followed by nine unsigned 8-byte values in order
 of flags, root ID, cost, sender ID, port ID, message age, max age, hello time
 and forward delay. The last 36 bytes are the re-encoded payload. This test
 command produces zero forwarding outputs. Its payload excludes LLC and padding.
+
+Opcode 9 rejects the entire pair with an ordinary negative header if either
+payload fails the profile or either path cost overflows. On success the header
+is followed by two reports in request order. Each has seven one-byte fields
+(TC, proposal, role code, learning, forwarding, agreement, re-encoded flags)
+and the root path vector (root ID 8, total cost 4, sender ID 8, sender port 2,
+receiving port 2). The last two bytes compare the message vectors and the
+root path vectors respectively. Zero means equal, 1 prefers A, 2 prefers B.
+Both responses have zero forwarding outputs.

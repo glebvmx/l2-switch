@@ -53,6 +53,14 @@ The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile f
 
 All multibyte fields use network byte order. The codec shares the [pinned field type](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/codec/src/lib.rt) with classic STP. Use `rstp::decode` and `rstp::encode` for this profile. The classic codec applies different flag and port rules. A structurally valid payload may have expired timers, an unassigned port or inconsistent role flags. Decoding grants no forwarding permission. The test driver exposes inspection separately from the Ethernet II data path. No BPDU is generated or consumed by the bridge transition.
 
+## Advertised roles and priority vectors
+
+The [flag layout](https://www.cisco.com/en/US/docs/general/Test/dwerblo/broken_guide/spantree.html) uses bits 0, 1, 4, 5 and 6 for topology change, proposal, learning, forwarding and agreement. Bits 2–3 advertise the sender's role. The four codes are Unknown (0), Alternate or Backup (1), Root (2) and Designated (3). Code 1 does not distinguish the two roles. The strict profile rejects bit 7. Reading these bits never assigns a local role.
+
+For a decoded payload `b`, `rstp::message(b, local)` adds the receiving Port ID to the four advertised priority fields. `rstp::root_path(message, cost)` adds the local cost to the advertised cost. Both costs are unsigned 32-bit values. The intermediate sum uses 64 bits and a sum above 4,294,967,295 returns `None`. This is the model's overflow policy. Zero local cost is permitted for arithmetic experiments.
+
+The [pinned comparator](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/election/src/lib.rt) prefers the lower value at the first difference in root ID, cost, sender bridge ID, sender Port ID and receiving Port ID. All priority bits are included. The [vector construction](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=156) assumes the caller supplies the receiving Port ID and applies the local metric once to received information. The comparison is independent of freshness, information replacement, self-origin checks and candidate eligibility. Those decisions remain with the controller.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

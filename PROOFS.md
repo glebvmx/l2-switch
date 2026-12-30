@@ -66,6 +66,18 @@ The [total Rattler functions](rstp/src/lib.rt) implement the [AnTT specification
 
 The [driver test](harness/rstp_test.go) compares individual decoded numbers against Go and checks the re-encoded bytes. The stand checks the linked verdict and [compiled proof digests](ci/switch.sha256). This work leaves LLC framing, general BPDU reception rules, role selection, timer validity and protocol transitions open.
 
+## RSTP flags and priorities
+
+The [priority proofs](rstp/specs/Priority.antt) use the [pinned election specification](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/election/specs/Lib.antt) for vectors, cost addition and ordering. The [implementation](rstp/src/lib.rt) accepts a 32-bit local cost and satisfies the same mathematical addition contract. The dependency's executable addition takes a 16-bit local cost.
+
+| Property | Checked result |
+|---|---|
+| Advertised flags | `flags-roundtrip` covers every combination of five booleans and four roles. `octet-roundtrip` covers every value below 128. `decoded-flags` links successful BPDU parsing to the flag inverse. `reserved-bit` rejects values from 128 upward. |
+| Root path | `path-key` adds the local cost exactly and preserves all four IDs if the sum fits. `overflow` excludes an overflowing result. `positive-cost` proves that a successful positive increment strictly worsens an otherwise identical vector. |
+| Comparison | `local-order` reduces a message tie on the advertised fields to the receiving Port ID. `path-order` reduces comparison of two successful extensions to the five input components with their respective sums. Flags and timers cannot change this order. |
+
+The [Go checks](harness/rstp_test.go) use network-order byte comparisons and inspect the bridge before and after the test stream. Neither the stream protocol nor the Go oracle is formally verified. Selecting eligible information, electing a root port and changing forwarding state remain outside these theorems.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
