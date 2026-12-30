@@ -38,7 +38,7 @@ On `main`, FDB lookups scan one of 257 ordered chains. The [index invariant](PRO
 
 - [1,000 generated traces](sim/trace_test.go) compare every outcome and FDB snapshot to an independent Go implementation. [Fixed topologies](sim/topology_test.go) cover pairs, a chain, triangle, ring, diamond, parallel links and recovery.
 - [Linux bridge and TAP](integration/EVIDENCE.md) run entirely inside a disposable QEMU guest with no host network attachment.
-- [Ryzen results](benchmarks/README.md) include input PPS, round-trip latency and process memory for 64, 1,024 and 16,384 learned MACs.
+- [Ryzen results](benchmarks/README.md) include input PPS, round-trip latency and memory for 64, 1,024 and 16,384 learned MACs. The [paired runs](benchmarks/index.md) compare sequential keys and single-chain collisions.
 
 
 ## Check a revision

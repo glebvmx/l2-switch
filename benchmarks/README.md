@@ -1,5 +1,7 @@
 # Ryzen measurements
 
+For the subsequent comparison of the linear and indexed FDBs, including concentrated collisions, see [indexed FDB measurements](index.md).
+
 [Raw CSV](ryzen.csv) · [Workloads, validation and measurement method](../harness/bench/README.md)
 
 One exploratory run on an AMD Ryzen 9 5900X on 2026-12-30 at 18:18:52 UTC+03:00 used [4fcc814](https://github.com/glebvmx/rattler-switch/commit/4fcc81434e38e15fa365400603d18958d6fc717e). The driver bytes match the later [proof checkpoint](../evidence/README.md). Each range spans 12 combinations of mode and frame size. Values are observations on a shared machine under concurrent load. In particular the shortest batch took just 0.168 ms.

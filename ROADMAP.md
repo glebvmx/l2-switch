@@ -13,7 +13,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 
 ## Later work
 
-- [Indexed FDB](PROOFS.md#indexed-fdb-research-after-v010) with proved collision handling and ordered snapshots. Next, compare it with the linear table on identical workloads, including concentrated collisions.
+- [Indexed FDB](PROOFS.md#indexed-fdb-research-after-v010) implemented with proved collision handling and ordered snapshots. [Paired measurements](benchmarks/index.md) show the cost of concentrating all keys in one chain.
 - RSTP and topology changes, followed by a separate study of network-wide loop freedom.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

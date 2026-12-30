@@ -14,6 +14,12 @@ forwarding. The benchmark checks table size and destination placement before
 and after the run. No clock ticks occur. The source is an existing key, so each
 receive refreshes or moves it even with the table full.
 
+By default the low 32 bits of each MAC are consecutive IDs starting at 1.
+Pass `-collisions` to multiply every ID by 257, including the absent
+destination. For one VID all keys then select the same chain. The first
+two octets remain `02:00`. The largest possible miss ID is 65,535 and its
+product fits in 32 bits. Keep the layout with the CSV when comparing runs.
+
 Every input is a tagged UDP frame. The default lengths of 64, 512 and 1518 bytes
 include Ethernet and VLAN headers and exclude the FCS. Each scenario starts
 with one untimed receive and checks the exact ports and unchanged bytes.
