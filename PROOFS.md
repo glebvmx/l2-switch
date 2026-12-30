@@ -7,7 +7,7 @@ The library functions carry total Rattler contracts. The [bridge entry point](br
 | ID | Checked property and scope | Checked declarations and implementation |
 |---|---|---|
 | P01 | Both round trips and validity on successful parse of octets | [Roundtrip](ethernet/specs/Roundtrip.antt) `frame_roundtrip`, `parsed-valid`, `wire_roundtrip` and [parse, serialize](ethernet/src/lib.rt) |
-| P02 | Index, slice, word and arithmetic safety under each function's preconditions on the selected target | Total crates listed in [the switch manifest](ci/switch.sha256), including [ports.index](ports/src/lib.rt), [IPv4 reads](policy/src/lib.rt) and [step](bridge/src/lib.rt). Excludes the stream adapter and resource limits |
+| P02 | Index, slice, word and arithmetic safety under each function's preconditions on the selected target | Total crates listed in [the original switch manifest](https://github.com/glebvmx/rattler-switch/blob/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb/ci/switch.sha256), including [ports.index](ports/src/lib.rt), [IPv4 reads](policy/src/lib.rt) and [step](bridge/src/lib.rt). Excludes the stream adapter and resource limits |
 | P03 | Both endpoints admit the same VID. Reparsed output recovers it, including PVID and priority tags | [VLAN lemmas](vlan/specs/Lemmas.antt) `classified-member`, `classified-delivery`, `tagged-output`, `untagged-output`, `reclassifies`, [Wire](bridge/proofs/Wire.antt) `wire-constraints` |
 | P04 | An output with the ingress ID implies hairpin | [Pipeline](bridge/proofs/Pipeline.antt) `ingress-key`, `constraints`, `no-hairpin` and [path](control/src/lib.rt) |
 | P05 | Forwarding requires administrative enable, no blocked role and mode 2 on both ends | Pipeline `ingress-iff`, `open-link`, `constraints`, [SwitchLaw](model/src/Lib.antt) `forwarding` and [from_stp](ports/src/lib.rt) |
@@ -35,8 +35,11 @@ The `Path` witness never refers to a produced output. It uses the shared VLAN cl
 | `chain-find` | Searching the selected chain returns the same first entry or miss as searching the entire list. This holds even with collisions and duplicate keys. |
 | `chain-kept` | Projecting a chain commutes with removal by key, port or expiration. |
 | `chain-updated` | An accepted write updates just its selected chain. The global capacity decision remains in `learned`. |
+| `indexed-update`, `indexed-purge` | Updating a stored chain or purging every chain preserves agreement with the ordered list for every in-range slot. |
 
-The executable still uses the linear FDB. These results cover the mathematical projection only. A stored index needs a separate invariant connecting its contents to that projection. [TestFDBCollisions](sim/boundaries_test.go) records the expected outputs and ordered snapshots against the Go oracle.
+The [Rattler FDB](fdb/src/lib.rt) carries both a size invariant and the `indexed` predicate. The [implementation proofs](fdb/proofs/Lib.antt) establish them at initialization, learning, aging and port removal. A full miss returns the input table. The `lookup-returns` proof combines the slot bound, the stored chain invariant and `chain-find` to recover the original lookup contract. The bridge still reasons about capacity and the ordered list through [Table](fdb/specs/Lib.antt). Equality in this model concerns observable state, excluding allocation and physical layout.
+
+[TestFDBCollisions](sim/boundaries_test.go) checks outputs and ordered snapshots against the Go oracle. The [current manifest](ci/switch.sha256) pins the linked verdict and proof objects. These checks make no claim about uniform hashing, constant-time lookup or performance.
 
 ## Trusted base and limits
 

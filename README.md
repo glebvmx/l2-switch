@@ -32,6 +32,8 @@ See the [separate Bazel consumer](example/README.md) for a minimal client using 
 
 The [stream protocol](driver/PROTOCOL.md) and [Go example test](harness/driver_test.go) exercise these operations. The [proof matrix](PROOFS.md) names assumptions, dependencies and the trusted computing base. Topology tests use supplied STP states. Network-wide loop freedom and HOP NOS integration remain future work.
 
+On `main`, FDB lookups scan one of 257 ordered chains. The [index invariant](PROOFS.md#indexed-fdb-research-after-v010) ties every chain to the snapshot order. Learning still scans the ordered table. Direct users can read `fdb::snapshot(&db)` and `fdb::capacity(&db)`. The v0.1.0 archive uses the original linear FDB.
+
 ## Experiments
 
 - [1,000 generated traces](sim/trace_test.go) compare every outcome and FDB snapshot to an independent Go implementation. [Fixed topologies](sim/topology_test.go) cover pairs, a chain, triangle, ring, diamond, parallel links and recovery.

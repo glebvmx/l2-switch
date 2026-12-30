@@ -1,4 +1,4 @@
-# Switch contract for v0.1.0
+# Switch contract
 
 The unit of reasoning is one bridge. A single writer supplies an ordered stream of events. A pure Rattler transition consumes the state, optional Ethernet bytes and event, returning the next state and a list of (port, bytes) pairs in ascending port order. Only a receive event carries bytes. A malformed event has no effect. Time advances only through an explicit monotone tick.
 
@@ -27,7 +27,7 @@ The test interface carries bounded records between a Go harness and a Rattler pr
 | [ethernet](ethernet/src/lib.rt), [vlan](vlan/src/lib.rt) | Bounded octet slices, header fields and access/trunk policy |
 | [ports](ports/src/lib.rt), [control](control/src/lib.rt) | Validate ordered port lists, align links, adapt `stp::Role`, check forwarding and generation fences |
 | [policy](policy/src/lib.rt) | Per-direction first match with optional delegation to the published ACL library |
-| [fdb](fdb/src/lib.rt) | Bounded vector in insertion order. A successful update removes the previous key and appends the fresh record |
+| [fdb](fdb/src/lib.rt) | Ordered entries for snapshots and a private, verified index for lookup. A successful update removes the previous key and appends the fresh record |
 | [bridge](bridge/src/lib.rt) | Own all mutable state. `init` and `step` are the core API |
 | [driver](driver/PROTOCOL.md), [harness](harness/api.go) | Framed test transport and Go client |
 | [sim](sim/trace_test.go), [integration](integration/bridge_linux_test.go) | Independent Go oracle and TAP backend with a Linux bridge reference inside QEMU |
@@ -35,3 +35,11 @@ The test interface carries bounded records between a Go harness and a Rattler pr
 A configuration has 1–255 ports with positive, strictly increasing IDs, capacity 1–65,535, positive TTL and ordered VLAN lists. Access has one VLAN and a matching PVID. A trunk may omit its PVID. No active links exist at startup or immediately after an accepted replacement. A full STP snapshot must match the generation and each configured ID in order. Sequence numbers increase strictly. Modes 0, 1 and 2 mean discarding, learning and forwarding. A blocked role vetoes both learning and forwarding. The stream supplies that veto directly. A caller using the STP crate can derive it with `ports::from_stp`. The bridge does not run STP timers or exchange BPDUs.
 
 A state transition runs to completion under one owner. There is no shared configuration pointer or partially updated table. Port blocking retains learned entries. Until refresh or expiry a known blocked destination receives no copies. Administrative changes replace the whole configuration and clear all learned entries. Decreasing ticks, stale snapshots, exhausted generation counters and malformed event envelopes are rejected. A failed stream exchange has an unknown outcome and cannot be retried blindly.
+
+## FDB representation after v0.1.0
+
+The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.
+
+Learning filters the ordered list and, on admission, updates the selected chain. A full miss leaves both structures unchanged. Age and port removal filter the list and all chains. These operations still take linear time in the table size plus any chain traversal. In particular a receive that learns a source can still scan the whole list.
+
+For direct FDB users, `fdb::snapshot(&db)` returns the ordered read-only slice and `fdb::capacity(&db)` returns the configured limit. These accessors replace public field access. The bridge event API and stream bytes are unchanged.
