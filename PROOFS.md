@@ -103,6 +103,12 @@ The [AnTT theorems](rstp/specs/Roles.antt) cover [local selection](DESIGN.md#loc
 
 The [Go test](harness/roles_test.go) sorts path keys and compares raw advertisement bytes. The proof assumes the controller's input. It does not establish alignment with a live configuration, safe activation of selected roles or convergence.
 
+## RSTP synchronization
+
+The [synchronization proofs](rstp/specs/Sync.antt) cover the [single Proposal profile](DESIGN.md#proposal-synchronization). `checked` and `complete` link the result to a fresh computation of local roles. `coverage` and `observed` require matching counts, IDs and roles with selection complete and no update pending. `source` identifies the proposed port and `remote` checks its role, Proposal bit and sender address against the stored message.
+
+`pending` specifies each discard request. `safety` proves that readiness excludes both learning and forwarding on every non-Root port. Conversely `blocked` gives a non-Root witness and its discard request when `quiet` is false. The [Go test](harness/sync_test.go) exercises both Proposal targets for every combination of learning and forwarding on a six-port example. Neither the proof nor this test establishes observation freshness or actual discard completion.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

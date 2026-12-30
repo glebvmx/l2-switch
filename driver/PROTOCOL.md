@@ -29,6 +29,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 9 | advertisement A, advertisement B | Compare message and root path priorities without changing the bridge |
 | 10 | bridge ID 8, list of advertisements | Select a root from stored received information |
 | 11 | bridge ID 8, list of (enabled flag, advertisement) | Select local roles from a full port snapshot |
+| 12 | fields of opcode 11, target port ID 2, list of observations | Check one Proposal round |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -49,6 +50,7 @@ The body size limit still applies.
 | IPv4 rule | source 4, destination 4, source prefix 1, destination prefix 1, protocol 1, source low 2, source high 2, destination low 2, destination high 2, permit flag |
 | Link | ID 2, mode 1 (0 discarding, 1 learning, 2 forwarding), blocked flag |
 | Advertisement | receiving port ID 2, local path cost 4, length 2, RST BPDU bytes (up to 4096) |
+| Observation | local port ID 2, local role code 1, selected flag, updating flag, learning flag, forwarding flag |
 
 ## Replies
 
@@ -100,3 +102,10 @@ Success appends the 24-byte root vector and one byte per input port in
 request order (0 Disabled, 1 Root, 2 Designated, 3 Alternate, 4 Backup).
 These local codes are separate from the two wire flag bits. The command
 neither changes the bridge nor produces forwarding outputs.
+
+Opcode 12 takes up to 256 observations using opcode 11 role codes. Invalid
+codes, invalid flags and malformed envelopes return byte 2. An inconsistent
+snapshot or ineligible target gives an ordinary negative header. Success
+appends the [readiness flag](../DESIGN.md#proposal-synchronization) and a
+discard flag per input port in order. A valid request can be pending.
+The command produces no outputs and never changes the bridge.

@@ -86,7 +86,15 @@ This profile models the role decision in [IEEE 802.1D-2004 §17.21.25](https://d
 
 The local advertisement uses the elected root ID and cost, the local Bridge ID and the full local Port ID. Both vectors have the same receiving Port ID. The comparison uses the stored cost directly. Reflection uses the low 48 address bits and the low 12 port bits, ignoring priority. The controller is responsible for the meaning of these IDs, snapshot completeness, freshness and operational status. The function cannot authenticate a reflected sender or verify its physical attachment.
 
-This selection neither updates stored information nor applies link states. Synchronization, timers and transitions into learning or forwarding are separate work.
+This selection neither updates stored information nor applies link states.
+
+## Proposal synchronization
+
+`rstp::synchronize(bridge, target, ports, obs)` handles a single outstanding Proposal on a point-to-point link. The controller supplies one coherent observation per port and the receiving Port ID for this event. The function recomputes the roles. It rejects missing, extra or reordered observations, a full ID or role mismatch, incomplete selection, or any pending information update. The target must be Root or Alternate with a stored Designated Proposal from a different bridge address.
+
+This conservative profile follows the synchronization conditions in [IEEE 802.1D-2004 §§17.20.3, 17.21.14 and 17.29](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). It takes no shortcuts for edge ports or earlier Agreements. Every non-Root port still learning or forwarding gets a discard request, including the target if it is Alternate. Only actual observations with no such port yield `ready`. Recheck the same outstanding event after discard completes.
+
+The controller must invalidate stale events and observations, including after configuration changes. Matching IDs and roles cannot establish freshness. This pure calculation neither transmits Agreement nor enables forwarding. It does not implement general BPDU reception, concurrent handshakes or the full port role transition machine.
 
 ## FDB representation after v0.1.0
 
