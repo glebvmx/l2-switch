@@ -1,0 +1,154 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.ethernet.types use Frame
+from Rattle.ethernet.specs use
+    Bytes, Valid, ValidTag, allowed, body, finish, parse, parse_body, serialize,
+    tag_ok, tagged, wire, word
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-false_iff
+from native.List use
+    drop_left, get_or, get_or-drop, length-append, length-drop, take_left, take-append-drop
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- Frames to wire and back.
+tag_accepted : (t : Option ℕ) → ValidTag t → tag_ok t ≡ true
+tag_accepted None ok = refl
+tag_accepted (Some t) ok = ap not ((eqb-eq-false_iff _ _).1 ok.1)
+
+accepted : (f : Frame) → Valid f → allowed f.tci f.ethertype (length f.payload) ≡ true
+accepted f ok = λ i.
+    (leb-eq-true_iff _ _).1 ok.size i &&
+    (leb-eq-true_iff _ _).1 ok.ethernet_ii i &&
+    not ((eqb-eq-false_iff _ _).1 ok.no_vlan i) &&
+    not ((eqb-eq-false_iff _ _).1 ok.no_provider i) &&
+    tag_accepted f.tci ok.tag i
+
+take_mac : (a xs : List ℕ) → length a ≡ 6 → take 6 (a ++ xs) ≡ a
+take_mac a xs size = ap (λ n. take n (a ++ xs)) (sym size) ∙ take_left a xs
+
+drop_mac : (a xs : List ℕ) → length a ≡ 6 → drop 6 (a ++ xs) ≡ xs
+drop_mac a xs size = ap (λ n. drop n (a ++ xs)) (sym size) ∙ drop_left a xs
+
+addresses : (d s xs : List ℕ) → length d ≡ 6 → length s ≡ 6 → 2 ≤ length xs →
+    parse (d ++ (s ++ xs)) ≡ parse_body d s xs
+addresses d s xs dst src rest =
+    let n : 14 ≤ length (d ++ (s ++ xs)) =
+        omega (length-append d (s ++ xs), length-append s xs) in
+    let full = d ++ (s ++ xs) in
+    let enough = (ltb-eq-false_iff _ _).1 n in
+    let tail = drop_mac d (s ++ xs) dst in
+    let first = take_mac d (s ++ xs) dst in
+    let second = take_mac s xs src in
+    let remaining = drop_mac s xs src in
+    rw enough (ap (λ r. parse_body (take 6 full) (take 6 r) (drop 6 r)) tail
+        ∙ (λ i. parse_body (first i) (second i) (remaining i)))
+
+word16 : (n : ℕ) → n < 65536 → of_big_endian (big_endian 2 n) ≡ n
+word16 n fits = omega only fits
+
+has_type : (t : Option ℕ) (e : ℕ) (p : List ℕ) → 2 ≤ length (body t e p)
+has_type None e p = omega
+has_type (Some t) e p = omega
+
+fields : (d s : List ℕ) (t : Option ℕ) (e : ℕ) (p : List ℕ) →
+    ValidTag t → e < 65536 → e ≢ 33024 →
+    parse_body d s (body t e p) ≡ finish d s t e p
+fields d s None e p ok fits plain =
+    let read = word16 e fits in
+    let test = ap (λ n. eqb n 33024) read ∙ (eqb-eq-false_iff _ _).1 plain in
+    λ i. cond (test i) (tagged d s p) (finish d s None (read i) p)
+fields d s (Some t) e p ok fits plain =
+    let tail = big_endian 2 t ++ (big_endian 2 e ++ p) in
+    let size : 4 ≤ length tail = omega in
+    let enough = (ltb-eq-false_iff _ _).1 size in
+    λ i. cond (enough i) None (finish d s (Some (word16 t ok.0 i)) (word16 e fits i) p)
+
+-- Successful serialization is part of the conclusion, even for VID 0.
+pub frame_roundtrip : (f : Frame) → Valid f →
+    (serialize f ≡ Some (wire f)) × (parse (wire f) ≡ Some f)
+frame_roundtrip f ok =
+    let valid = accepted f ok in
+    let header = addresses f.dst f.src (body f.tci f.ethertype f.payload)
+        ok.dst_length ok.src_length (has_type f.tci f.ethertype f.payload) in
+    let content = fields f.dst f.src f.tci f.ethertype f.payload ok.tag ok.width ok.no_vlan in
+    (ap (λ b. cond b (Some (wire f)) None) valid,
+     header ∙ content ∙ ap (λ b. cond b (Some f) None) valid)
+
+-- Accepted byte streams to frames and back.
+tail_bytes : (n : ℕ) (xs : List ℕ) → Bytes xs → Bytes (drop n xs)
+tail_bytes n xs bytes i = rw (get_or-drop n xs i 0) (bytes (n + i))
+
+restore_word : (xs : List ℕ) → Bytes xs → 2 ≤ length xs →
+    big_endian 2 (word xs) ++ drop 2 xs ≡ xs
+restore_word [] bytes size = absurd omega
+restore_word (a ∷ []) bytes size = absurd omega
+restore_word (a ∷ b ∷ xs) bytes size =
+    let n = word (a ∷ b ∷ xs) in
+    let hi : n / 256 % 256 ≡ a = omega (bytes 0, bytes 1) in
+    let lo : n / 1 % 256 ≡ b = omega (bytes 0, bytes 1) in
+    λ i. hi i ∷ lo i ∷ xs
+
+passed : (n k : ℕ) (result : Option Frame) (f : Frame) →
+    cond (ltb n k) None result ≡ Some f → (k ≤ n) × (result ≡ Some f)
+passed n k result f hit = (grind_qf, grind_qf)
+
+-- Every successful finish uniquely determines all five fields and accepts
+-- exactly the same size, EtherType and tag that serialize checks.
+restore_fields : (d s : List ℕ) (t : Option ℕ) (e : ℕ) (p : List ℕ) (f : Frame) →
+    finish d s t e p ≡ Some f → serialize f ≡ Some (d ++ (s ++ body t e p))
+restore_fields d s t e p f hit = check (allowed t e (length p)) refl hit
+  where
+    check : (b : Bool) → allowed t e (length p) ≡ b →
+        cond b (Some (record { dst = d; src = s; tci = t; ethertype = e; payload = p; })) None
+            ≡ Some f → serialize f ≡ Some (d ++ (s ++ body t e p))
+    check false bad h = absurd (none-ne-some f h)
+    check true good h =
+        let original : Frame = record { dst = d; src = s; tci = t; ethertype = e; payload = p; } in
+        ap serialize (sym (some-injective original f h))
+            ∙ ap (λ b. cond b (Some (wire original)) None) good
+
+restore_tagged : (d s xs : List ℕ) (f : Frame) → Bytes xs → tagged d s xs ≡ Some f →
+    serialize f ≡ Some (d ++ (s ++ ([ 129, 0 ] ++ xs)))
+restore_tagged d s xs f bytes hit =
+    let inner = drop 2 xs in
+    let t = word xs in
+    let e = word inner in
+    let p = drop 2 inner in
+    let (size, accepted_tag) = passed (length xs) 4 (finish d s (Some t) e p) f hit in
+    let inner_ok : 2 ≤ length inner = omega (length-drop 2 xs) in
+    let type_bytes = restore_word inner (tail_bytes 2 xs bytes) inner_ok in
+    let tci_bytes = restore_word xs bytes omega in
+    let complete = ap (λ r. big_endian 2 t ++ r) type_bytes ∙ tci_bytes in
+    restore_fields d s (Some t) e p f accepted_tag
+        ∙ ap (λ r. Some (d ++ (s ++ ([ 129, 0 ] ++ r)))) complete
+
+restore_body : (d s xs : List ℕ) (f : Frame) → Bytes xs → 2 ≤ length xs →
+    parse_body d s xs ≡ Some f → serialize f ≡ Some (d ++ (s ++ xs))
+restore_body d s xs f bytes size hit = select (eqb (word xs) 33024) refl hit
+  where
+    select : (b : Bool) → eqb (word xs) 33024 ≡ b →
+        cond b (tagged d s (drop 2 xs)) (finish d s None (word xs) (drop 2 xs)) ≡ Some f →
+        serialize f ≡ Some (d ++ (s ++ xs))
+    select false plain h =
+        restore_fields d s None (word xs) (drop 2 xs) f h
+            ∙ ap (λ r. Some (d ++ (s ++ r))) (restore_word xs bytes size)
+    select true vlan h =
+        let id = (eqb-eq-true_iff _ _).0 vlan in
+        let prefix = ap (λ n. big_endian 2 n ++ drop 2 xs) (sym id) ∙ restore_word xs bytes size in
+        restore_tagged d s (drop 2 xs) f (tail_bytes 2 xs bytes) h
+            ∙ ap (λ r. Some (d ++ (s ++ r))) prefix
+
+pub wire_roundtrip : (xs : List ℕ) (f : Frame) → Bytes xs → parse xs ≡ Some f →
+    serialize f ≡ Some xs
+wire_roundtrip xs f bytes hit =
+    let rest = drop 6 xs in
+    let remainder = drop 6 rest in
+    let d = take 6 xs in
+    let s = take 6 rest in
+    let (size, found) = passed (length xs) 14 (parse_body d s remainder) f hit in
+    let enough : 2 ≤ length remainder = omega (length-drop 6 xs, length-drop 6 rest) in
+    let result = restore_body d s remainder f (tail_bytes 6 rest (tail_bytes 6 xs bytes)) enough found in
+    result ∙ ap (λ r. Some (d ++ r)) (take-append-drop 6 rest) ∙ ap Some (take-append-drop 6 xs)

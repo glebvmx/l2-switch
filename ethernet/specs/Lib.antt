@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, ltb, not, take,
+    true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.ethernet.types use Frame
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.List use get_or
+
+-- The model represents machine words by naturals and arrays by lists.
+abbrev pub Bytes : List ℕ → Type 0
+Bytes xs = (i : ℕ) → get_or xs i 0 < 256
+
+abbrev pub ValidTag : Option ℕ → Type 0
+ValidTag None = ⊤
+ValidTag (Some t) = (t < 65536) × (t % 4096 ≢ 4095)
+
+pub record Valid (f : Frame) : Type 0 where
+    pub dst_length : length f.dst ≡ 6
+    pub src_length : length f.src ≡ 6
+    pub dst_bytes : Bytes f.dst
+    pub src_bytes : Bytes f.src
+    pub tag : ValidTag f.tci
+    pub width : f.ethertype < 65536
+    pub ethernet_ii : 1536 ≤ f.ethertype
+    pub no_vlan : f.ethertype ≢ 33024
+    pub no_provider : f.ethertype ≢ 34984
+    pub payload_bytes : Bytes f.payload
+    pub size : length f.payload ≤ 1500
+
+abbrev pub tag_ok : Option ℕ → Bool
+tag_ok None = true
+tag_ok (Some t) = not (eqb (t % 4096) 4095)
+
+abbrev pub allowed : Option ℕ → ℕ → ℕ → Bool
+allowed t e n =
+    leb n 1500 && leb 1536 e && not (eqb e 33024) && not (eqb e 34984) && tag_ok t
+
+abbrev pub word : List ℕ → ℕ
+word xs = of_big_endian [ get_or xs 0 0, get_or xs 1 0 ]
+
+abbrev pub finish : List ℕ → List ℕ → Option ℕ → ℕ → List ℕ → Option Frame
+finish d s t e p = cond (allowed t e (length p))
+    (Some (record { dst = d; src = s; tci = t; ethertype = e; payload = p; })) None
+
+abbrev pub tagged : List ℕ → List ℕ → List ℕ → Option Frame
+tagged d s xs = cond (ltb (length xs) 4) None
+    (finish d s (Some (word xs)) (word (drop 2 xs)) (drop 2 (drop 2 xs)))
+
+abbrev pub parse_body : List ℕ → List ℕ → List ℕ → Option Frame
+parse_body d s xs = cond (eqb (word xs) 33024)
+    (tagged d s (drop 2 xs)) (finish d s None (word xs) (drop 2 xs))
+
+abbrev pub parse : List ℕ → Option Frame
+parse xs = cond (ltb (length xs) 14) None
+    (parse_body (take 6 xs) (take 6 (drop 6 xs)) (drop 6 (drop 6 xs)))
+
+abbrev pub tag_bytes : Option ℕ → List ℕ
+tag_bytes None = []
+tag_bytes (Some t) = [ 129, 0 ] ++ big_endian 2 t
+
+abbrev pub body : Option ℕ → ℕ → List ℕ → List ℕ
+body t e p = tag_bytes t ++ (big_endian 2 e ++ p)
+
+abbrev pub wire : Frame → List ℕ
+wire f = f.dst ++ (f.src ++ body f.tci f.ethertype f.payload)
+
+abbrev pub serialize : Frame → Option (List ℕ)
+serialize f = cond (allowed f.tci f.ethertype (length f.payload)) (Some (wire f)) None
