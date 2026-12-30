@@ -54,6 +54,18 @@ The [bridge specification](bridge/specs/Lib.antt) and [trace proofs](bridge/proo
 
 The controller supplies the decision and target. The proofs leave topology change detection, choice of affected ports, RSTP signalling, convergence and network-wide loop freedom open. A sequence of port flushes has no joint atomicity guarantee.
 
+## RST BPDU codec after v0.1.0
+
+The [total Rattler functions](rstp/src/lib.rt) implement the [AnTT specification](rstp/specs/Lib.antt) for the [strict payload profile](DESIGN.md#rst-bpdu-profile). The [round-trip proofs](rstp/specs/Roundtrip.antt) use natural numbers for machine words. `Valid` supplies field widths and the flag restriction. `Bytes` restricts list elements to octets.
+
+| Property | Checked result |
+|---|---|
+| Fields to bytes and back | `field-roundtrip` proves that each valid record encodes successfully into 36 octets and decodes to the identical record. |
+| Bytes to fields and back | `parsed-valid` establishes all record bounds on a successful parse of octets. `wire-roundtrip` proves that encoding the result reproduces the entire input. |
+| Rejection | `decoded` recovers the length, header, flag and final-octet checks and the decoded fields. `reject` covers every failed profile check. `reserved` excludes encoding a set high flag bit. |
+
+The [driver test](harness/rstp_test.go) compares individual decoded numbers against Go and checks the re-encoded bytes. The stand checks the linked verdict and [compiled proof digests](ci/switch.sha256). This work leaves LLC framing, general BPDU reception rules, role selection, timer validity and protocol transitions open.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

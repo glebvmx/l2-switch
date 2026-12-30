@@ -35,6 +35,8 @@ The [stream protocol](driver/PROTOCOL.md) and [Go example test](harness/driver_t
 
 On `main`, FDB lookups scan one of 257 ordered chains. The [index invariant](PROOFS.md#indexed-fdb-research-after-v010) ties every chain to the snapshot order. Learning still scans the ordered table. Direct users can read `fdb::snapshot(&db)` and `fdb::capacity(&db)`. The v0.1.0 archive uses the original linear FDB.
 
+The [RSTP codec on main](rstp/src/lib.rt) reads and writes a [strict 36-byte BPDU payload](DESIGN.md#rst-bpdu-profile). AnTT checks [both round trips](PROOFS.md#rst-bpdu-codec-after-v010). The bridge still relies on the controller for port state and topology changes.
+
 ## Experiments
 
 - [1,000 generated traces](sim/trace_test.go) compare every outcome and FDB snapshot to an independent Go implementation. [Fixed topologies](sim/topology_test.go) cover pairs, a chain, triangle, ring, diamond, parallel links and recovery.

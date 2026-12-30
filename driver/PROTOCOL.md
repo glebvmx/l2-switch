@@ -25,6 +25,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 5 | none | Read the FDB |
 | 6 | count 4, ingress 2, length 2, Ethernet bytes | Replay the receive event 1–1,000,000 times |
 | 7 | generation 8, sequence 8, port ID 2 | Flush the port's dynamic FDB entries in every VLAN |
+| 8 | length 2, RST BPDU bytes | Inspect a version 2 payload without changing the bridge |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -64,3 +65,10 @@ process the numeric port, numeric frame length and each frame byte by
 `sum = (31 * sum + value) mod 2^64`. This is a benchmark consistency check.
 Timing includes this calculation, the transitions and one exchange with the
 driver. No FDB snapshot is copied on this path.
+
+Opcode 8 accepts up to 4096 bytes in the request envelope. A [profile](../DESIGN.md#rst-bpdu-profile)
+rejection returns the ordinary header with acceptance zero. On success, the
+header has acceptance one, followed by nine unsigned 8-byte values in order
+of flags, root ID, cost, sender ID, port ID, message age, max age, hello time
+and forward delay. The last 36 bytes are the re-encoded payload. This test
+command produces zero forwarding outputs. Its payload excludes LLC and padding.

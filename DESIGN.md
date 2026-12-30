@@ -38,6 +38,21 @@ A state transition runs to completion under one owner. There is no shared config
 
 After the first link snapshot, the controller may issue `FlushPort(generation, sequence, id)` without frame bytes. Snapshots and flushes share one strictly increasing sequence. Gaps are allowed. Even a successful flush on an empty port consumes its number. A replay cannot erase entries learned after the original command. At the maximum sequence a new configuration generation is required. A flush removes exactly the entries still pointing to the selected port in every VLAN, even if blocked. It leaves link states and time unchanged. Subsequent misses follow the normal flooding rules. The controller chooses the port and orders each flush relative to snapshots and frames. Multiple commands are separate transitions.
 
+## RST BPDU profile
+
+The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.
+
+| Zero-based offsets | Contents |
+|---|---|
+| 0–3 | Protocol identifier 0, version 2, type 2 |
+| 4 | Flags with the high bit clear. The other seven bits are preserved verbatim. |
+| 5–12, 13–16, 17–24 | Root ID, root path cost, sender bridge ID |
+| 25–26 | Full port identifier including priority |
+| 27–34 | Message age, maximum age, hello time and forward delay, each a 16-bit count of 1/256-second ticks |
+| 35 | Version 1 length, zero |
+
+All multibyte fields use network byte order. The codec shares the [pinned field type](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/codec/src/lib.rt) with classic STP. Use `rstp::decode` and `rstp::encode` for this profile. The classic codec applies different flag and port rules. A structurally valid payload may have expired timers, an unassigned port or inconsistent role flags. Decoding grants no forwarding permission. The test driver exposes inspection separately from the Ethernet II data path. No BPDU is generated or consumed by the bridge transition.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.
