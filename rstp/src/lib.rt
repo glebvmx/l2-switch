@@ -856,3 +856,68 @@ pub fn take_agreement(q: ProposalRound) -> (ProposalRound, Option<AgreementReque
     let state = RoundState { rows: q.state.rows, choice: q.state.choice, plan };
     (ProposalRound { bridge: q.bridge, target: q.target, state }, request)
 }
+
+/// Local port source MAC, confirmed state and configured times in BPDU ticks.
+#[derive(Clone, Copy)]
+pub struct AgreementTx {
+    pub src: [u8; 6],
+    pub observed: Observed,
+    pub max_age: u16,
+    pub hello: u16,
+    pub delay: u16,
+}
+
+fn tx_times(rows: &[TimedPort], root: u16, tx: AgreementTx) -> Option<(u16, u16, u16)>
+    ensures { result ≡ specs.tx_times rows.now root tx }
+{
+    let (age, max_age, delay) = if root == 0 {
+        (0u32, tx.max_age, tx.delay)
+    } else {
+        let x = find_timed(rows, root)?;
+        let m = x.port.info?;
+        (((m.age as u32) + 384) / 256 * 256, m.max_age, m.delay)
+    };
+    // Check the effective times before narrowing the rounded Message Age.
+    if age >= (max_age as u32) || max_age < 1536 || max_age > 10240
+        || tx.hello < 256 || tx.hello > 512 || delay < 1024 || delay > 7680
+        || (max_age as u32) + 512 > 2 * (delay as u32)
+        || (max_age as u32) < 2 * ((tx.hello as u32) + 256) { return None; }
+    Some((age as u16, max_age, delay))
+}
+
+fn tx_port(q: &ProposalRound, tx: AgreementTx) -> Option<bool>
+    ensures { result ≡ specs.tx_port q.now tx }
+{
+    let o = tx.observed;
+    if !individual(tx.src) || o.local != q.target || !o.selected || o.updating
+        || (o.forwarding && !o.learning) { return None; }
+    if q.target == q.state.choice.root.local {
+        if role_id(o.role) != 1 { return None; }
+    } else if role_id(o.role) != 3 || o.learning || o.forwarding { return None; }
+    let x = find_timed(q.state.rows.as_slice(), q.target)?;
+    Some(x.timers.tc_while > 0)
+}
+
+/// Prepare a single padded RST BPDU without transmitting or advancing time.
+/// Invalid output parameters leave the plan available for correction.
+pub fn take_agreement_frame(q: ProposalRound, tx: AgreementTx) -> (ProposalRound, Option<RstFrame>)
+    ensures { result ≡ specs.take_agreement_frame q tx }
+{
+    let Some(tc) = tx_port(&q, tx) else { return (q, None); };
+    let Some((age, max_age, delay)) = tx_times(q.state.rows.as_slice(), q.state.choice.root.local, tx)
+        else { return (q, None); };
+    let (next, request) = take_agreement(q);
+    let Some(a) = request else { return (next, None); };
+    let role = if a.target == a.root.local { Role::Root } else { Role::AlternateOrBackup };
+    let flags = encode_flags(Flags {
+        tc, proposal: false, role, learning: tx.observed.learning,
+        forwarding: tx.observed.forwarding, agreement: true,
+    });
+    let bpdu = Bpdu {
+        flags, root: a.root.root, cost: a.root.cost, sender: a.bridge, port: a.target,
+        age, max_age, hello: tx.hello, delay,
+    };
+    let mut padding = Vec::with_capacity(7);
+    padding.extend_from_bytes(&[0, 0, 0, 0, 0, 0, 0]);
+    (next, Some(RstFrame { src: tx.src, bpdu, padding }))
+}

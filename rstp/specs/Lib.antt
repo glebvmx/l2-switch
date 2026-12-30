@@ -14,6 +14,7 @@ pub mod Arrival
 pub mod Fresh
 pub mod Pending
 pub mod Agreement
+pub mod AgreementFrame
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -25,7 +26,7 @@ from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
 from Rattle.rstp.types use TcInput, TcSignal, RstFrame
 from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated, ArrivalResult
-from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest
+from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest, AgreementTx
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -557,4 +558,65 @@ take_agreement q = elim q.state.plan [
         (round q.bridge q.target q.state.rows q.state.choice None,
             Some (record { bridge = q.bridge; target = q.target; root = q.state.choice.root; }))
         (q, None)
+]
+
+abbrev pub times_ok : ℕ → ℕ → ℕ → ℕ → Bool
+times_ok age max_age hello delay =
+    ltb age max_age && leb 1536 max_age && leb max_age 10240 &&
+    leb 256 hello && leb hello 512 && leb 1024 delay && leb delay 7680 &&
+    leb (max_age + 512) (2 * delay) && leb (2 * (hello + 256)) max_age
+
+abbrev pub time_fields : List TimedPort → ℕ → AgreementTx → Option (ℕ × ℕ × ℕ)
+time_fields xs root tx = cond (eqb root 0) (Some (0, tx.max_age, tx.delay))
+    (elim (find_timed xs root) [
+        None ↦ None
+      | Some x ↦ elim x.port.info [
+            None ↦ None
+          | Some m ↦ Some ((m.age + 384) / 256 * 256, m.max_age, m.delay)
+        ]
+    ])
+
+abbrev pub tx_times : List TimedPort → ℕ → AgreementTx → Option (ℕ × ℕ × ℕ)
+tx_times xs root tx = elim (time_fields xs root tx) [
+    None ↦ None | Some t ↦ cond (times_ok t.0 t.1 tx.hello t.2) (Some t) None
+]
+
+abbrev pub tx_confirmed : ProposalRound → AgreementTx → Bool
+tx_confirmed q tx =
+    let o = tx.observed in
+    individual tx.src && eqb o.local q.target && o.selected && not o.updating &&
+    (not o.forwarding || o.learning) &&
+    cond (eqb q.target q.state.choice.root.local) (eqb (role_id o.role) 1)
+        (eqb (role_id o.role) 3 && not o.learning && not o.forwarding)
+
+abbrev pub tx_port : ProposalRound → AgreementTx → Option Bool
+tx_port q tx = cond (tx_confirmed q tx) (elim (find_timed q.state.rows q.target) [
+    None ↦ None | Some x ↦ Some (ltb 0 x.timers.tc_while)
+]) None
+
+abbrev pub agreement_flags : AgreementRequest → AgreementTx → Bool → Flags
+agreement_flags a tx tc = record {
+    tc = tc; proposal = false; role = cond (eqb a.target a.root.local) Root AlternateOrBackup;
+    learning = tx.observed.learning; forwarding = tx.observed.forwarding; agreement = true;
+}
+
+abbrev pub reply_frame : AgreementRequest → AgreementTx → Bool → (ℕ × ℕ × ℕ) → RstFrame
+reply_frame a tx tc t = record {
+    src = tx.src; padding = [ 0, 0, 0, 0, 0, 0, 0 ];
+    bpdu = record {
+        flags = encode_flags (agreement_flags a tx tc);
+        root = a.root.root; cost = a.root.cost; sender = a.bridge; port = a.target;
+        age = t.0; max_age = t.1; hello = tx.hello; delay = t.2;
+    };
+}
+
+abbrev pub take_agreement_frame : ProposalRound → AgreementTx → ProposalRound × Option RstFrame
+take_agreement_frame q tx = elim (tx_port q tx) [
+    None ↦ (q, None)
+  | Some tc ↦ elim (tx_times q.state.rows q.state.choice.root.local tx) [
+        None ↦ (q, None)
+      | Some t ↦
+        let step = take_agreement q in
+        (step.0, elim step.1 [ None ↦ None | Some a ↦ Some (reply_frame a tx tc t) ])
+    ]
 ]

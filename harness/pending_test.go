@@ -3,6 +3,7 @@
 package harness
 
 import (
+	"encoding/binary"
 	"slices"
 	"testing"
 )
@@ -96,6 +97,11 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 			}
 			checkRSTPReply(t, c, req, want.buf)
 		}
+		last := initial
+		if len(polls) != 0 {
+			last = polls[len(polls)-1].obs
+		}
+		checkAgreementFrame(t, c, state, req, result.buf, next, target, last, mask)
 	}
 	check := func(input []clockRow, target int, mask []byte, polls ...poll) {
 		t.Helper()
@@ -116,6 +122,23 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	check(rows, 1, ready, poll{5, quiet})
 	check(rows, 1, nil, poll{5, part}, poll{1, quiet})
 	check(rows, 1, nil, poll{1, part}, poll{0xffffffff, quiet})
+	// The Alternate supplies TC while root timing comes from another row.
+	timed := slices.Clone(rows)
+	timed[1].values[1] = 257
+	be := binary.BigEndian
+	be.PutUint16(timed[0].pdu[29:], 18*256)
+	be.PutUint16(timed[0].pdu[33:], 14*256)
+	for _, age := range []uint16{383, 384, 16*256 + 127, 16*256 + 128} {
+		be.PutUint16(timed[0].pdu[27:], age)
+		check(timed, 1, ready, poll{1, quiet})
+		check(timed, 1, ready, poll{2, quiet})
+	}
+	// A peer advertises our root ID at zero cost. Our own path wins
+	// after adding the local metric, but the peer wins on this segment.
+	self := b
+	be.PutUint64(self.pdu[5:], bridge)
+	be.PutUint32(self.pdu[13:], 0)
+	checkRound([]clockRow{self}, 0, 0, rstFrame(self.pdu), repeated, quiet[1:2], []byte{0})
 	for first := range 6 {
 		for last := range 7 {
 			var mask []byte
@@ -189,4 +212,5 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	}
 	t.Log("RSTP pending Proposal checked discard, cancellation, 42 interval pairs and 256 polls")
 	t.Log("RSTP Agreement checked early and repeated takes, Root, Alternate and final election")
+	t.Log("RSTP Agreement frame checked Root, Alternate, self, age rounding, TC and rejection")
 }

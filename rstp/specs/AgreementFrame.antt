@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, length, ltb, true, false, ℕ, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌,
+    ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌
+from Rattle.bpdu.types use Bpdu
+from Rattle.rstp.types use ProposalRound, AgreementRequest, AgreementTx, TimedPort, RstFrame,
+    RootPort, Alternate
+from Rattle.rstp.specs use take_agreement, take_agreement_frame, reply_frame, agreement_flags,
+    tx_confirmed, tx_port, tx_times, times_ok, time_fields, find_timed, read_flags,
+    Valid, individual, encode_frame, decode_frame
+from Rattle.rstp.specs.Sync use same
+from Rattle.rstp.specs.Framing use frame-roundtrip, packed, wire-size
+from Rattle.rstp.specs.Priority use flags-roundtrip
+from std.Path use refl
+use Rattle.rstp.specs.Agreement as agreement
+
+abbrev pub Issued : ProposalRound → AgreementTx → ProposalRound → RstFrame → Type 0
+Issued q tx r f =
+    (a : AgreementRequest) × (tc : Bool) × (t : ℕ × ℕ × ℕ)
+    × (take_agreement q ≡ (r, Some a)) × (tx_port q tx ≡ Some tc)
+    × (tx_times q.state.rows q.state.choice.root.local tx ≡ Some t)
+    × (f ≡ reply_frame a tx tc t)
+
+-- Expose the underlying take so the same origin, election and safety
+-- theorems apply to both immediate and delayed output.
+pub issued : (q : ProposalRound) (tx : AgreementTx) (r : ProposalRound) (f : RstFrame) →
+    take_agreement_frame q tx ≡ (r, Some f) → Issued q tx r f
+issued q tx r f hit = cases (take_agreement q) refl (tx_port q tx) refl
+    (tx_times q.state.rows q.state.choice.root.local tx) refl
+  where
+    cases : (v : ProposalRound × Option AgreementRequest) → take_agreement q ≡ v →
+        (u : Option Bool) → tx_port q tx ≡ u →
+        (w : Option (ℕ × ℕ × ℕ)) → tx_times q.state.rows q.state.choice.root.local tx ≡ w →
+        Issued q tx r f
+    cases v step None bad w times = absurd (grind_qf only (hit, bad))
+    cases v step (Some tc) port None bad = absurd (grind_qf only (hit, port, bad))
+    cases (z, None) step (Some tc) port (Some t) times = absurd (grind_qf only (hit, step, port, times))
+    cases (z, Some a) step (Some tc) port (Some t) times =
+        (a, tc, t, grind_qf only (hit, step, port, times), port, times,
+            grind_qf only (hit, step, port, times))
+
+pub complete : (q : ProposalRound) (tx : AgreementTx) (r : ProposalRound) (a : AgreementRequest)
+    (tc : Bool) (t : ℕ × ℕ × ℕ) → take_agreement q ≡ (r, Some a) → tx_port q tx ≡ Some tc →
+    tx_times q.state.rows q.state.choice.root.local tx ≡ Some t →
+    take_agreement_frame q tx ≡ (r, Some (reply_frame a tx tc t))
+complete q tx r a tc t take port times = grind_qf only (take, port, times)
+
+pub skip : (q : ProposalRound) (tx : AgreementTx) →
+    (tx_port q tx ≡ None → take_agreement_frame q tx ≡ (q, None))
+    × (tx_times q.state.rows q.state.choice.root.local tx ≡ None → take_agreement_frame q tx ≡ (q, None))
+    × (take_agreement q ≡ (q, None) → take_agreement_frame q tx ≡ (q, None))
+skip q tx = (λ bad. grind_qf only bad, λ bad. grind_qf only bad, λ empty. grind_qf only empty)
+
+pub once : (q : ProposalRound) (tx : AgreementTx) (r : ProposalRound) (f : RstFrame) →
+    Issued q tx r f → (other : AgreementTx) → take_agreement_frame r other ≡ (r, None)
+once q tx r f w other = (skip r other).2 (agreement.once q r w.0 w.3).0
+
+pub fields : (q : ProposalRound) (tx : AgreementTx) (r : ProposalRound) (f : RstFrame) →
+    (w : Issued q tx r f) →
+    (f.bpdu.root ≡ q.state.choice.root.root) × (f.bpdu.cost ≡ q.state.choice.root.cost)
+    × (f.bpdu.sender ≡ q.bridge) × (f.bpdu.port ≡ q.target)
+    × (tx_confirmed q tx ≡ true) × (read_flags f.bpdu.flags ≡ Some (agreement_flags w.0 tx w.1))
+    × (f.bpdu.age ≡ w.2.0) × (f.bpdu.max_age ≡ w.2.1) × (f.bpdu.hello ≡ tx.hello)
+    × (f.bpdu.delay ≡ w.2.2) × (f.src ≡ tx.src)
+fields q tx r f w =
+    let a = agreement.issued q r w.0 w.3 in
+    let flags = (flags-roundtrip (agreement_flags w.0 tx w.1)).1 in
+    (grind_qf only (w.6, a.5), grind_qf only (w.6, a.5), grind_qf only (w.6, a.3),
+        grind_qf only (w.6, a.4), grind_qf only w.4, grind_qf only (w.6, flags),
+        grind_qf only w.6, grind_qf only w.6, grind_qf only w.6, grind_qf only w.6, grind_qf only w.6)
+
+-- TC follows the transmitting port even when root timing comes from elsewhere.
+pub port-state : (q : ProposalRound) (tx : AgreementTx) (tc : Bool) →
+    tx_port q tx ≡ Some tc →
+    let o = tx.observed in
+    (individual tx.src ≡ true) × (o.local ≡ q.target) × (o.selected ≡ true) × (o.updating ≡ false)
+    × (o.forwarding ≡ true → o.learning ≡ true)
+    × (q.target ≡ q.state.choice.root.local → o.role ≡ RootPort)
+    × (q.target ≢ q.state.choice.root.local →
+        (o.role ≡ Alternate) × (o.learning ≡ false) × (o.forwarding ≡ false))
+    × ((x : TimedPort) → find_timed q.state.rows q.target ≡ Some x → tc ≡ ltb 0 x.timers.tc_while)
+port-state q tx tc hit =
+    let ok : tx_confirmed q tx ≡ true = grind_qf only hit in
+    (grind_qf only ok, grind_qf only ok, grind_qf only ok, grind_qf only ok,
+        (λ fwd. grind_qf only (ok, fwd)),
+        (λ root. same tx.observed.role RootPort (grind_qf only (ok, root))),
+        (λ alt. (same tx.observed.role Alternate (grind_qf only (ok, alt)),
+            grind_qf only (ok, alt), grind_qf only (ok, alt))),
+        λ x found. grind_qf only (hit, found))
+
+pub clocks : (xs : List TimedPort) (id : ℕ) (tx : AgreementTx) (t : ℕ × ℕ × ℕ) →
+    tx_times xs id tx ≡ Some t →
+    (times_ok t.0 t.1 tx.hello t.2 ≡ true) × (t.0 < t.1)
+    × (id ≡ 0 → t ≡ (0, tx.max_age, tx.delay))
+    × ((x : TimedPort) (m : Bpdu) → id ≢ 0 → find_timed xs id ≡ Some x → x.port.info ≡ Some m →
+        (t.1 ≡ m.max_age) × (t.2 ≡ m.delay)
+        × (m.age % 256 < 128 → t.0 ≡ (m.age / 256 + 1) * 256)
+        × (128 ≤ m.age % 256 → t.0 ≡ (m.age / 256 + 2) * 256))
+clocks xs id tx t hit =
+    let from-row : time_fields xs id tx ≡ Some t = grind_qf only hit in
+    let good : times_ok t.0 t.1 tx.hello t.2 ≡ true = grind_qf only hit in
+    (good, grind_qf only good, (λ own. grind_qf only (from-row, own)),
+        λ x m remote found stored.
+            let raw : t ≡ ((m.age + 384) / 256 * 256, m.max_age, m.delay) =
+                grind_qf only (from-row, remote, found, stored) in
+            (grind_qf only raw, grind_qf only raw,
+                λ low. grind_qf only (raw, low), λ high. grind_qf only (raw, high)))
+
+-- Only the Rattler input widths are needed here. Timer bounds follow
+-- from validation and the flag byte bound follows from the flag codec.
+pub wire : (q : ProposalRound) (tx : AgreementTx) (r : ProposalRound) (f : RstFrame) →
+    Issued q tx r f → length tx.src ≡ 6 → q.bridge < 2 ^ 64 → q.target < 2 ^ 16 →
+    q.state.choice.root.root < 2 ^ 64 → q.state.choice.root.cost < 2 ^ 32 →
+    (encode_frame f ≡ Some (packed f)) × (length (packed f) ≡ 60) × (decode_frame (packed f) ≡ Some f)
+wire q tx r f w src bridge port root cost =
+    let v = fields q tx r f w in
+    let times = (clocks q.state.rows q.state.choice.root.local tx w.2 w.5).0 in
+    let flags = (flags-roundtrip (agreement_flags w.0 tx w.1)).0 in
+    let valid : Valid f.bpdu = record {
+        flags = grind_qf only (w.6, flags); root = grind_qf only (v.0, root);
+        cost = grind_qf only (v.1, cost); sender = grind_qf only (v.2, bridge);
+        port = grind_qf only (v.3, port); age = grind_qf only (v.6, times);
+        max_age = grind_qf only (v.7, times); hello = grind_qf only (v.8, times);
+        delay = grind_qf only (v.9, times);
+    } in
+    let size : length f.src ≡ 6 = grind_qf only (src, v.10) in
+    let back = frame-roundtrip f size valid (grind_qf only w.6) in
+    let n = (wire-size f size (grind_qf only w.6)).0 in
+    (back.0, grind_qf only (w.6, n), back.1)
