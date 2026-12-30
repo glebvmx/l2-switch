@@ -9,6 +9,7 @@ pub mod Transitions
 pub mod TopologyChange
 pub mod Targets
 pub mod Framing
+pub mod Reception
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -19,6 +20,7 @@ from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPo
 from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
 from Rattle.rstp.types use TcInput, TcSignal, RstFrame
+from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -413,3 +415,61 @@ abbrev pub encode_frame : RstFrame → Option (List ℕ)
 encode_frame f = cond (pad_ok f.padding) (elim (encode f.bpdu) [
     None ↦ None | Some body ↦ Some (frame_header f.src ++ (body ++ f.padding))
 ]) None
+
+abbrev pub individual : List ℕ → Bool
+individual a = eqb (get_or a 0 0 % 2) 0 &&
+    (ltb 0 (get_or a 0 0) || ltb 0 (get_or a 1 0) || ltb 0 (get_or a 2 0) ||
+     ltb 0 (get_or a 3 0) || ltb 0 (get_or a 4 0) || ltb 0 (get_or a 5 0))
+
+abbrev pub acceptable : PortInfo → RstFrame → Bool
+acceptable p f = p.enabled && individual f.src &&
+    admissible 0 (received p f.bpdu) && ltb 0 (info_lifetime f.bpdu)
+
+abbrev pub candidate : PortInfo → List ℕ → Option Bpdu
+candidate p xs = elim (decode_frame xs) [
+    None ↦ None | Some f ↦ cond (acceptable p f) (Some f.bpdu) None
+]
+
+abbrev pub repeat_info : Bpdu → Bpdu → Bool
+repeat_info m a = eqb m.root a.root && eqb m.cost a.cost && eqb m.sender a.sender &&
+    eqb m.port a.port && eqb m.age a.age && eqb m.max_age a.max_age &&
+    eqb m.hello a.hello && eqb m.delay a.delay
+
+abbrev pub same_origin : Bpdu → Bpdu → Bool
+same_origin m a = eqb (m.sender % 281474976710656) (a.sender % 281474976710656) &&
+    eqb (m.port % 4096) (a.port % 4096)
+
+abbrev pub classify : PortInfo → Bpdu → RxAction
+classify p m = elim p.info [
+    None ↦ Recorded
+  | Some a ↦ cond (repeat_info m a) Repeated
+        (cond (same_origin m a || better (message m p.local) (message a p.local)) Recorded Ignored)
+]
+
+abbrev pub reload : PortTimers → ℕ → PortTimers
+reload t n = record {
+    hello_when = t.hello_when; tc_while = t.tc_while; fd_while = t.fd_while;
+    rcvd_info_while = n; rr_while = t.rr_while; rb_while = t.rb_while;
+    mdelay_while = t.mdelay_while; edge_delay_while = t.edge_delay_while; tx_count = t.tx_count;
+}
+
+abbrev pub install : TimedPort → Bpdu → TimedPort
+install x m = record {
+    port = record { local = x.port.local; enabled = x.port.enabled; cost = x.port.cost; info = Some m; };
+    timers = reload x.timers (info_lifetime m);
+}
+
+abbrev pub usable : TimedPort → Bool
+usable x = ltb 0 (x.port.local % 4096) && (not x.port.enabled || ltb 0 x.port.cost) && consistent x
+
+abbrev pub receive_info : TimedPort → ℕ → List ℕ → Option (TimedPort × RxAction)
+receive_info x s xs =
+    let y = elapse x s in
+    cond (usable x) (Some (elim (candidate y.port xs) [
+        None ↦ (y, Ignored)
+      | Some m ↦ elim (classify y.port m) [
+            Ignored ↦ (y, Ignored)
+          | Recorded ↦ (install y m, Recorded)
+          | Repeated ↦ (install y m, Repeated)
+        ]
+    ])) None

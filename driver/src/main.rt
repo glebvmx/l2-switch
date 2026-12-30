@@ -167,6 +167,7 @@ enum Command<'a> {
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
     InspectRstFrame(&'a [u8]),
+    ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
     CompareRstp(Advertisement<'a>, Advertisement<'a>),
     SelectRoot(u64, Vec<Advertisement<'a>>),
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
@@ -292,6 +293,8 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             Command::TickRstp(bridge, seconds, rows, query)
         }
         17 => Command::InspectRstFrame(frame(&mut input)?),
+        18 => Command::ReceiveInfo(word(&mut input)?, flag(&mut input)?, advertisement(&mut input)?,
+            timers(&mut input)?, frame(&mut input)?),
         _ => return None,
     };
     if !input.is_empty() { return None; }
@@ -481,6 +484,38 @@ fn synchronize(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)], t
     out
 }
 
+fn report_timers(out: &mut Vec<u8>, t: rstp::Timers) {
+    for n in [t.hello_when, t.tc_while, t.fd_while, t.rcvd_info_while, t.rr_while,
+              t.rb_while, t.mdelay_while, t.edge_delay_while, t.tx_count] {
+        out.extend_from_bytes(&n.to_be_bytes());
+    }
+}
+
+fn receive_info(state: &State, seconds: u32, enabled: bool, a: Advertisement<'_>,
+    timers: rstp::Timers, bytes: &[u8]) -> Option<Vec<u8>> {
+    let Some(port) = decode_port(enabled, &a) else { return Some(header(state, false, 0)); };
+    let Some((x, action)) = rstp::receive_info(rstp::TimedPort { port, timers }, seconds, bytes)
+        else { return Some(header(state, false, 0)); };
+    let mut out = header(state, true, 0);
+    out.push(match action {
+        rstp::RxAction::Ignored => 0,
+        rstp::RxAction::Recorded => 1,
+        rstp::RxAction::Repeated => 2,
+    });
+    out.push(if x.port.enabled { 1 } else { 0 });
+    out.extend_from_bytes(&x.port.local.to_be_bytes());
+    out.extend_from_bytes(&x.port.cost.to_be_bytes());
+    if let Some(m) = x.port.info {
+        let body = rstp::encode(m)?;
+        out.extend_from_bytes(&36u16.to_be_bytes());
+        out.extend_from_bytes(&body);
+    } else {
+        out.extend_from_bytes(&0u16.to_be_bytes());
+    }
+    report_timers(&mut out, x.timers);
+    Some(out)
+}
+
 fn tick_rstp(state: &State, bridge: u64, seconds: u32,
     rows: &[(bool, Advertisement<'_>, rstp::Timers)], query: TimerQuery) -> Vec<u8> {
     let mut input = Vec::new();
@@ -536,11 +571,7 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
     }
     for x in next.as_slice() {
         out.push(match x.port.info { Some(_) => 1, None => 0 });
-        let t = x.timers;
-        for n in [t.hello_when, t.tc_while, t.fd_while, t.rcvd_info_while, t.rr_while,
-                  t.rb_while, t.mdelay_while, t.edge_delay_while, t.tx_count] {
-            out.extend_from_bytes(&n.to_be_bytes());
-        }
+        report_timers(&mut out, x.timers);
     }
     out
 }
@@ -563,6 +594,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         }
         Command::InspectRstFrame(bytes) => {
             let out = inspect_rst_frame(&state, bytes)?;
+            return Some((state, out));
+        }
+        Command::ReceiveInfo(seconds, enabled, a, timers, bytes) => {
+            let out = receive_info(&state, seconds, enabled, a, timers, bytes)?;
             return Some((state, out));
         }
         Command::CompareRstp(a, b) => {

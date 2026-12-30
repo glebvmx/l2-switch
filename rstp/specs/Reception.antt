@@ -1,0 +1,134 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], ◌∷◌, true, false, ℕ, ◌≢◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌
+from Rattle.bpdu.types use Bpdu
+from Rattle.rstp.types use TimedPort, PortInfo, RstFrame, RxAction, Recorded, Repeated, Ignored
+from Rattle.rstp.specs use decode_frame, individual, received, admissible, info_lifetime,
+    acceptable, candidate, repeat_info, same_origin, classify, message, usable, elapse,
+    install, receive_info
+from Rattle.election.specs use better
+from std.Path use refl
+
+pub accepted : (p : PortInfo) (xs : List ℕ) (m : Bpdu) → candidate p xs ≡ Some m →
+    (f : RstFrame) × (decode_frame xs ≡ Some f) × (f.bpdu ≡ m) × (individual f.src ≡ true)
+    × (p.enabled ≡ true) × (admissible 0 (received p m) ≡ true) × (0 < info_lifetime m)
+accepted p xs m hit = cases (decode_frame xs) refl
+  where
+    cases : (v : Option RstFrame) → decode_frame xs ≡ v →
+        (f : RstFrame) × (decode_frame xs ≡ Some f) × (f.bpdu ≡ m) × (individual f.src ≡ true)
+        × (p.enabled ≡ true) × (admissible 0 (received p m) ≡ true) × (0 < info_lifetime m)
+    cases None bad = absurd (grind_qf only (hit, bad))
+    cases (Some f) ok =
+        (f, ok, grind_qf only (hit, ok), grind_qf only (hit, ok), grind_qf only (hit, ok),
+            grind_qf only (hit, ok), grind_qf only (hit, ok))
+
+pub malformed : (x : TimedPort) (s : ℕ) (xs : List ℕ) →
+    usable x ≡ true → decode_frame xs ≡ None →
+    receive_info x s xs ≡ Some (elapse x s, Ignored)
+malformed x s xs ok bad = grind_qf only (ok, bad)
+
+pub invalid : (x : TimedPort) (s : ℕ) (xs : List ℕ) →
+    (receive_info x s xs ≡ None → usable x ≡ false)
+    × (usable x ≡ false → receive_info x s xs ≡ None)
+invalid x s xs = (λ miss. grind_qf only miss, λ bad. grind_qf only bad)
+
+-- Expiry wins even on an exact tie. No comparison against stale information.
+pub expired : (x : TimedPort) (s : ℕ) (xs : List ℕ) (f : RstFrame) →
+    usable x ≡ true → x.timers.rcvd_info_while ≤ s * 256 →
+    decode_frame xs ≡ Some f → acceptable x.port f ≡ true →
+    receive_info x s xs ≡ Some (install (elapse x s) f.bpdu, Recorded)
+expired x s xs f ok age hit good =
+    let p = (elapse x s).port in
+    let cand : candidate p xs ≡ Some f.bpdu = grind_qf only (hit, good) in
+    let kind : classify p f.bpdu ≡ Recorded = grind_qf only age in
+    grind_qf only (ok, cand, kind)
+
+pub live : (x : TimedPort) (s : ℕ) (xs : List ℕ) (a m : Bpdu) →
+    usable x ≡ true → s * 256 < x.timers.rcvd_info_while → x.port.info ≡ Some a →
+    candidate (elapse x s).port xs ≡ Some m →
+    let y = elapse x s in
+    let wins = better (message m x.port.local) (message a x.port.local) in
+    (repeat_info m a ≡ true → receive_info x s xs ≡ Some (install y m, Repeated))
+    × (repeat_info m a ≡ false → same_origin m a ≡ true →
+        receive_info x s xs ≡ Some (install y m, Recorded))
+    × (wins ≡ true → receive_info x s xs ≡ Some (install y m, Recorded))
+    × (wins ≡ false → same_origin m a ≡ false → receive_info x s xs ≡ Some (y, Ignored))
+live x s xs a m ok left old cand =
+    let p = (elapse x s).port in
+    let prev : p.info ≡ Some a = grind_qf only (left, old) in
+    (λ eq. grind_qf only (ok, cand, prev, eq),
+     λ diff same. grind_qf only (ok, cand, prev, diff, same),
+     λ better. grind_qf only (ok, cand, prev, better),
+     λ worse other. grind_qf only (ok, cand, prev, worse, other))
+
+pub ignored : (x y : TimedPort) (s : ℕ) (xs : List ℕ) →
+    receive_info x s xs ≡ Some (y, Ignored) → y ≡ elapse x s
+ignored x y s xs hit = grind_qf only hit
+
+-- Every update comes from the accepted frame, with exactly one timer reloaded.
+pub updated : (x y : TimedPort) (s : ℕ) (xs : List ℕ) (r : RxAction) →
+    receive_info x s xs ≡ Some (y, r) → r ≢ Ignored →
+    (f : RstFrame) × (decode_frame xs ≡ Some f) × (acceptable x.port f ≡ true)
+    × (classify (elapse x s).port f.bpdu ≡ r) × (y ≡ install (elapse x s) f.bpdu)
+updated x y s xs r hit changed = cases (candidate (elapse x s).port xs) refl
+  where
+    cases : (v : Option Bpdu) → candidate (elapse x s).port xs ≡ v →
+        (f : RstFrame) × (decode_frame xs ≡ Some f) × (acceptable x.port f ≡ true)
+        × (classify (elapse x s).port f.bpdu ≡ r) × (y ≡ install (elapse x s) f.bpdu)
+    cases None bad = absurd (grind_qf only (hit, changed, bad))
+    cases (Some m) ok =
+        let w = accepted (elapse x s).port xs m ok in
+        (w.0, w.1, grind_qf only (w.2, w.3, w.4, w.5, w.6),
+            grind_qf only (hit, ok, changed, w.2), grind_qf only (hit, ok, changed, w.2))
+
+pub preserved : (x y : TimedPort) (s : ℕ) (xs : List ℕ) (r : RxAction) →
+    receive_info x s xs ≡ Some (y, r) → usable y ≡ true
+preserved x y s xs Ignored hit =
+    let old : usable x ≡ true = grind_qf only hit in
+    grind_qf only (old, ignored x y s xs hit)
+preserved x y s xs Recorded hit =
+    let w = updated x y s xs Recorded hit (grind_qf) in
+    grind_qf only (w.2, w.4)
+preserved x y s xs Repeated hit =
+    let w = updated x y s xs Repeated hit (grind_qf) in
+    grind_qf only (w.2, w.4)
+
+pub rejected : (x : TimedPort) (s : ℕ) (xs : List ℕ) (f : RstFrame) →
+    usable x ≡ true → decode_frame xs ≡ Some f → acceptable x.port f ≡ false →
+    receive_info x s xs ≡ Some (elapse x s, Ignored)
+rejected x s xs f ok hit bad =
+    let miss : candidate (elapse x s).port xs ≡ None = grind_qf only (hit, bad) in
+    grind_qf only (ok, miss)
+
+-- Even a valid input can carry a message at zero on entry. After any step
+-- a retained message has a strictly positive remaining lifetime.
+pub fresh : (x y : TimedPort) (s : ℕ) (xs : List ℕ) (r : RxAction) (m : Bpdu) →
+    receive_info x s xs ≡ Some (y, r) → y.port.info ≡ Some m → 0 < y.timers.rcvd_info_while
+fresh x y s xs Ignored m hit kept = grind_qf only (ignored x y s xs hit, kept)
+fresh x y s xs Recorded m hit kept =
+    let w = updated x y s xs Recorded hit (grind_qf) in
+    grind_qf only (w.2, w.4)
+fresh x y s xs Repeated m hit kept =
+    let w = updated x y s xs Repeated hit (grind_qf) in
+    grind_qf only (w.2, w.4)
+
+abbrev trace : TimedPort → List (ℕ × List ℕ) → Option TimedPort
+trace x [] = Some x
+trace x (e ∷ es) = elim (receive_info x e.0 e.1) [ None ↦ None | Some out ↦ trace out.0 es ]
+
+step : (x : TimedPort) (s : ℕ) (xs : List ℕ) → usable x ≡ true →
+    (z : TimedPort) × (r : RxAction) × (receive_info x s xs ≡ Some (z, r)) × (usable z ≡ true)
+step x s xs ok = cases (receive_info x s xs) refl
+  where
+    cases : (v : Option (TimedPort × RxAction)) → receive_info x s xs ≡ v →
+        (z : TimedPort) × (r : RxAction) × (receive_info x s xs ≡ Some (z, r)) × (usable z ≡ true)
+    cases None miss = absurd (grind_qf only (ok, miss))
+    cases (Some (z, r)) hit = (z, r, hit, preserved x z s xs r hit)
+
+pub sequence : (x : TimedPort) (es : List (ℕ × List ℕ)) → usable x ≡ true →
+    (y : TimedPort) × (trace x es ≡ Some y) × (usable y ≡ true)
+sequence x [] ok = (x, refl, ok)
+sequence x (e ∷ es) ok =
+    let one = step x e.0 e.1 ok in
+    let w = sequence one.0 es one.3 in
+    (w.0, rw one.2 w.1, w.2)

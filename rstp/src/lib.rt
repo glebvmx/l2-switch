@@ -645,3 +645,58 @@ pub fn encode_frame(f: &RstFrame) -> Option<Vec<u8>>
     xs.extend_from_bytes(f.padding.as_slice());
     Some(xs)
 }
+
+/// Disposition of one frame for the received-information cache only.
+#[derive(Clone, Copy)]
+pub enum RxAction { Ignored, Recorded, Repeated }
+
+fn individual(src: [u8; 6]) -> bool
+    ensures { result ≡ specs.individual src }
+{
+    src[0] % 2 == 0 && (src[0] != 0 || src[1] != 0 || src[2] != 0
+        || src[3] != 0 || src[4] != 0 || src[5] != 0)
+}
+
+fn candidate(p: PortInfo, bytes: &[u8]) -> Option<Bpdu>
+    ensures { result ≡ specs.candidate p bytes.now }
+{
+    if !p.enabled { return None; }
+    let f = decode_frame(bytes)?;
+    let info = f.bpdu;
+    if !individual(f.src) || !admissible(0, Received { local: p.local, cost: p.cost, info })
+        || info_lifetime(info) == 0 { return None; }
+    Some(info)
+}
+
+fn classify(p: PortInfo, m: Bpdu) -> RxAction
+    ensures { result ≡ specs.classify p m }
+{
+    let Some(old) = p.info else { return RxAction::Recorded; };
+    if m.root == old.root && m.cost == old.cost && m.sender == old.sender && m.port == old.port
+        && m.age == old.age && m.max_age == old.max_age && m.hello == old.hello && m.delay == old.delay {
+        return RxAction::Repeated;
+    }
+    // A change of bridge or port priority does not change the transmitting port.
+    if (m.sender % 281474976710656 == old.sender % 281474976710656 && m.port % 4096 == old.port % 4096)
+        || election::better(message(m, p.local), message(old, p.local)) {
+        return RxAction::Recorded;
+    }
+    RxAction::Ignored
+}
+
+/// Advance one received-information row before processing a capture. None
+/// rejects the old row. An ignored frame still consumes the elapsed time.
+pub fn receive_info(row: TimedPort, seconds: u32, bytes: &[u8]) -> Option<(TimedPort, RxAction)>
+    ensures { result ≡ specs.receive_info row seconds bytes.now }
+{
+    if row.port.local % 4096 == 0 || (row.port.enabled && row.port.cost == 0)
+        || !consistent(row) { return None; }
+    let mut next = elapse(row, seconds);
+    let Some(m) = candidate(next.port, bytes) else { return Some((next, RxAction::Ignored)); };
+    let action = classify(next.port, m);
+    if let RxAction::Ignored = action { return Some((next, action)); }
+    // Retain the latest flags even when priority and timers repeat.
+    next.port.info = Some(m);
+    next.timers.rcvd_info_while = info_lifetime(m);
+    Some((next, action))
+}
