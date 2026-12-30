@@ -29,11 +29,12 @@ var scenarios = map[string]scenario{
 	"learning": {4, nil},
 }
 
-func packet(size, src, dst int) []byte {
+func packet(size, src, dst, step int) []byte {
 	frame := make([]byte, size)
 	frame[0], frame[6] = 2, 2
-	binary.BigEndian.PutUint16(frame[4:], uint16(dst))
-	binary.BigEndian.PutUint16(frame[10:], uint16(src))
+	// IDs 1..65535 remain distinct even at a step of 257.
+	binary.BigEndian.PutUint32(frame[2:], uint32(dst*step))
+	binary.BigEndian.PutUint32(frame[8:], uint32(src*step))
 	copy(frame[12:], []byte{0x81, 0, 0, 20, 8, 0})
 	ip := frame[18:]
 	ip[0], ip[8], ip[9] = 0x45, 64, 17
@@ -67,7 +68,7 @@ func require(r harness.Response, err error) error {
 	return nil
 }
 
-func checkTable(c *harness.Client, size int) error {
+func checkTable(c *harness.Client, size, step int) error {
 	r, err := c.Snapshot()
 	if err := require(r, err); err != nil {
 		return err
@@ -76,14 +77,14 @@ func checkTable(c *harness.Client, size int) error {
 		return fmt.Errorf("FDB has %d entries, expected %d", len(r.FDB), size)
 	}
 	for _, e := range r.FDB {
-		if e.VID == 20 && e.MAC == 0x020000000000+uint64(size) && e.Port == 2 {
+		if e.VID == 20 && e.MAC == 0x020000000000+uint64(size*step) && e.Port == 2 {
 			return nil
 		}
 	}
 	return fmt.Errorf("destination missing from learned table")
 }
 
-func prepare(c *harness.Client, size int) error {
+func prepare(c *harness.Client, size, step int) error {
 	cfg := harness.Config{Capacity: uint32(size), TTL: 300}
 	var links []harness.Link
 	for id := uint16(1); id <= 4; id++ {
@@ -107,7 +108,7 @@ func prepare(c *harness.Client, size int) error {
 		return err
 	}
 	for src := 1; src <= size; src++ {
-		if err := require(c.Receive(2, packet(64, src, size+1))); err != nil {
+		if err := require(c.Receive(2, packet(64, src, size+1, step))); err != nil {
 			return err
 		}
 	}
@@ -117,7 +118,7 @@ func prepare(c *harness.Client, size int) error {
 	if err := require(c.UpdateSTP(1, 2, links)); err != nil {
 		return err
 	}
-	return checkTable(c, size)
+	return checkTable(c, size, step)
 }
 
 func checkReply(r harness.Response, ports []uint16, frame []byte) error {
@@ -168,13 +169,13 @@ func memory(pid int) (uint64, uint64, error) {
 	return metrics["VmRSS:"], metrics["VmHWM:"], nil
 }
 
-func measure(c *harness.Client, fdb, size, count, samples int, mode string) error {
+func measure(c *harness.Client, fdb, size, count, samples, step int, mode string) error {
 	job := scenarios[mode]
 	dst := fdb
 	if mode == "flood" {
 		dst++
 	}
-	frame := packet(size, 1, dst)
+	frame := packet(size, 1, dst, step)
 	r, err := c.Receive(job.ingress, frame)
 	if err != nil {
 		return err
@@ -215,7 +216,7 @@ func measure(c *harness.Client, fdb, size, count, samples int, mode string) erro
 	return err
 }
 
-func run(driver string, fdb, count, samples int, sizes []int, modes []string) (err error) {
+func run(driver string, fdb, count, samples, step int, sizes []int, modes []string) (err error) {
 	c, err := harness.Start(driver)
 	if err != nil {
 		return err
@@ -225,17 +226,17 @@ func run(driver string, fdb, count, samples int, sizes []int, modes []string) (e
 			err = closeErr
 		}
 	}()
-	if err := prepare(c, fdb); err != nil {
+	if err := prepare(c, fdb, step); err != nil {
 		return err
 	}
 	for _, size := range sizes {
 		for _, mode := range modes {
-			if err := measure(c, fdb, size, count, samples, mode); err != nil {
+			if err := measure(c, fdb, size, count, samples, step, mode); err != nil {
 				return fmt.Errorf("%d bytes, %s: %w", size, mode, err)
 			}
 		}
 	}
-	return checkTable(c, fdb)
+	return checkTable(c, fdb, step)
 }
 
 func numbers(raw string, lo, hi int) ([]int, error) {
@@ -257,6 +258,7 @@ func benchmark() error {
 	names := flag.String("modes", "unicast,flood,acl,learning", "comma-separated scenarios")
 	count := flag.Int("count", 1000, "events per timed replay")
 	samples := flag.Int("samples", 100, "individual receive latency samples per row")
+	collisions := flag.Bool("collisions", false, "space MACs 257 apart to force a single chain")
 	flag.Parse()
 	if *driver == "" || flag.NArg() != 0 || *count < 1 || *count > 1000000 || *samples < 1 || *samples > 1000000 {
 		return fmt.Errorf("supply -driver or RATTLER_DRIVER, count and samples must be 1..1000000")
@@ -275,9 +277,13 @@ func benchmark() error {
 			return fmt.Errorf("unknown scenario %q", mode)
 		}
 	}
+	step := 1
+	if *collisions {
+		step = 257
+	}
 	fmt.Println("fdb,wire_bytes,mode,count,elapsed_ns,input_pps,outputs,checksum,samples,p50_ns,p95_ns,p99_ns,rss_kib,hwm_kib")
 	for _, n := range tables {
-		if err := run(*driver, n, *count, *samples, sizes, modes); err != nil {
+		if err := run(*driver, n, *count, *samples, step, sizes, modes); err != nil {
 			return fmt.Errorf("FDB size %d: %w", n, err)
 		}
 	}
