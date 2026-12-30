@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+pub mod Roundtrip
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, ltb, not, take,
     true, ℕ, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌

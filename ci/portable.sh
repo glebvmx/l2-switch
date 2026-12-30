@@ -20,7 +20,7 @@ if git grep -nE '(unproved(_tests)?|axioms?|proved|sliced|proves_on_build)[[:spa
     exit 1
 fi
 sha256sum -c --strict ci/guest-inputs.sha256
-awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 30}' ci/switch.sha256
+awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 31}' ci/switch.sha256
 for crate in bridge control ethernet fdb policy ports vlan; do
     grep -Fxq '#![total]' "$crate/src/lib.rt"
 done

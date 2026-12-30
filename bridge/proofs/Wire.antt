@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, refl, true, ℕ, ◌%◌, ◌/◌, ◌<◌, ◌≡◌
+from Rattle.bridge.types use State, Output, Receive
+from Rattle.ports.types use Port
+from Rattle.ethernet.types use Frame
+from Rattle.bridge.crate.proofs.Pipeline use Path, constraints, packet, once-in-order
+from Rattle.bridge.crate.proofs.Trace use Inputs, run, reachable, ordered-ports
+from Rattle.ethernet.specs.Roundtrip use parsed-valid, frame_roundtrip
+from native.List use get_elem?
+from std.Path use ap, ◌∙◌
+use Rattle.bridge.specs as b
+use Rattle.ethernet.specs as eth
+use Rattle.vlan.specs as vlan
+use Rattle.vlan.specs.Lemmas as vl
+
+bounded : (tag : Option ℕ) → eth.ValidTag tag → vlan.raw tag < 65536
+bounded None _ = omega
+bounded (Some _) ok = ok.0
+
+tag : (p : Port) (v : ℕ) (t u : Option ℕ) → eth.ValidTag t →
+    vlan.egress p.vlan v t ≡ Some u → eth.ValidTag u
+tag p v t None valid emitted = tt
+tag p v t (Some a) valid emitted =
+    let out = vl.tagged-output p.vlan v t a emitted in
+    let range = (vl.egress-domain p.vlan v t (Some a) emitted).1 in
+    (omega only (out.2, bounded t valid), grind_qf only (range, out.1))
+
+valid-copy : (p : Port) (f : Frame) (v : ℕ) (u : Option ℕ) → eth.Valid f →
+    vlan.egress p.vlan v f.tci ≡ Some u → eth.Valid (b.retag f u)
+valid-copy p f v u ok emitted = record {
+    dst_length = ok.dst_length; src_length = ok.src_length;
+    dst_bytes = ok.dst_bytes; src_bytes = ok.src_bytes;
+    tag = tag p v f.tci u ok.tag emitted; width = ok.width;
+    ethernet_ii = ok.ethernet_ii; no_vlan = ok.no_vlan; no_provider = ok.no_provider;
+    payload_bytes = ok.payload_bytes; size = ok.size;
+}
+
+-- On the octet domain, classify the parsed output itself. The recovered
+-- fields preserve the addresses, EtherType and payload by construction.
+pub wire-constraints : (s : State) (bs : List ℕ) (id n : ℕ) (o : Output) → eth.Bytes bs →
+    get_elem? (b.step s (Some bs) (Receive id)).1.outputs n ≡ Some o →
+    (k : ℕ) × (p : Port) × (get_elem? s.cfg.ports k ≡ Some p) × (w : Path s bs id p) ×
+    (o.port ≡ p.id) × (g : Frame) × (eth.parse o.bytes ≡ Some g) ×
+    (g ≡ b.retag w.frame (vlan.outgoing p.vlan w.vid w.frame.tci)) ×
+    (vlan.classify p.vlan g.tci ≡ Some w.vid)
+wire-constraints s bs id n o bytes at =
+    let h = constraints s bs id n o at in
+    let p = h.1 in
+    let w = h.3 in
+    let u = vlan.outgoing p.vlan w.vid w.frame.tci in
+    let emitted = vl.classified-delivery w.input.vlan p.vlan w.frame.tci w.vid w.classified (grind_qf only w.output) in
+    let ok = parsed-valid bs w.frame bytes w.parsed-input in
+    let g = b.retag w.frame u in
+    let parsed = (frame_roundtrip g (valid-copy p w.frame w.vid u ok emitted)).1 in
+    (h.0, p, h.2, w, ap (λ a. a.port) h.4, g,
+        ap (λ a. eth.parse a.bytes) h.4 ∙ parsed, refl, h.5)
+
+pub ordered-trace : (xs : Inputs) (bs : List ℕ) (id n m : ℕ) (o u : Output) →
+    get_elem? (b.step (run b.initial xs) (Some bs) (Receive id)).1.outputs n ≡ Some o →
+    get_elem? (b.step (run b.initial xs) (Some bs) (Receive id)).1.outputs m ≡ Some u →
+    n < m → o.port < u.port
+ordered-trace xs bs id n m o u =
+    once-in-order (run b.initial xs) (Some bs) (Receive id) n m o u
+        (ordered-ports (run b.initial xs) (reachable xs))

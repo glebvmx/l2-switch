@@ -48,13 +48,13 @@ abbrev pub step : Epoch → Event → Epoch
 step x Receive = x
 step x (Advance n) = cond (leb x.tick n)
     (record { generation = x.generation; sequence = x.sequence; tick = n; }) x
-step x (Apply g ok) = cond (ok && change x.generation g)
+step x (Apply g ok) = cond (change x.generation g && ok)
     (record { generation = x.generation + 1; sequence = 0; tick = x.tick; }) x
-step x (Snapshot g s ok) = cond (ok && update x.generation x.sequence g s)
+step x (Snapshot g s ok) = cond (not (eqb x.generation 0) && update x.generation x.sequence g s && ok)
     (record { generation = x.generation; sequence = s; tick = x.tick; }) x
 
 pub invalid-config : (x : Epoch) (g : ℕ) → step x (Apply g false) ≡ x
-invalid-config x g = refl
+invalid-config x g = grind
 pub stale : (x : Epoch) (g s : ℕ) → s ≤ x.sequence → step x (Snapshot g s true) ≡ x
 stale x g s old = grind
 pub progress : (x : Epoch) (e : Event) →

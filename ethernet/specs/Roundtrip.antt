@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, not,
-    take, true, ℕ, ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+    take, true, ℕ, ⊤, inl, inr, ◌⊎◌, ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from Rattle.ethernet.types use Frame
 from Rattle.ethernet.specs use
     Bytes, Valid, ValidTag, allowed, body, finish, parse, parse_body, serialize,
@@ -9,9 +9,10 @@ from Rattle.ethernet.specs use
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb-eq-true_iff, ltb-eq-false_iff
 from native.List use
-    drop_left, get_or, get_or-drop, length-append, length-drop, take_left, take-append-drop
+    drop_left, get_or, get_or-drop, get_or-take, get_or-eq_default, length-take,
+    length-take_of_le, length-append, length-drop, take_left, take-append-drop
 from std.Option use none-ne-some, some-injective
-from std.Path use ap, refl, sym, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 -- Frames to wire and back.
 tag_accepted : (t : Option ℕ) → ValidTag t → tag_ok t ≡ true
@@ -152,3 +153,82 @@ wire_roundtrip xs f bytes hit =
     let enough : 2 ≤ length remainder = omega (length-drop 6 xs, length-drop 6 rest) in
     let result = restore_body d s remainder f (tail_bytes 6 rest (tail_bytes 6 xs bytes)) enough found in
     result ∙ ap (λ r. Some (d ++ r)) (take-append-drop 6 rest) ∙ ap Some (take-append-drop 6 xs)
+
+-- Parsing establishes all width and shape premises of frame_roundtrip.
+prefix_bytes : (n : ℕ) (xs : List ℕ) → Bytes xs → Bytes (take n xs)
+prefix_bytes n xs bytes i =
+    let cases : (i < n) ⊎ (n ≤ i) = omega in
+    elim cases [
+        inl lt ↦ rw (get_or-take n xs i 0 lt) (bytes i)
+      | inr ge ↦
+        let outside : length (take n xs) ≤ i = omega (length-take n xs) in
+        rw (get_or-eq_default (take n xs) 0 outside) omega
+    ]
+
+word_width : (xs : List ℕ) → Bytes xs → word xs < 65536
+word_width xs bytes = omega (bytes 0, bytes 1)
+
+abbrev TagWidth : Option ℕ → Type 0
+TagWidth None = ⊤
+TagWidth (Some t) = t < 65536
+
+valid_tag : (t : Option ℕ) → TagWidth t → tag_ok t ≡ true → ValidTag t
+valid_tag None width ok = tt
+valid_tag (Some t) width ok = (width, grind_qf)
+
+abbrev Mac : List ℕ → Type 0
+Mac a = (length a ≡ 6) × Bytes a
+
+valid_fields : (d s : List ℕ) (t : Option ℕ) (e : ℕ) (p : List ℕ) (f : Frame) →
+    Mac d → Mac s → TagWidth t → e < 65536 → Bytes p → finish d s t e p ≡ Some f → Valid f
+valid_fields d s t e p f dst src tag_width type_width payload hit =
+    let original : Frame = record { dst = d; src = s; tci = t; ethertype = e; payload = p; } in
+    let ok : allowed t e (length p) ≡ true = grind_qf only hit in
+    let same = some-injective original f (ap (λ b. cond b (Some original) None) (sym ok) ∙ hit) in
+    let result : Valid original = record {
+        dst_length = dst.0;
+        src_length = src.0;
+        dst_bytes = dst.1;
+        src_bytes = src.1;
+        tag = valid_tag t tag_width (grind_qf only ok);
+        width = type_width;
+        ethernet_ii = grind_qf only ok;
+        no_vlan = grind_qf only ok;
+        no_provider = grind_qf only ok;
+        payload_bytes = payload;
+        size = grind_qf only ok;
+    } in
+    subst Valid same result
+
+valid_body : (d s xs : List ℕ) (f : Frame) → Mac d → Mac s → Bytes xs →
+    parse_body d s xs ≡ Some f → Valid f
+valid_body d s xs f dst src bytes hit = select (eqb (word xs) 33024) hit
+  where
+    select : (b : Bool) →
+        cond b (tagged d s (drop 2 xs)) (finish d s None (word xs) (drop 2 xs)) ≡ Some f → Valid f
+    select false h =
+        valid_fields d s None (word xs) (drop 2 xs) f dst src tt
+            (word_width xs bytes) (tail_bytes 2 xs bytes) h
+    select true h =
+        let tc = drop 2 xs in
+        let inner = drop 2 tc in
+        let p = drop 2 inner in
+        let tc_bytes = tail_bytes 2 xs bytes in
+        let inner_bytes = tail_bytes 2 tc tc_bytes in
+        let ready = passed (length tc) 4 (finish d s (Some (word tc)) (word inner) p) f h in
+        valid_fields d s (Some (word tc)) (word inner) p f dst src
+            (word_width tc tc_bytes) (word_width inner inner_bytes)
+            (tail_bytes 2 inner inner_bytes) ready.1
+
+pub parsed-valid : (xs : List ℕ) (f : Frame) → Bytes xs → parse xs ≡ Some f → Valid f
+parsed-valid xs f bytes hit =
+    let rest = drop 6 xs in
+    let d = take 6 xs in
+    let s = take 6 rest in
+    let rest_bytes = tail_bytes 6 xs bytes in
+    let (size, found) = passed (length xs) 14 (parse_body d s (drop 6 rest)) f hit in
+    let enough : 6 ≤ length rest = omega (length-drop 6 xs) in
+    valid_body d s (drop 6 rest) f
+        (length-take_of_le 6 xs omega, prefix_bytes 6 xs bytes)
+        (length-take_of_le 6 rest enough, prefix_bytes 6 rest rest_bytes)
+        (tail_bytes 6 rest rest_bytes) found

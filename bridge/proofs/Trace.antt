@@ -124,3 +124,38 @@ reachable prefix = (trace b.initial prefix initial).0
 pub deterministic : (s : State) (x : Option (List ℕ)) (e : Event) (a b2 : State × Outcome) →
     b.step s x e ≡ a → b.step s x e ≡ b2 → a ≡ b2
 deterministic _ _ _ _ _ left right = sym left ∙ right
+
+-- Each real event has exactly the time and generation behaviour of its
+-- projection. An inconsistent envelope maps to a no-op Receive.
+abbrev pub project : State → law.Epoch
+project s = record { generation = s.generation; sequence = s.sequence; tick = s.now; }
+
+abbrev pub action : State → Option (List ℕ) → Event → law.Event
+action _ (Some _) _ = law.Receive
+action _ None (Receive _) = law.Receive
+action _ None (ApplyConfig g c) = law.Apply g (ports.valid c)
+action _ None (AdvanceTime n) = law.Advance n
+action s None (UpdateSTP g seq ls) = law.Snapshot g seq (ports.valid_links s.cfg ls)
+
+pub projection : (s : State) (x : Option (List ℕ)) (e : Event) →
+    project (b.step s x e).0 ≡ law.step (project s) (action s x e)
+projection s (Some bs) (Receive id) =
+    split (eth.parse bs) (λ bad. rw bad refl)
+        λ f frame. rw frame (split (b.ingress s.cfg id) (λ miss. rw miss refl) λ i ok. rw ok refl)
+projection s (Some _) (ApplyConfig _ _) = refl
+projection s (Some _) (AdvanceTime _) = refl
+projection s (Some _) (UpdateSTP _ _ _) = refl
+projection s None (Receive _) = refl
+projection s None (ApplyConfig g c) =
+    by_bool (law.change s.generation g && ports.valid c) (λ ok. rw ok refl) λ no. rw no refl
+projection s None (AdvanceTime n) =
+    by_bool (leb s.now n) (λ ok. rw ok refl) λ no. rw no refl
+projection s None (UpdateSTP g seq ls) =
+    by_bool (not (eqb s.generation 0) && law.update s.generation s.sequence g seq && ports.valid_links s.cfg ls)
+        (λ ok. rw ok refl) λ no. rw no refl
+
+pub ordered-ports : (s : State) → Inv s → ports.ordered 0 s.cfg.ports ≡ true
+ordered-ports s ok =
+    by_bool (eqb s.generation 0)
+      (λ zeroed. rw (ok.1 (grind_qf only zeroed)) refl)
+      λ live. grind_qf only (ok.2 live)
