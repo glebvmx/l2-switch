@@ -125,6 +125,22 @@ Discarding advances to Learning and reloads the delay. Learning advances to Forw
 
 The controller supplies coherent observations, the effective delay, and current protocol flags. It must invalidate old Agreements and observations on topology or configuration changes. Readiness to send Agreement from `synchronize` cannot establish receipt of Agreement. To run another step, advance the original timer snapshot over the same interval once, carry the returned target delay into that result and confirm the actual state. The model does not commit port states, schedule protocol actions or modify `bridge::step`.
 
+## Topology change signals
+
+`rstp::tc_step(bridge, rows, seconds, input)` models rapid signalling for one port. It uses the timer and notification rules in [IEEE 802.1D-2004 §§17.21.7 and 17.31](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). It first expires timers and reselects roles exactly as `advance_time` does. The observation must match the full Port ID and resulting role, have completed selection and have no pending update. Forwarding without learning, Hello Time below 256 units, a missing port or a bad snapshot rejects the calculation.
+
+This profile waits for **observed** forwarding. The active set consists of non-edge Root and Designated ports observed learning and forwarding. Inactive ports return no signals and a zero timer. This conservative reset and the use of confirmed state simplify the full topology change machine.
+
+| Event on an active port | Signal to other ports | Local effect |
+|---|---|---|
+| Entry from inactive | Propagate | Report detection, request new information and start an idle timer |
+| Fresh TC received from a peer | Propagate | Leave the countdown alone |
+| Propagation from another local port | None from this event | Start an idle timer and request new information only on start |
+
+Events in the same sample combine by union. A running `tc_while` keeps its post-tick value. Starting a timer sets it to the supplied effective Hello Time plus 256 units. For example, with a two-second Hello Time the initial countdown is 768. A propagated event one second later leaves 512. A new propagation after two more seconds starts another 768. The TC indication for transmission is a positive countdown. `new_info` is a request for this step, so the controller must preserve any pending transmission separately.
+
+Initialize `was_active` to false for a new port. Carry the returned `active` bit and timer for the same port and generation. When evaluating multiple ports, use the same starting snapshot and elapsed interval for all queries, then update each target timer in the once-advanced snapshot. The controller supplies trusted edge status and fresh, single-use receipt and propagation events. A TC bit in stored priority information does not count as a receipt. The controller must invalidate stale events and associate local propagation with a different source port. This step does not select flush targets, clear the FDB, process legacy TCN or acknowledgments, or send BPDUs.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

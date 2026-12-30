@@ -32,6 +32,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 12 | fields of opcode 11, target port ID 2, list of observations | Check one Proposal round |
 | 13 | bridge ID 8, elapsed seconds 4, list of (enabled flag, advertisement, timers) | Expire messages and select roles |
 | 14 | fields of opcode 13, observation, delay 2, sync flag, disputed flag, reRoot flag, rapid flag, agreed flag | Request one port transition |
+| 15 | fields of opcode 13, observation, Hello Time 2, edge flag, wasActive flag, received flag, propagated flag | Inspect one rapid topology change step |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -139,3 +140,15 @@ On success the ordinary positive header has zero forwarding outputs. The
 six bytes that follow give the elected role (one byte, opcode 11 codes),
 requested phase (one byte, 0 Discarding, 1 Learning, 2 Forwarding) and
 next fdWhile (four bytes). No clocks or link states are committed.
+
+Opcode 15 uses the same timed snapshot as opcode 13. Supply the confirmed
+observation after expiry, Hello Time in 1/256 second units and the four
+[topology change inputs](../DESIGN.md#topology-change-signals). The last two
+flags represent a fresh TC from the wire and propagation from another local
+port respectively. A malformed envelope, role code or flag returns byte 2.
+Invalid snapshots, missing targets, stale roles, unstable selection,
+forwarding without learning or Hello Time below 256 yield a negative header.
+
+On success the positive header with zero outputs is followed by four flags
+in order (active, detected, propagate, newInfo) and the next tcWhile (4 bytes).
+The caller carries active into wasActive. No bridge state changes.

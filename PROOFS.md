@@ -136,6 +136,19 @@ The [AnTT theorems](rstp/specs/Transitions.antt) cover a [single non-edge port r
 
 The [driver test](harness/transitions_test.go) covers all 40,960 combinations of five elected roles and thirteen binary inputs on one fixture, plus delay boundaries, stale roles, malformed requests and port count limits. Timing, observations and protocol flags are controller inputs. The proof does not establish their freshness, actual actuation, conformance of a complete RSTP state machine or network-wide loop freedom.
 
+## RSTP topology change signals
+
+The [AnTT theorems](rstp/specs/TopologyChange.antt) cover one [rapid signalling step](DESIGN.md#topology-change-signals) on confirmed port state.
+
+| Property | Checked result |
+|---|---|
+| Snapshot and target | `checked` ties a successful result to the selected role and timer at the same position after expiry and to a stable observation. `complete` gives the exact result for a matching original row, successful election and valid controls. |
+| Local detection | `detection` requires entry on a non-edge Root or Designated port with observed learning and forwarding. `entry` gives detection, propagation, a new information request and a positive timer. |
+| Repeated events | `steady` excludes repeated local detection, propagates exactly fresh receipts and requests new information only for propagation onto an idle timer. `inactive` clears all signals and the countdown. |
+| Timer | `running` preserves a positive remainder on an active port. `reload` gives the exact conditions for starting an expired timer and the Hello Time plus one second duration. |
+
+The [driver test](harness/topology_change_test.go) checks 2,560 combinations of five roles and nine binary inputs, a sequence with feedback, simultaneous expiry, malformed requests and port limits. The controller supplies the previous active bit, current observations, edge status, event provenance and Hello Time. There is no proof of freshness, delivery, cross-port propagation, FDB flush selection or convergence.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
