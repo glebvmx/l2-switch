@@ -1,0 +1,103 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], length, true, false, ℕ, inl, inr, ◌⊎◌,
+    ◌%◌, ◌/◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Prim.Native.Nat use zero, suc
+from Rattle.bpdu.types use Bpdu
+from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort,
+    Alternate, Backup, Observed, Selection, SyncPlan
+from Rattle.rstp.specs use role_id, proposal, aligned, offered, confirmed, must_discard,
+    requests, quiet, select_roles, synchronize
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use ap, refl
+
+same : (r s : LocalRole) → role_id r ≡ role_id s → r ≡ s
+same Disabled s eq = grind_qf
+same RootPort s eq = grind_qf
+same DesignatedPort s eq = grind_qf
+same Alternate s eq = grind_qf
+same Backup s eq = grind_qf
+
+-- No acceptance with partial, stale-role or misordered observations.
+pub coverage : (ps : List PortInfo) (rs : List LocalRole) (os : List Observed) →
+    aligned ps rs os ≡ true → length ps ≡ length os
+coverage [] [] [] ok = refl
+coverage [] [] (_ ∷ _) ok = absurd (grind_qf only ok)
+coverage [] (_ ∷ _) os ok = absurd (grind_qf only ok)
+coverage (_ ∷ _) [] os ok = absurd (grind_qf only ok)
+coverage (_ ∷ _) (_ ∷ _) [] ok = absurd (grind_qf only ok)
+coverage (p ∷ ps) (r ∷ rs) (o ∷ os) ok = ap suc (coverage ps rs os (grind_qf only ok))
+
+pub observed : (ps : List PortInfo) (rs : List LocalRole) (os : List Observed)
+    (i : ℕ) (o : Observed) → aligned ps rs os ≡ true → get_elem? os i ≡ Some o →
+    (p : PortInfo) × (get_elem? ps i ≡ Some p) × (p.local ≡ o.local)
+    × (get_elem? rs i ≡ Some o.role) × (o.selected ≡ true) × (o.updating ≡ false)
+observed ps rs [] i x ok at = absurd (grind_qf only at)
+observed [] [] (_ ∷ _) i x ok at = absurd (grind_qf only ok)
+observed [] (_ ∷ _) (_ ∷ _) i x ok at = absurd (grind_qf only ok)
+observed (_ ∷ _) [] (_ ∷ _) i x ok at = absurd (grind_qf only ok)
+observed (p ∷ ps) (r ∷ rs) (o ∷ os) zero x ok at =
+    (p, refl, grind_qf, ap Some (same r x.role (grind_qf only (ok, at))), grind_qf, grind_qf)
+observed (p ∷ ps) (r ∷ rs) (o ∷ os) (suc i) x ok at =
+    observed ps rs os i x (grind_qf only ok) at
+
+pub source : (b t : ℕ) (ps : List PortInfo) (rs : List LocalRole) → offered b t ps rs ≡ true →
+    (i : ℕ) × (p : PortInfo) × (r : LocalRole) × (get_elem? ps i ≡ Some p)
+    × (get_elem? rs i ≡ Some r) × (p.local ≡ t) × (proposal b p r ≡ true)
+source b t [] rs hit = absurd (grind_qf only hit)
+source b t (_ ∷ _) [] hit = absurd (grind_qf only hit)
+source b t (p ∷ ps) (r ∷ rs) hit = by_bool (offered b t ps rs)
+    (λ found. let w = source b t ps rs found in (suc w.0, w.1, w.2, w.3, w.4, w.5, w.6))
+    λ last. (0, p, r, refl, refl, grind_qf, grind_qf)
+
+pub remote : (b : ℕ) (p : PortInfo) (r : LocalRole) (m : Bpdu) →
+    proposal b p r ≡ true → p.info ≡ Some m →
+    ((r ≡ RootPort) ⊎ (r ≡ Alternate)) × (m.flags / 2 % 2 ≡ 1)
+    × (m.sender % 281474976710656 ≢ b % 281474976710656)
+remote b p r m hit msg = (grind_qf, grind_qf, grind_qf)
+
+pub pending : (os : List Observed) (i : ℕ) (o : Observed) → get_elem? os i ≡ Some o →
+    (get_elem? (requests os) i ≡ Some (must_discard o))
+    × (quiet os ≡ true → (o.role ≡ RootPort) ⊎ ((o.learning ≡ false) × (o.forwarding ≡ false)))
+pending [] i o at = absurd (grind_qf only at)
+pending (a ∷ os) zero o at = (grind_qf only at, λ all. grind_qf)
+pending (a ∷ os) (suc i) o at =
+    let tail = pending os i o at in
+    (tail.0, λ all. tail.1 (grind_qf only all))
+
+pub blocked : (os : List Observed) → quiet os ≡ false →
+    (i : ℕ) × (o : Observed) × (get_elem? os i ≡ Some o)
+    × (o.role ≢ RootPort) × ((o.learning ≡ true) ⊎ (o.forwarding ≡ true))
+    × (get_elem? (requests os) i ≡ Some true)
+blocked [] bad = absurd (grind_qf only bad)
+blocked (o ∷ os) bad = by_bool (must_discard o)
+    (λ here. (0, o, refl, grind_qf, grind_qf, ap Some here))
+    λ skip. let w = blocked os (grind_qf only (bad, skip)) in
+        (suc w.0, w.1, w.2, w.3, w.4, w.5)
+
+pub checked : (b t : ℕ) (ps : List PortInfo) (os : List Observed) (plan : SyncPlan) →
+    synchronize b t ps os ≡ Some plan →
+    (s : Selection) × (select_roles b ps ≡ Some s) × (aligned ps s.roles os ≡ true)
+    × (offered b t ps s.roles ≡ true) × (plan.ready ≡ quiet os) × (plan.discard ≡ requests os)
+checked b t ps os plan hit = cases (select_roles b ps) refl
+  where
+    cases : (x : Option Selection) → select_roles b ps ≡ x →
+        (s : Selection) × (select_roles b ps ≡ Some s) × (aligned ps s.roles os ≡ true)
+        × (offered b t ps s.roles ≡ true) × (plan.ready ≡ quiet os) × (plan.discard ≡ requests os)
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some s) ok = (s, ok, grind_qf, grind_qf, grind_qf, grind_qf)
+
+pub complete : (b t : ℕ) (ps : List PortInfo) (os : List Observed) (s : Selection) →
+    select_roles b ps ≡ Some s → confirmed b t ps s.roles os ≡ true →
+    synchronize b t ps os ≡ Some (record { ready = quiet os; discard = requests os; })
+complete b t ps os s hit ok = grind_qf only (hit, ok)
+
+pub safety : (b t : ℕ) (ps : List PortInfo) (os : List Observed) (plan : SyncPlan)
+    (i : ℕ) (o : Observed) → synchronize b t ps os ≡ Some plan →
+    plan.ready ≡ true → get_elem? os i ≡ Some o → o.role ≢ RootPort →
+    (o.learning ≡ false) × (o.forwarding ≡ false)
+safety b t ps os plan i o hit ready at other =
+    let all = (checked b t ps os plan hit).4 in
+    let safe = (pending os i o at).1 (grind_qf only (all, ready)) in
+    grind_qf only (safe, other)

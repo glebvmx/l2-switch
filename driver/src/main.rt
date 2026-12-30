@@ -161,6 +161,7 @@ enum Command<'a> {
     CompareRstp(Advertisement<'a>, Advertisement<'a>),
     SelectRoot(u64, Vec<Advertisement<'a>>),
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
+    Synchronize(u64, Vec<(bool, Advertisement<'a>)>, u16, Vec<rstp::Observed>),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -173,6 +174,30 @@ fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
 
 fn advertisement<'a>(input: &mut &'a [u8]) -> Option<Advertisement<'a>> {
     Some(Advertisement { local: short(input)?, cost: word(input)?, bytes: frame(input)? })
+}
+
+fn port_rows<'a>(input: &mut &'a [u8]) -> Option<Vec<(bool, Advertisement<'a>)>> {
+    let count = short(input)?;
+    if count > MAX_PORTS { return None; }
+    let mut rows = Vec::new();
+    for _i in 0..count { rows.push((flag(input)?, advertisement(input)?)); }
+    Some(rows)
+}
+
+fn observed(input: &mut &[u8]) -> Option<rstp::Observed> {
+    let local = short(input)?;
+    let role = match byte(input)? {
+        0 => rstp::LocalRole::Disabled,
+        1 => rstp::LocalRole::RootPort,
+        2 => rstp::LocalRole::DesignatedPort,
+        3 => rstp::LocalRole::Alternate,
+        4 => rstp::LocalRole::Backup,
+        _ => return None,
+    };
+    Some(rstp::Observed {
+        local, role, selected: flag(input)?, updating: flag(input)?,
+        learning: flag(input)?, forwarding: flag(input)?,
+    })
 }
 
 // Parse the full command before transferring ownership of the current state.
@@ -200,13 +225,16 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count { rows.push(advertisement(&mut input)?); }
             Command::SelectRoot(bridge, rows)
         }
-        11 => {
+        11 => Command::SelectRoles(wide(&mut input)?, port_rows(&mut input)?),
+        12 => {
             let bridge = wide(&mut input)?;
+            let rows = port_rows(&mut input)?;
+            let target = short(&mut input)?;
             let count = short(&mut input)?;
             if count > MAX_PORTS { return None; }
-            let mut rows = Vec::new();
-            for _i in 0..count { rows.push((flag(&mut input)?, advertisement(&mut input)?)); }
-            Command::SelectRoles(bridge, rows)
+            let mut obs = Vec::new();
+            for _i in 0..count { obs.push(observed(&mut input)?); }
+            Command::Synchronize(bridge, rows, target, obs)
         }
         _ => return None,
     };
@@ -352,30 +380,38 @@ fn select_root(state: &State, bridge: u64, rows: &[Advertisement<'_>]) -> Vec<u8
     out
 }
 
-fn select_roles(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)]) -> Vec<u8> {
+fn port_info(rows: &[(bool, Advertisement<'_>)]) -> Option<Vec<rstp::PortInfo>> {
     let mut ports = Vec::new();
     for row in rows {
         let a = &row.1;
         let info = if a.bytes.is_empty() {
             None
         } else {
-            let Some(b) = rstp::decode(a.bytes) else { return header(state, false, 0); };
-            Some(b)
+            Some(rstp::decode(a.bytes)?)
         };
         ports.push(rstp::PortInfo { local: a.local, enabled: row.0, cost: a.cost, info });
     }
+    Some(ports)
+}
+
+fn select_roles(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)]) -> Vec<u8> {
+    let Some(ports) = port_info(rows) else { return header(state, false, 0); };
     let Some(choice) = rstp::select_roles(bridge, ports.as_slice()) else { return header(state, false, 0); };
     let mut out = header(state, true, 0);
     report_vector(&mut out, choice.root);
-    for &role in choice.roles.as_slice() {
-        out.push(match role {
-            rstp::LocalRole::Disabled => 0,
-            rstp::LocalRole::RootPort => 1,
-            rstp::LocalRole::DesignatedPort => 2,
-            rstp::LocalRole::Alternate => 3,
-            rstp::LocalRole::Backup => 4,
-        });
-    }
+    for &role in choice.roles.as_slice() { out.push(rstp::role_id(role)); }
+    out
+}
+
+fn synchronize(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)], target: u16,
+    obs: &[rstp::Observed]) -> Vec<u8> {
+    let Some(ports) = port_info(rows) else { return header(state, false, 0); };
+    let Some(plan) = rstp::synchronize(bridge, target, ports.as_slice(), obs) else {
+        return header(state, false, 0);
+    };
+    let mut out = header(state, true, 0);
+    out.push(if plan.ready { 1 } else { 0 });
+    for &discard in plan.discard.as_slice() { out.push(if discard { 1 } else { 0 }); }
     out
 }
 
@@ -405,6 +441,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         }
         Command::SelectRoles(bridge, rows) => {
             let out = select_roles(&state, bridge, rows.as_slice());
+            return Some((state, out));
+        }
+        Command::Synchronize(bridge, rows, target, obs) => {
+            let out = synchronize(&state, bridge, rows.as_slice(), target, obs.as_slice());
             return Some((state, out));
         }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),

@@ -2,9 +2,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given
-from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles
-from RattleGenerated.Prelude use ◌≡◌, ◌++◌
+from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given, confirmed-given, synchronize-given
+from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles, aligned, offered, quiet, requests
+from RattleGenerated.Prelude use ◌≡◌, ◌++◌, ◌&&◌, ◌||◌
 
 abbrev pub select_root {𝓁} : select_root-given {𝓁, _}
 select_root = record {
@@ -23,4 +23,19 @@ project = record {
 abbrev pub select_roles {𝓁} : select_roles-given {𝓁, _}
 select_roles = record {
     loop-p = λ s. s.roles ++ roles s.bridge s.root s.p-iterator ≡ roles s.bridge s.root s.ports.now;
+}
+
+abbrev pub confirmed {𝓁} : confirmed-given {𝓁, _}
+confirmed = record {
+    loop-p = λ s.
+        (aligned s.p-iterator s.chosen.now s.rest.now ≡ aligned s.ports.now s.roles.now s.obs.now)
+        × ((s.seen || offered s.bridge s.target s.p-iterator s.chosen.now)
+            ≡ offered s.bridge s.target s.ports.now s.roles.now);
+}
+
+abbrev pub synchronize {𝓁} : synchronize-given {𝓁, _}
+synchronize = record {
+    loop-o = λ s.
+        (s.discard ++ requests s.o-iterator ≡ requests s.obs.now)
+        × ((s.ready && quiet s.o-iterator) ≡ quiet s.obs.now);
 }

@@ -101,6 +101,7 @@ func checkRSTP(t *testing.T, c *Client, state Response) {
 	checkPriorities(t, c, state, [36]byte(packet))
 	checkRoots(t, c, state, [36]byte(packet))
 	checkRoles(t, c, state, [36]byte(packet))
+	checkSync(t, c, state, [36]byte(packet))
 }
 
 // Network byte order lets the oracle compare the complete keys as strings

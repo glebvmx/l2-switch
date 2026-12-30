@@ -3,13 +3,15 @@ pub mod Roundtrip
 pub mod Priority
 pub mod RootChoice
 pub mod Roles
+pub mod Sync
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, length, leb, ltb, not, true, ℕ,
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, leb, ltb, not, true, ℕ,
     ◌&&◌, ◌||◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
 from Rattle.bpdu.types use Bpdu
 from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Root, Designated
 from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort, Alternate, Backup, Selection
+from Rattle.rstp.types use Observed, SyncPlan
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -172,4 +174,53 @@ select_roles b ps = elim (project ps) [
         None ↦ None
       | Some w ↦ Some (record { root = w; roles = roles b w ps; })
     ]
+]
+
+abbrev pub role_id : LocalRole → ℕ
+role_id Disabled = 0
+role_id RootPort = 1
+role_id DesignatedPort = 2
+role_id Alternate = 3
+role_id Backup = 4
+
+abbrev pub proposal : ℕ → PortInfo → LocalRole → Bool
+proposal b p r = elim p.info [
+    None ↦ false
+  | Some m ↦ (eqb (role_id r) 1 || eqb (role_id r) 3) &&
+        eqb (m.flags / 2 % 2) 1 && not (reflected b (received p m))
+]
+
+abbrev pub aligned : List PortInfo → List LocalRole → List Observed → Bool
+aligned [] [] [] = true
+aligned [] [] (_ ∷ _) = false
+aligned [] (_ ∷ _) _ = false
+aligned (_ ∷ _) [] _ = false
+aligned (_ ∷ _) (_ ∷ _) [] = false
+aligned (p ∷ ps) (r ∷ rs) (o ∷ os) = eqb p.local o.local && o.selected && not o.updating &&
+    eqb (role_id r) (role_id o.role) && aligned ps rs os
+
+abbrev pub offered : ℕ → ℕ → List PortInfo → List LocalRole → Bool
+offered b t [] _ = false
+offered b t (_ ∷ _) [] = false
+offered b t (p ∷ ps) (r ∷ rs) = (eqb p.local t && proposal b p r) || offered b t ps rs
+
+abbrev pub confirmed : ℕ → ℕ → List PortInfo → List LocalRole → List Observed → Bool
+confirmed b t ps rs os = aligned ps rs os && offered b t ps rs
+
+abbrev pub must_discard : Observed → Bool
+must_discard o = not (eqb (role_id o.role) 1) && (o.learning || o.forwarding)
+
+abbrev pub requests : List Observed → List Bool
+requests [] = []
+requests (o ∷ os) = must_discard o ∷ requests os
+
+abbrev pub quiet : List Observed → Bool
+quiet [] = true
+quiet (o ∷ os) = not (must_discard o) && quiet os
+
+abbrev pub synchronize : ℕ → ℕ → List PortInfo → List Observed → Option SyncPlan
+synchronize b t ps os = elim (select_roles b ps) [
+    None ↦ None
+  | Some s ↦ cond (confirmed b t ps s.roles os)
+        (Some (record { ready = quiet os; discard = requests os; })) None
 ]

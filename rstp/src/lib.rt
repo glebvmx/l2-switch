@@ -221,3 +221,84 @@ pub fn select_roles(bridge: u64, ports: &[PortInfo]) -> Option<Selection>
     }
     Some(Selection { root, roles })
 }
+
+/// Actual port state, observed together with the controller's PortInfo rows.
+#[derive(Clone, Copy)]
+pub struct Observed {
+    pub local: u16,
+    pub role: LocalRole,
+    pub selected: bool,
+    pub updating: bool,
+    pub learning: bool,
+    pub forwarding: bool,
+}
+
+#[derive(Drop)]
+pub struct SyncPlan {
+    pub ready: bool,
+    pub discard: Vec<bool>,
+}
+
+/// Local snapshot encoding, independent of the two BPDU role bits.
+pub fn role_id(r: LocalRole) -> u8
+    ensures { result ≡ specs.role_id r }
+{
+    match r {
+        LocalRole::Disabled => 0,
+        LocalRole::RootPort => 1,
+        LocalRole::DesignatedPort => 2,
+        LocalRole::Alternate => 3,
+        LocalRole::Backup => 4,
+    }
+}
+
+fn proposal(bridge: u64, p: PortInfo, role: LocalRole) -> bool
+    ensures { result ≡ specs.proposal bridge p role }
+{
+    let Some(m) = p.info else { return false; };
+    let id = role_id(role);
+    (id == 1 || id == 3) && m.flags / 2 % 2 == 1
+        && m.sender % 281474976710656 != bridge % 281474976710656
+}
+
+fn confirmed(bridge: u64, target: u16, ports: &[PortInfo], roles: &[LocalRole], obs: &[Observed]) -> bool
+    ensures { result ≡ specs.confirmed bridge target ports.now roles.now obs.now }
+{
+    let mut rest = obs;
+    let mut chosen = roles;
+    let mut seen = false;
+    for &p in ports {
+        let Some((o, tail)) = rest.split_first() else { return false; };
+        let Some((r, more)) = chosen.split_first() else { return false; };
+        if p.local != o.local || !o.selected || o.updating || role_id(*r) != role_id(o.role) {
+            return false;
+        }
+        if p.local == target && proposal(bridge, p, *r) { seen = true; }
+        rest = tail;
+        chosen = more;
+    }
+    seen && rest.is_empty() && chosen.is_empty()
+}
+
+fn must_discard(o: Observed) -> bool
+    ensures { result ≡ specs.must_discard o }
+{
+    role_id(o.role) != 1 && (o.learning || o.forwarding)
+}
+
+/// Conservative point-to-point Proposal round. Recheck after actual discard
+/// completion. The plan neither sends an Agreement nor changes bridge state.
+pub fn synchronize(bridge: u64, target: u16, ports: &[PortInfo], obs: &[Observed]) -> Option<SyncPlan>
+    ensures { result ≡ specs.synchronize bridge target ports.now obs.now }
+{
+    let choice = select_roles(bridge, ports)?;
+    if !confirmed(bridge, target, ports, choice.roles.as_slice(), obs) { return None; }
+    let mut discard = Vec::new();
+    let mut ready = true;
+    for &o in obs {
+        let pending = must_discard(o);
+        discard.push(pending);
+        if pending { ready = false; }
+    }
+    Some(SyncPlan { ready, discard })
+}
