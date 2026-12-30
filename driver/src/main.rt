@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: Apache-2.0
+//! One persistent bridge per process. See driver/PROTOCOL.md.
+#![targets("x86_64-linux")]
+
+use std::io;
+use bridge::{Event, Outcome, State, init, step};
+use ports::{Config, Link, Port};
+use policy::{Action, Policy, Rule};
+use rattle_net_acl::Rule as IpRule;
+use vlan::Vlan;
+
+const MAX_BODY: usize = 4194304;
+const MAX_PORTS: u16 = 256;
+const MAX_LIST: u16 = 4096;
+
+fn chunk<const N: usize>(input: &mut &[u8]) -> Option<[u8; N]> {
+    let (front, rest) = input.split_first_chunk::<N>()?;
+    *input = rest;
+    Some(*front)
+}
+
+fn byte(input: &mut &[u8]) -> Option<u8> {
+    let [a] = chunk::<1>(input)?;
+    Some(a)
+}
+
+fn short(input: &mut &[u8]) -> Option<u16> {
+    Some(u16::from_be_bytes(chunk::<2>(input)?))
+}
+
+fn word(input: &mut &[u8]) -> Option<u32> {
+    Some(u32::from_be_bytes(chunk::<4>(input)?))
+}
+
+fn wide(input: &mut &[u8]) -> Option<u64> {
+    Some(u64::from_be_bytes(chunk::<8>(input)?))
+}
+
+fn flag(input: &mut &[u8]) -> Option<bool> {
+    match byte(input)? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+fn optional(input: &mut &[u8]) -> Option<Option<u16>> {
+    if flag(input)? { Some(Some(short(input)?)) } else { Some(None) }
+}
+
+fn mac(input: &mut &[u8]) -> Option<Option<[u8; 6]>> {
+    if flag(input)? { Some(Some(chunk::<6>(input)?)) } else { Some(None) }
+}
+
+fn rules(input: &mut &[u8]) -> Option<Option<Vec<Rule>>> {
+    let count = short(input)?;
+    if count == 65535 { return Some(None); }
+    if count > MAX_LIST { return None; }
+    let mut items = Vec::new();
+    for _i in 0..count {
+        let src = mac(input)?;
+        let dst = mac(input)?;
+        let vid = optional(input)?;
+        let ethertype = optional(input)?;
+        let action = match byte(input)? {
+            0 => Action::Deny,
+            1 => Action::Permit,
+            2 => Action::Ipv4,
+            _ => return None,
+        };
+        items.push(Rule { src, dst, vid, ethertype, action });
+    }
+    Some(Some(items))
+}
+
+fn ipv4(input: &mut &[u8]) -> Option<Option<Vec<IpRule>>> {
+    let count = short(input)?;
+    if count == 65535 { return Some(None); }
+    if count > MAX_LIST { return None; }
+    let mut items = Vec::new();
+    for _i in 0..count {
+        let src = word(input)?;
+        let dst = word(input)?;
+        let src_prefix = byte(input)?;
+        let dst_prefix = byte(input)?;
+        let protocol = byte(input)?;
+        let sport_lo = short(input)?;
+        let sport_hi = short(input)?;
+        let dport_lo = short(input)?;
+        let dport_hi = short(input)?;
+        let permit = flag(input)?;
+        items.push(IpRule {
+            src, dst, src_prefix, dst_prefix, protocol,
+            sport_lo, sport_hi, dport_lo, dport_hi, permit,
+        });
+    }
+    Some(Some(items))
+}
+
+fn policy(input: &mut &[u8]) -> Option<Policy> {
+    Some(Policy { rules: rules(input)?, ipv4: ipv4(input)? })
+}
+
+fn port(input: &mut &[u8]) -> Option<Port> {
+    let id = short(input)?;
+    let admin = flag(input)?;
+    let isolated = flag(input)?;
+    let hairpin = flag(input)?;
+    let trunk = flag(input)?;
+    let pvid = optional(input)?;
+    let count = short(input)?;
+    if count > MAX_LIST { return None; }
+    let mut allowed = Vec::new();
+    for _i in 0..count {
+        allowed.push(short(input)?);
+    }
+    let vlan = Vlan { trunk, pvid, allowed };
+    let ingress = policy(input)?;
+    let egress = policy(input)?;
+    Some(Port { id, admin, isolated, hairpin, vlan, ingress, egress })
+}
+
+fn config(input: &mut &[u8]) -> Option<Config> {
+    let capacity = word(input)? as usize;
+    let ttl = wide(input)?;
+    let count = short(input)?;
+    if count > MAX_PORTS { return None; }
+    let mut ports = Vec::new();
+    for _i in 0..count {
+        ports.push(port(input)?);
+    }
+    Some(Config { ports, capacity, ttl })
+}
+
+fn links(input: &mut &[u8]) -> Option<Vec<Link>> {
+    let count = short(input)?;
+    if count > MAX_PORTS { return None; }
+    let mut items = Vec::new();
+    for _i in 0..count {
+        items.push(Link { id: short(input)?, mode: byte(input)?, blocked: flag(input)? });
+    }
+    Some(items)
+}
+
+#[derive(Drop)]
+enum Command<'a> {
+    Reset,
+    Control(Event),
+    Receive(u16, &'a [u8]),
+    Snapshot,
+    Replay(u32, u16, &'a [u8]),
+}
+
+fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let size = short(input)? as usize;
+    if size > 4096 || size > input.len() { return None; }
+    let (bytes, rest) = input.split_at(size);
+    *input = rest;
+    Some(bytes)
+}
+
+// Parse the full command before transferring ownership of the current state.
+fn request(mut input: &[u8]) -> Option<Command<'_>> {
+    let command = match byte(&mut input)? {
+        0 => Command::Reset,
+        1 => Command::Control(Event::ApplyConfig(wide(&mut input)?, config(&mut input)?)),
+        2 => Command::Control(Event::AdvanceTime(wide(&mut input)?)),
+        3 => Command::Control(Event::UpdateSTP(wide(&mut input)?, wide(&mut input)?, links(&mut input)?)),
+        4 => Command::Receive(short(&mut input)?, frame(&mut input)?),
+        5 => Command::Snapshot,
+        6 => {
+            let count = word(&mut input)?;
+            if count == 0 || count > 1000000 { return None; }
+            Command::Replay(count, short(&mut input)?, frame(&mut input)?)
+        }
+        _ => return None,
+    };
+    if !input.is_empty() { return None; }
+    Some(command)
+}
+
+fn header(state: &State, accepted: bool, count: u16) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(if accepted { 1 } else { 0 });
+    out.extend_from_bytes(&state.generation.to_be_bytes());
+    out.extend_from_bytes(&state.sequence.to_be_bytes());
+    out.extend_from_bytes(&state.now.to_be_bytes());
+    out.extend_from_bytes(&count.to_be_bytes());
+    out
+}
+
+fn response(state: &State, outcome: Outcome) -> Option<Vec<u8>> {
+    let count = outcome.outputs.len();
+    if count > 255 { return None; }
+    let mut out = header(state, outcome.accepted, count as u16);
+    for tx in &outcome.outputs {
+        let size = tx.bytes.len();
+        if size < 14 || size > 1518 { return None; }
+        out.extend_from_bytes(&tx.port.to_be_bytes());
+        out.extend_from_bytes(&(size as u16).to_be_bytes());
+        out.extend_from_bytes(tx.bytes.as_slice());
+    }
+    Some(out)
+}
+
+fn snapshot(state: &State) -> Option<Vec<u8>> {
+    let count = state.db.entries.len();
+    if count > 65535 { return None; }
+    let mut out = header(state, true, 0);
+    out.extend_from_bytes(&(count as u32).to_be_bytes());
+    for entry in &state.db.entries {
+        out.extend_from_bytes(&entry.vid.to_be_bytes());
+        out.extend_from_bytes(&entry.mac.to_be_bytes());
+        out.extend_from_bytes(&entry.port.to_be_bytes());
+        out.extend_from_bytes(&entry.seen.to_be_bytes());
+    }
+    Some(out)
+}
+
+fn mix(sum: u64, value: u64) -> u64 {
+    sum.wrapping_mul(31).wrapping_add(value)
+}
+
+fn replay(mut state: State, count: u32, port: u16, bytes: &[u8]) -> (State, Vec<u8>) {
+    let mut accepted = true;
+    let mut frames = 0u64;
+    let mut checksum = 0u64;
+    for _i in 0..count {
+        let (next, outcome) = step(state, Some(bytes), Event::Receive(port));
+        state = next;
+        if !outcome.accepted { accepted = false; }
+        for tx in &outcome.outputs {
+            frames = frames.wrapping_add(1);
+            checksum = mix(mix(checksum, tx.port as u64), tx.bytes.len() as u64);
+            for &x in &tx.bytes {
+                checksum = mix(checksum, x as u64);
+            }
+        }
+    }
+    let mut out = header(&state, accepted, 0);
+    out.extend_from_bytes(&frames.to_be_bytes());
+    out.extend_from_bytes(&checksum.to_be_bytes());
+    (state, out)
+}
+
+fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
+    let (next, result) = match command {
+        Command::Reset => {
+            let initial = init();
+            let out = header(&initial, true, 0);
+            return Some((initial, out));
+        }
+        Command::Snapshot => {
+            let out = snapshot(&state)?;
+            return Some((state, out));
+        }
+        Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
+        Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),
+        Command::Control(event) => step(state, None, event),
+    };
+    let out = response(&next, result)?;
+    Some((next, out))
+}
+
+// Return 1 for clean EOF before any bytes. A truncated record is an error.
+#[unconfined]
+fn read_full(mut bytes: &mut [u8]) -> u8 {
+    let mut eof = 1;
+    while bytes.len() > 0 {
+        let Ok(n) = io::read(0, bytes) else { return 2; };
+        if n == 0 { return eof; }
+        if n > bytes.len() { return 2; }
+        eof = 2;
+        bytes = bytes.split_at_mut(n).1;
+    }
+    0
+}
+
+#[unconfined]
+fn write_full(mut bytes: &[u8]) -> bool {
+    while bytes.len() > 0 {
+        let Ok(n) = io::write(1, bytes) else { return false; };
+        if n == 0 || n > bytes.len() { return false; }
+        bytes = &bytes[n..];
+    }
+    true
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut state = init();
+    loop {
+        let mut prefix = [0u8; 4];
+        match read_full(&mut prefix) {
+            0 => {}
+            1 => return 0,
+            _ => return 2,
+        }
+        let size = u32::from_be_bytes(prefix) as usize;
+        if size > MAX_BODY { return 2; }
+        let mut body = vec![0u8; size];
+        if read_full(&mut body) != 0 { return 2; }
+        let out = match request(body.as_slice()) {
+            None => vec![2u8],
+            Some(command) => {
+                let Some((next, reply)) = dispatch(state, command) else { return 2; };
+                state = next;
+                reply
+            }
+        };
+        if out.len() > MAX_BODY { return 2; }
+        if !write_full(&(out.len() as u32).to_be_bytes()) || !write_full(&out) {
+            return 2;
+        }
+    }
+}

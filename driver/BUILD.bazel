@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "driver",
+    logic = "//model:logic",
+    o3 = True,
+    deps = [
+        "//bridge:bridge",
+        "//policy:policy",
+        "//ports:ports",
+        "//vlan:vlan",
+        "@rattle//library/std",
+        "@rattle_net_acl//:rattle_net_acl",
+    ],
+)

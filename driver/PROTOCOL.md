@@ -1,0 +1,59 @@
+# Test stream
+
+One process owns one bridge, starting at `init()`. The caller sends a request on
+stdin and reads one reply on stdout before sending the next request. All integers
+are unsigned and big endian. Both directions use a four-byte body length followed
+by that many bytes. The length excludes its own four bytes and cannot exceed
+4 MiB. EOF between records terminates cleanly. A partial record, oversized body
+or failed I/O terminates the process with status 2. Do not retry an event after
+losing its reply. The transition may already have run.
+
+In the tables, a suffix gives a field's width in bytes. A flag occupies one byte,
+either 0 or 1. An optional field is a presence flag followed by the field only
+when present. Each list starts with its two-byte count. For each ACL list only,
+65535 means absent and zero means attached but empty.
+
+## Requests
+
+| Opcode (one byte) | Fields in wire order | Operation |
+|---|---|---|
+| 0 | none | Reset to the initial state |
+| 1 | expected generation 8, capacity 4, TTL 8, list of ports | Apply configuration |
+| 2 | tick 8 | Advance time |
+| 3 | generation 8, sequence 8, list of links | Apply an STP snapshot |
+| 4 | ingress 2, length 2, Ethernet bytes | Receive |
+| 5 | none | Read the FDB |
+| 6 | count 4, ingress 2, length 2, Ethernet bytes | Replay the receive event 1–1,000,000 times |
+
+Frames exclude the FCS. Up to 4096 input bytes can be sent to exercise malformed
+inputs. Port and link lists carry up to 256 records, including an oversized
+candidate that the bridge can reject. Other lists carry up to 4096 entries each.
+The body size limit still applies.
+
+| Record | Fields in wire order |
+|---|---|
+| Port | ID 2, admin flag, isolated flag, hairpin flag, trunk flag, optional PVID 2, list of allowed VIDs 2 each, ingress ACL, egress ACL |
+| ACL | list of Ethernet rules, list of IPv4 rules |
+| Ethernet rule | optional source 6, optional destination 6, optional VID 2, optional EtherType 2, action 1 (0 deny, 1 permit, 2 delegate to IPv4) |
+| IPv4 rule | source 4, destination 4, source prefix 1, destination prefix 1, protocol 1, source low 2, source high 2, destination low 2, destination high 2, permit flag |
+| Link | ID 2, mode 1 (0 discarding, 1 learning, 2 forwarding), blocked flag |
+
+## Replies
+
+A fully received but malformed request, including one with trailing bytes,
+returns the single byte 2 and leaves the bridge untouched. Otherwise the body
+starts with the accepted flag, generation 8, sequence 8, tick 8 and a list of
+outputs. An output contains port 2, length 2, then 14–1518 Ethernet bytes.
+Only opcode 4 returns individual outputs. A rejected transition has an accepted
+flag of zero. Reset and snapshot return one.
+
+Opcode 5 appends a **four-byte** entry count, at most 65535, then the entries
+in FDB order. Each contains VID 2, MAC 8 (low 48 bits), port 2 and last seen 8.
+
+Opcode 6 appends output count 8 and checksum 8. The accepted flag is one if
+all iterations were accepted. Each iteration uses the preceding state and no
+tick intervenes. The checksum starts at zero. For every output in order,
+process the numeric port, numeric frame length and each frame byte by
+`sum = (31 * sum + value) mod 2^64`. This is a benchmark consistency check.
+Timing includes this calculation, the transitions and one exchange with the
+driver. No FDB snapshot is copied on this path.
