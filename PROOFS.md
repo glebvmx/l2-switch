@@ -37,4 +37,8 @@ Use an exclusive, clean Linux x86-64 AVX2 workspace with tools outside the repos
 - Use [Bazel 9.3.1](https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64) and the [pinned Go archive](https://github.com/glebvmx/rattler/blob/256d6d17c77efbc04f4a104b985e787e0773b542/docs/inputs/artifacts.tsv).
 - Keep the original source archives for [rattler-stp 0.1.0](https://github.com/glebvmx/rattler-stp/releases/tag/v0.1.0) and [rattle_net_acl 0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2). Later ACL Engine versions have separate version numbers.
 
-Run `EXPECTED_SHA=$(git rev-parse HEAD) bash ci/stand.sh` after verifying the commit. This initial check establishes input identity only.
+Run `EXPECTED_SHA=$(git rev-parse HEAD) bash ci/stand.sh` after verifying the commit. Provision the offline Bazel repository cache at `$STAND/verify/cache` and use a fresh output root on first use. The verifier compares the installed and Bazel-selected compiler bytes, checks the pinned theorem digests, compares the executable to its verdict and runs it. It then requires the false interval postcondition to fail at the expected goal. The result under `verify/evidence/` is specific to the selected commit. Preserve original results and check matching evidence before considering another run.
+
+### Integration control
+
+The [linked probe](probe/src/main.rt) checks the inclusive upper endpoint 443, its successor and the root chosen by a single bridge with no ports. The [negative fixture](tests/false_range/src/main.rt) claims that the upper endpoint is excluded. These clients test dependency compatibility. Neither proves a forwarding property. The eight identities in [the proof manifest](ci/proofs.sha256) cover the two top-level libraries and the probe. The binary verdict also checks its linked dependencies. The lock file starts from the published STP module's Bazel 9.3.1 resolution.

@@ -15,3 +15,10 @@ test "$(git -C "$stand/toolchain/tree" rev-parse HEAD)" = 3237c1496bb7566637d2ba
 git -C "$stand/toolchain/tree" diff --exit-code HEAD --
 test "$(git -C "$stand/toolchain/tree" ls-files --others)" = "$(printf "%s\n" rattle/build/cargo/release/antt rattle/build/rattle)"
 printf 'Verified inputs for %s, manifest %s\n' "$EXPECTED_SHA" "$(sha256sum < ci/inputs.sha256 | cut -d' ' -f1)"
+source ci/probe.sh
+cmp ci/proofs.sha256 "$out/proofs.sha256"
+(cd "$stand" && sha256sum --strict -c "$root/ci/inputs.sha256")
+bash ci/portable.sh
+test -z "$(git ls-files --others)"
+printf '%s proofs=%s\n' "$EXPECTED_SHA" "$(sha256sum < "$out/proofs.sha256" | cut -d' ' -f1)" >"$out/verified"
+cat "$out/verified"

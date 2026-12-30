@@ -13,3 +13,9 @@ awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {e
 for id in $(seq -w 1 16); do
     test "$(grep -c "^| P$id |" PROOFS.md)" = 1
 done
+# Defense in depth. Only the isolated run checks actual contracts and verdicts.
+if git grep -nE '(unproved(_tests)?|axioms?|proved|sliced)[[:space:]]*=' -- '*BUILD.bazel' ||
+   git grep -nE '^[[:space:]]*(pub[[:space:]]+)?axiom[[:space:]]' -- '*.antt'; then
+    echo 'Disallowed proof override' >&2
+    exit 1
+fi

@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Expected proof rejection. The upper endpoint belongs to the interval.
+#![total]
+fn main() -> u8
+    ensures { result ≡ 1 }
+{
+    if rattle_net_acl::port_in_range(443, 80, 443) { 0 } else { 1 }
+}

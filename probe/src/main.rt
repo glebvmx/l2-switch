@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Link both released libraries and check boundary behavior.
+#![total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    if !rattle_net_acl::port_in_range(443, 80, 443) { return 1; }
+    if rattle_net_acl::port_in_range(444, 80, 443) { return 2; }
+    match stp::winner(17, &[]) {
+        Ok(v) => if v.root == 17 && v.cost == 0 && v.local == 0 { 0 } else { 3 },
+        Err(_) => 4,
+    }
+}
