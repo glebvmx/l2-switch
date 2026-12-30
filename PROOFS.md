@@ -188,6 +188,19 @@ The [AnTT proofs](rstp/specs/Agreement.antt) cover the [request transition](DESI
 
 The [driver test](harness/pending_test.go) compares both takes and the complete residual snapshot. The guarantee follows one round through its returned states. External replay, actual link state, wire transmission and network convergence remain outside the proof.
 
+## Agreement frame
+
+The [AnTT proofs](rstp/specs/AgreementFrame.antt) compose [frame preparation](DESIGN.md#agreement-frame) with the request transition and existing codecs.
+
+| Property | Checked result |
+|---|---|
+| Request | `issued` extracts the exact successful take and both validation results. `complete` proves the converse. `skip` preserves the round on failure. `once` excludes a second frame even with different inputs. |
+| Advertisement | `fields` relates the decoded flags, identifiers, cost, source and timers to the request, confirmed observation and timer values. `port-state` checks target identity, selection, Root or quiet Alternate, and TC from the target row. |
+| Times | `clocks` checks the effective timer constraints, the local root case and remote age rounding on both sides of the half-second boundary. |
+| Wire | Given the six-byte source length and Rattler widths of bridge, target, elected root ID and cost, `wire` proves successful encoding, length 60 and recovery of the same frame by decoding. |
+
+The [Go oracle](harness/agreement_frame_test.go) compares the frame and residual state byte for byte. The proof assumes ordered controller events and fresh samples. It covers frame preparation without transmission, rate control or a network-wide convergence claim.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.

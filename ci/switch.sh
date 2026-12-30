@@ -50,6 +50,7 @@ grep -Fq 'RSTP arrival checked expiry, full IDs, final path overflow, 255 ports 
 grep -Fq 'RSTP fresh Proposal checked ignored captures, new roles, 256 flag cases and 255 ports' "$out/traces.log"
 grep -Fq 'RSTP pending Proposal checked discard, cancellation, 42 interval pairs and 256 polls' "$out/traces.log"
 grep -Fq 'RSTP Agreement checked early and repeated takes, Root, Alternate and final election' "$out/traces.log"
+grep -Fq 'RSTP Agreement frame checked Root, Alternate, self, age rounding, TC and rejection' "$out/traces.log"
 for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done

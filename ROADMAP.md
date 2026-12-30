@@ -24,6 +24,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Fresh Proposal](PROOFS.md#fresh-proposal) ties a synchronization plan to an accepted capture and the resulting roles. An ignored frame cannot start a new round.
   - [Pending Proposal](PROOFS.md#pending-proposal) tracks discard completion without replaying the arrival. Timer expiry and role changes can cancel the round.
   - [Agreement requests](PROOFS.md#agreement-request) consume a ready plan once and identify the receiving port and final elected root vector.
-  - Next, construct the outgoing Agreement BPDU from the request and consistent port and timer inputs. Check the advertised fields and round trip through the wire codec. Study network-wide loop freedom independently.
+  - [Agreement frames](PROOFS.md#agreement-frame) bind the advertised fields and timers to the selected root and confirmed transmitting port. The padded frame round trips through the codec.
+  - Next, model transmit eligibility for Agreement with `helloWhen`, `txCount` and the transmit hold count. Preserve the pending request when transmission is deferred and charge only the transmitting port on success. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

@@ -40,6 +40,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 20 | fields of opcode 19, list of observations | Check a new Proposal against the resulting roles |
 | 21 | fields of opcode 20, list of (additional seconds 4, list of observations) | Track one Proposal through discard completion |
 | 22 | fields of opcode 21 | Attempt Agreement before each poll and twice at the end |
+| 23 | fields of opcode 21, source MAC 6, one observation, Max Age 2, Hello Time 2, Forward Delay 2 | Prepare an Agreement frame |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -224,3 +225,12 @@ when present by the bridge ID (8 bytes), receiving Port ID (2 bytes) and
 elected root vector (24 bytes). The second flag must be zero. The remaining
 bytes follow opcode 21 after its header and describe the residual state.
 Taking a ready plan clears it. A pending plan keeps its discard mask.
+
+Opcode 23 takes the [Agreement frame](../DESIGN.md#agreement-frame) twice
+after the last sample. The extra observation confirms the transmitting port.
+The three configured times use ticks of 1/256 second. Envelope errors and
+failed polls follow opcode 21. After a positive header, a presence flag
+precedes the optional 60-byte frame without FCS. The next byte reports
+whether the second attempt succeeded and must be zero. The rest follows
+opcode 21 after its header. Invalid output parameters suppress the frame
+and leave the round unchanged. This query does not transmit.

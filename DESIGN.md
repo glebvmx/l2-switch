@@ -188,7 +188,27 @@ This profile cancels conservatively on **any** role change, including a change f
 
 The request carries the local bridge ID, full receiving Port ID and final elected root vector. For example, if a Proposal arrives on Alternate `0x8002` and the selected root port is `0xf001`, the request targets `0x8002`. The root vector retains `0xf001` in its local field.
 
-Taking a request advances no clocks. The controller must use current observations on a point-to-point link, discard a stale round before taking and serialize events. One request per round does not prevent replaying a capture in a new round or sending a request twice outside the model. Frame construction, transmission and retries remain external.
+Taking a request advances no clocks. The controller must use current observations on a point-to-point link, discard a stale round before taking and serialize events. One request per round does not prevent replaying a capture in a new round or sending a request twice outside the model.
+
+## Agreement frame
+
+Use `rstp::take_agreement_frame(round, tx)` when the controller needs a complete frame. It calls `take_agreement` internally. Calling the two functions in sequence would consume the request before building the frame. A successful take returns the closed round and an `RstFrame`. `encode_frame` produces 60 bytes including seven zero padding bytes and excluding FCS. Failed validation leaves the plan intact.
+
+The field mapping follows [IEEE 802.1D-2004 §§17.21.20 and 17.21.25](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038) for a synchronized port with Agreement set and Proposal clear.
+
+| Field | Source |
+|---|---|
+| Root ID and path cost | Final elected vector, with the metric already applied |
+| Sender and Port ID | Local bridge and full receiving Port ID from the request |
+| Source MAC | Nonzero individual address supplied by the controller |
+| Role, learning and forwarding | Confirmed transmitting port. Root may forward only while learning. Alternate must be quiet. |
+| TC | Positive `tc_while` on the transmitting port |
+| Message Age, Max Age, Forward Delay | Elected root port's stored BPDU with one second added to age and rounded half up. A local root uses age zero and local settings. |
+| Hello Time | Local setting for either election result |
+
+The extra observation must match the port and role with selection complete and no pending update. Supply it from the same current sample. The model cannot establish observation freshness or address ownership.
+
+This profile checks the effective advertised times in 1/256-second ticks. It allows Hello Time from 1 to 2 seconds, Max Age from 6 to 40 and Forward Delay from 4 to 30. Max Age must lie between twice (Hello Time + 1 second) and twice (Forward Delay − 1 second), inclusive. A rounded age at or above Max Age suppresses output even if reception retained the message. These checks cover the outgoing fields only. The controller still schedules transmission, enforces rate limits, handles retries and invalidates obsolete rounds.
 
 ## Port state transitions
 
