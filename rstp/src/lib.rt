@@ -765,3 +765,68 @@ pub fn receive_proposal(bridge: u64, rows: &[TimedPort], seconds: u32, target: u
     let plan = sync_plan(bridge, target, ports.as_slice(), d.choice.roles.as_slice(), obs);
     Some((d, plan))
 }
+
+/// A missing plan closes the round. A ready plan is also terminal.
+#[derive(Drop)]
+pub struct RoundState {
+    pub rows: Vec<TimedPort>,
+    pub choice: Selection,
+    pub plan: Option<SyncPlan>,
+}
+
+/// Only begin_round and poll_round construct the state used for a recheck.
+#[derive(Drop)]
+pub struct ProposalRound {
+    bridge: u64,
+    target: u16,
+    state: RoundState,
+}
+
+pub fn round_view<'a>(q: &'a ProposalRound) -> &'a RoundState
+    ensures { result.now ≡ q.now.state }
+{
+    &q.state
+}
+
+pub fn end_round(q: ProposalRound) -> RoundState
+    ensures { result ≡ q.state }
+{
+    q.state
+}
+
+pub fn begin_round(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16,
+    bytes: &[u8], obs: &[Observed]) -> Option<ProposalRound>
+    ensures { result ≡ specs.begin_round bridge rows.now seconds target bytes.now obs.now }
+{
+    let (d, plan) = receive_proposal(bridge, rows, seconds, target, bytes, obs)?;
+    let state = RoundState { rows: d.rows, choice: d.choice, plan };
+    Some(ProposalRound { bridge, target, state })
+}
+
+fn same_roles(before: &[LocalRole], after: &[LocalRole]) -> bool
+    ensures { result ≡ specs.same_roles before.now after.now }
+{
+    let mut rest = after;
+    for &r in before {
+        let Some((other, tail)) = rest.split_first() else { return false; };
+        if role_id(r) != role_id(*other) { return false; }
+        rest = tail;
+    }
+    rest.is_empty()
+}
+
+/// Consume only a pending round. Between checks the controller may complete
+/// discards and advance time, but must end the round on intervening events.
+pub fn poll_round(q: ProposalRound, seconds: u32, obs: &[Observed]) -> Option<ProposalRound>
+    ensures { result ≡ specs.poll_round q seconds obs.now }
+{
+    let Some(old) = q.state.plan else { return None; };
+    if old.ready { return None; }
+    let (rows, choice) = advance_time(q.bridge, q.state.rows.as_slice(), seconds)?;
+    let plan = if same_roles(q.state.choice.roles.as_slice(), choice.roles.as_slice()) {
+        let ports = snapshot(rows.as_slice());
+        sync_plan(q.bridge, q.target, ports.as_slice(), choice.roles.as_slice(), obs)
+    } else { None };
+    let state = RoundState { rows, choice, plan };
+    Some(ProposalRound { bridge: q.bridge, target: q.target, state })
+}

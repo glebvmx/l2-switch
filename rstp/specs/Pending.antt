@@ -1,0 +1,158 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], true, false, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌*◌, ◌+◌, ◌/◌, ◌%◌
+from Rattle.rstp.types use TimedPort, Selection, LocalRole, RootPort, ArrivalResult,
+    SyncPlan, Observed, ProposalRound, RstFrame
+from Rattle.rstp.specs use round, begin_round, waiting, recheck, same_roles, poll_round,
+    advance_time, snapshot, synchronize, receive_proposal, decode_frame
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.rstp.specs.Timers as timers
+use Rattle.rstp.specs.Sync as sync
+use Rattle.rstp.specs.Fresh as fresh
+
+pub terminal : (q : ProposalRound) (s : ℕ) (os : List Observed) →
+    waiting q ≡ false → poll_round q s os ≡ None
+terminal q s os closed = grind_qf only closed
+
+-- A waiting round must originate from the current accepted capture.
+pub start : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ) (os : List Observed)
+    (q : ProposalRound) → begin_round b xs s t bs os ≡ Some q → waiting q ≡ true →
+    (f : RstFrame) × (decode_frame bs ≡ Some f) × (f.bpdu.flags / 2 % 2 ≡ 1)
+    × (q.bridge ≡ b) × (q.target ≡ t)
+    × (i : ℕ) × (x : TimedPort) × (get_elem? q.state.rows i ≡ Some x)
+    × (x.port.local ≡ t) × (x.port.info ≡ Some f.bpdu)
+start b xs s t bs os q hit pending = cases (receive_proposal b xs s t bs os) refl
+  where
+    cases : (v : Option (ArrivalResult × Option SyncPlan)) → receive_proposal b xs s t bs os ≡ v →
+        (f : RstFrame) × (decode_frame bs ≡ Some f) × (f.bpdu.flags / 2 % 2 ≡ 1)
+        × (q.bridge ≡ b) × (q.target ≡ t)
+        × (i : ℕ) × (x : TimedPort) × (get_elem? q.state.rows i ≡ Some x)
+        × (x.port.local ≡ t) × (x.port.info ≡ Some f.bpdu)
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some (d, None)) skip = absurd (grind_qf only (hit, pending, skip))
+    cases (Some (d, Some p)) ok =
+        let w = fresh.source b xs s t bs os d p ok in
+        (w.0, w.1, w.2, grind_qf only (hit, ok), grind_qf only (hit, ok),
+            w.4, w.5, grind_qf only (hit, ok, w.7), w.8, w.9)
+
+equal : (xs ys : List LocalRole) → same_roles xs ys ≡ true → xs ≡ ys
+equal [] [] ok = refl
+equal [] (_ ∷ _) ok = absurd (grind_qf only ok)
+equal (_ ∷ _) [] ok = absurd (grind_qf only ok)
+equal (x ∷ xs) (y ∷ ys) ok = λ i.
+    sync.same x y (grind_qf only ok) i ∷ equal xs ys (grind_qf only ok) i
+
+pub checked : (q r : ProposalRound) (s : ℕ) (os : List Observed) →
+    poll_round q s os ≡ Some r →
+    (waiting q ≡ true) × (r.bridge ≡ q.bridge) × (r.target ≡ q.target)
+    × (advance_time q.bridge q.state.rows s ≡ Some (r.state.rows, r.state.choice))
+    × (r.state.plan ≡ recheck q r.state.rows r.state.choice os)
+checked q r s os hit =
+    (grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit)
+
+pub complete : (q : ProposalRound) (s : ℕ) (os : List Observed) (ys : List TimedPort) (c : Selection) →
+    waiting q ≡ true → advance_time q.bridge q.state.rows s ≡ Some (ys, c) →
+    poll_round q s os ≡ Some (round q.bridge q.target ys c (recheck q ys c os))
+complete q s os ys c pending step = grind_qf only (pending, step)
+
+pub changed : (q r : ProposalRound) (s : ℕ) (os : List Observed) →
+    poll_round q s os ≡ Some r → q.state.choice.roles ≢ r.state.choice.roles → r.state.plan ≡ None
+changed q r s os hit diff =
+    let w = checked q r s os hit in
+    let no : same_roles q.state.choice.roles r.state.choice.roles ≢ true =
+        λ yes. diff (equal q.state.choice.roles r.state.choice.roles yes) in
+    grind_qf only (no, w.4)
+
+pub current : (q r : ProposalRound) (s : ℕ) (os : List Observed) (p : SyncPlan) →
+    poll_round q s os ≡ Some r → r.state.plan ≡ Some p →
+    (q.state.choice.roles ≡ r.state.choice.roles)
+    × (synchronize q.bridge q.target (snapshot r.state.rows) os ≡ Some p)
+current q r s os p hit plan =
+    let w = checked q r s os hit in
+    let elected = (timers.reelect q.bridge q.state.rows s r.state.rows r.state.choice w.3).3 in
+    (equal q.state.choice.roles r.state.choice.roles (grind_qf only (w.4, plan)),
+        grind_qf only (w.4, plan, elected))
+
+-- Separate the last observation so the result can be tied to that sample.
+abbrev pub trace : ProposalRound → List (ℕ × List Observed) → ℕ → List Observed → Option ProposalRound
+trace q [] s os = poll_round q s os
+trace q (e ∷ es) s os = elim (poll_round q e.0 e.1) [ None ↦ None | Some a ↦ trace a es s os ]
+
+abbrev pub elapsed : List (ℕ × List Observed) → ℕ → ℕ
+elapsed [] s = s
+elapsed (e ∷ es) s = e.0 + elapsed es s
+
+first : (q r : ProposalRound) (e : ℕ × List Observed) (es : List (ℕ × List Observed))
+    (s : ℕ) (os : List Observed) → trace q (e ∷ es) s os ≡ Some r →
+    (a : ProposalRound) × (poll_round q e.0 e.1 ≡ Some a) × (trace a es s os ≡ Some r)
+first q r e es s os hit = cases (poll_round q e.0 e.1) refl
+  where
+    cases : (v : Option ProposalRound) → poll_round q e.0 e.1 ≡ v →
+        (a : ProposalRound) × (poll_round q e.0 e.1 ≡ Some a) × (trace a es s os ≡ Some r)
+    cases None miss = absurd (grind_qf only (miss, hit))
+    cases (Some a) ok = (a, ok, grind_qf only (hit, ok))
+
+pending-plan : (q : ProposalRound) → waiting q ≡ true →
+    (p : SyncPlan) × (q.state.plan ≡ Some p)
+pending-plan q wait = cases q.state.plan refl
+  where
+    cases : (v : Option SyncPlan) → q.state.plan ≡ v → (p : SyncPlan) × (q.state.plan ≡ Some p)
+    cases None miss = absurd (grind_qf only (miss, wait))
+    cases (Some p) ok = (p, ok)
+
+-- Any number of successful polls advances the original clocks by exactly
+-- the sum of the intervals. A surviving plan uses the final observations.
+pub sequence : (q r : ProposalRound) (es : List (ℕ × List Observed)) (s : ℕ) (os : List Observed) →
+    trace q es s os ≡ Some r →
+    (waiting q ≡ true)
+    × (advance_time q.bridge q.state.rows (elapsed es s) ≡ Some (r.state.rows, r.state.choice))
+    × ((p : SyncPlan) → r.state.plan ≡ Some p → (q.state.choice.roles ≡ r.state.choice.roles)
+        × (synchronize q.bridge q.target (snapshot r.state.rows) os ≡ Some p))
+sequence q r [] s os hit =
+    let w = checked q r s os hit in
+    (w.0, w.3, λ p. current q r s os p hit)
+sequence q r (e ∷ es) s os hit =
+    let a = first q r e es s os hit in
+    let w = checked q a.0 e.0 e.1 a.1 in
+    let tail = sequence a.0 r es s os a.2 in
+    let active = pending-plan a.0 tail.0 in
+    let same = (current q a.0 e.0 e.1 active.0 a.1 active.1).0 in
+    let step = timers.two-steps q.bridge q.state.rows a.0.state.rows r.state.rows
+        e.0 (elapsed es s) a.0.state.choice r.state.choice w.3 (grind_qf only (w.1, tail.1)) in
+    (w.0, step, λ p plan.
+        let last = tail.2 p plan in
+        (grind_qf only (same, last.0), grind_qf only (w.1, w.2, last.1)))
+
+pub live : (q r : ProposalRound) (es : List (ℕ × List Observed)) (s : ℕ) (os : List Observed)
+    (p : SyncPlan) → trace q es s os ≡ Some r → r.state.plan ≡ Some p →
+    (i : ℕ) × (x : TimedPort) × (get_elem? q.state.rows i ≡ Some x)
+    × (x.port.local ≡ q.target) × (elapsed es s * 256 < x.timers.rcvd_info_while)
+live q r es s os p hit plan =
+    let w = sequence q r es s os hit in
+    timers.proposal-live q.bridge q.target q.state.rows r.state.rows (elapsed es s)
+        r.state.choice os p w.1 (w.2 p plan).1
+
+pub safety : (q r : ProposalRound) (es : List (ℕ × List Observed)) (s : ℕ) (os : List Observed)
+    (p : SyncPlan) (i : ℕ) (o : Observed) → trace q es s os ≡ Some r → r.state.plan ≡ Some p →
+    p.ready ≡ true → get_elem? os i ≡ Some o → o.role ≢ RootPort →
+    (o.learning ≡ false) × (o.forwarding ≡ false)
+safety q r es s os p i o hit plan =
+    let w = sequence q r es s os hit in
+    sync.safety q.bridge q.target (snapshot r.state.rows) os p i o (w.2 p plan).1
+
+matching : (xs : List LocalRole) → same_roles xs xs ≡ true
+matching [] = refl
+matching (x ∷ xs) = grind_qf only (matching xs)
+
+-- A still-valid offer and matching observations suffice when the roles
+-- are unchanged, even if some unrelated stored information expired.
+pub resume : (q : ProposalRound) (s : ℕ) (os : List Observed)
+    (ys : List TimedPort) (c : Selection) (p : SyncPlan) →
+    waiting q ≡ true → advance_time q.bridge q.state.rows s ≡ Some (ys, c) →
+    q.state.choice.roles ≡ c.roles → synchronize q.bridge q.target (snapshot ys) os ≡ Some p →
+    poll_round q s os ≡ Some (round q.bridge q.target ys c (Some p))
+resume q s os ys c p pending step same plan =
+    let elected = (timers.reelect q.bridge q.state.rows s ys c step).3 in
+    let keep : recheck q ys c os ≡ Some p = grind_qf only (same, matching c.roles, elected, plan) in
+    grind_qf only (complete q s os ys c pending step, keep)

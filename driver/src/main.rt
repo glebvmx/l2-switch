@@ -158,6 +158,7 @@ enum TimerQuery<'a> {
     Targets(u16, Vec<rstp::TcInput>),
     Arrival(u16, &'a [u8]),
     Proposal(u16, &'a [u8], Vec<rstp::Observed>),
+    Round(u16, &'a [u8], Vec<rstp::Observed>, Vec<(u32, Vec<rstp::Observed>)>),
 }
 
 #[derive(Drop)]
@@ -270,7 +271,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             let target = short(&mut input)?;
             Command::Synchronize(bridge, rows, target, observations(&mut input)?)
         }
-        13 | 14 | 15 | 16 | 19 | 20 => {
+        13 | 14 | 15 | 16 | 19 | 20 | 21 => {
             let bridge = wide(&mut input)?;
             let seconds = word(&mut input)?;
             let count = short(&mut input)?;
@@ -296,6 +297,18 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 }
                 19 => TimerQuery::Arrival(short(&mut input)?, frame(&mut input)?),
                 20 => TimerQuery::Proposal(short(&mut input)?, frame(&mut input)?, observations(&mut input)?),
+                21 => {
+                    let target = short(&mut input)?;
+                    let bytes = frame(&mut input)?;
+                    let initial = observations(&mut input)?;
+                    let count = short(&mut input)?;
+                    if count > 256 { return None; }
+                    let mut polls = Vec::new();
+                    for _i in 0..count {
+                        polls.push((word(&mut input)?, observations(&mut input)?));
+                    }
+                    TimerQuery::Round(target, bytes, initial, polls)
+                }
                 _ => TimerQuery::Snapshot,
             };
             Command::TickRstp(bridge, seconds, rows, query)
@@ -540,10 +553,24 @@ fn report_row(out: &mut Vec<u8>, x: rstp::TimedPort) -> Option<()> {
 fn report_arrival(state: &State, d: rstp::ArrivalResult) -> Option<Vec<u8>> {
     let mut out = header(state, true, 0);
     out.push(action_id(d.action));
-    report_vector(&mut out, d.choice.root);
-    for &role in d.choice.roles.as_slice() { out.push(rstp::role_id(role)); }
-    for &x in d.rows.as_slice() { report_row(&mut out, x)?; }
+    report_timed(&mut out, &d.choice, d.rows.as_slice())?;
     Some(out)
+}
+
+fn report_timed(out: &mut Vec<u8>, choice: &rstp::Selection, rows: &[rstp::TimedPort]) -> Option<()> {
+    report_vector(out, choice.root);
+    for &role in choice.roles.as_slice() { out.push(rstp::role_id(role)); }
+    for &x in rows { report_row(out, x)?; }
+    Some(())
+}
+
+fn optional_plan(out: &mut Vec<u8>, plan: Option<rstp::SyncPlan>) {
+    if let Some(p) = plan {
+        out.push(1);
+        report_plan(out, p);
+    } else {
+        out.push(0);
+    }
 }
 
 fn tick_rstp(state: &State, bridge: u64, seconds: u32,
@@ -566,12 +593,24 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
             let Some((d, plan)) = rstp::receive_proposal(bridge, input.as_slice(), seconds, target,
                 bytes, obs.as_slice()) else { return header(state, false, 0); };
             let Some(mut out) = report_arrival(state, d) else { return header(state, false, 0); };
-            if let Some(p) = plan {
-                out.push(1);
-                report_plan(&mut out, p);
-            } else {
-                out.push(0);
+            optional_plan(&mut out, plan);
+            return out;
+        }
+        TimerQuery::Round(target, bytes, initial, polls) => {
+            let Some(mut q) = rstp::begin_round(bridge, input.as_slice(), seconds, target,
+                bytes, initial.as_slice()) else { return header(state, false, 0); };
+            for sample in polls.as_slice() {
+                let Some(next) = rstp::poll_round(q, sample.0, sample.1.as_slice()) else {
+                    return header(state, false, 0);
+                };
+                q = next;
             }
+            let mut out = header(state, true, 0);
+            let view = rstp::round_view(&q);
+            if report_timed(&mut out, &view.choice, view.rows.as_slice()).is_none() {
+                return header(state, false, 0);
+            }
+            optional_plan(&mut out, rstp::end_round(q).plan);
             return out;
         }
         TimerQuery::Targets(source, samples) => {

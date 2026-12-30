@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package harness
+
+import (
+	"slices"
+	"testing"
+)
+
+func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
+	t.Helper()
+	const bridge = uint64(0x9000020000000009)
+	type poll struct {
+		seconds uint32
+		obs     []observation
+	}
+	request := func(rows []clockRow, target int, frame []byte, initial []observation, polls ...poll) []byte {
+		e := encoder{buf: arrivalRequest(bridge, rows, 0, rows[target].local, frame)}
+		e.buf[0] = 21
+		appendObs := func(obs []observation) {
+			e.short(uint16(len(obs)))
+			for _, o := range obs {
+				o.appendTo(&e)
+			}
+		}
+		appendObs(initial)
+		e.short(uint16(len(polls)))
+		for _, p := range polls {
+			e.word(p.seconds)
+			appendObs(p.obs)
+		}
+		return e.buf
+	}
+	packet[4] = 0x0e
+	frame := rstFrame(packet)
+	a := clockRow{rolePort{advertisement{packet, 0xf001, 1}, true, true},
+		[9]uint32{511, 256, 257, 1536, 255, 512, 1024, 0xffffffff, 3}}
+	b, d := a, a
+	b.local, b.cost, b.values[3] = 0x8002, 2, 1
+	d.local, d.cost = 3, 3
+	rows := []clockRow{a, b, d}
+	quiet := []observation{{local: a.local, role: 1, selected: true, learn: true, forward: true},
+		{local: b.local, role: 3, selected: true}, {local: d.local, role: 3, selected: true}}
+	busy := slices.Clone(quiet)
+	busy[1].learn, busy[2].forward = true, true
+	part := slices.Clone(quiet)
+	part[2].forward = true
+
+	// The oracle refreshes just once, then advances by the sum of all
+	// intervals and independently sorts the resulting path keys.
+	check := func(input []clockRow, target int, mask []byte, polls ...poll) {
+		t.Helper()
+		var elapsed uint64
+		for _, p := range polls {
+			elapsed += uint64(p.seconds)
+		}
+		next := slices.Clone(input)
+		next[target] = next[target].after(0, frame, repeated)
+		ports := make([]rolePort, len(next))
+		for i, x := range next {
+			next[i] = x.after(uint32(min(elapsed, 0xffffffff)), nil, ignored)
+			ports[i] = next[i].rolePort
+		}
+		report := roleReport(bridge, ports)
+		if report == nil {
+			t.Fatal("invalid pending fixture")
+		}
+		want := rstpHeader(state, true)
+		want.buf = append(want.buf, report...)
+		for _, x := range next {
+			x.appendRow(&want)
+		}
+		want.flag(mask != nil)
+		if mask != nil {
+			want.flag(!slices.Contains(mask, 1))
+			want.buf = append(want.buf, mask...)
+		}
+		checkRSTPReply(t, c, request(input, target, frame, busy, polls...), want.buf)
+	}
+	ready := []byte{0, 0, 0}
+	check(rows, 1, []byte{0, 1, 1})
+	check(rows, 1, []byte{0, 0, 1}, poll{1, part})
+	check(rows, 1, ready, poll{1, part}, poll{1, quiet})
+	check(rows, 1, ready, poll{0, quiet})
+	check(rows, 1, ready, poll{5, quiet})
+	check(rows, 1, nil, poll{5, part}, poll{1, quiet})
+	check(rows, 1, nil, poll{1, part}, poll{0xffffffff, quiet})
+	for first := range 6 {
+		for last := range 7 {
+			var mask []byte
+			if first+last < 6 {
+				mask = ready
+			}
+			check(rows, 1, mask, poll{uint32(first), busy}, poll{uint32(last), quiet})
+		}
+	}
+
+	// A still-live Alternate becomes Root. Even accurate new observations
+	// cannot finish the round started under the old roles.
+	moved := slices.Clone(rows)
+	moved[0].values[3] = 256
+	changed := slices.Clone(quiet)
+	changed[0].role, changed[0].learn, changed[0].forward = 2, false, false
+	changed[1].role = 1
+	check(moved, 1, nil, poll{1, changed})
+	check(moved, 1, nil, poll{1, quiet})
+	// Only a neighbor changes role. The target is still Root.
+	neighbor := slices.Clone(quiet)
+	neighbor[1].role = 2
+	check(rows, 0, nil, poll{1, neighbor})
+	// An already Designated neighbor's inferior message can expire
+	// without changing any role or invalidating the Root's Proposal.
+	stable := slices.Clone(rows)
+	stable[1].pdu[5] = 0xa0
+	busy[1].role = 2
+	check(stable, 0, ready, poll{1, neighbor})
+	busy[1].role = 3
+	check(rows, 1, nil, poll{1, quiet[:2]})
+	for i := range quiet {
+		bad := slices.Clone(quiet)
+		bad[i].updating = true
+		check(rows, 1, nil, poll{0, bad})
+		bad[i] = quiet[i]
+		bad[i].local ^= 0x1000
+		check(rows, 1, nil, poll{0, bad})
+	}
+
+	// A terminal result cannot be polled again, even at zero elapsed time.
+	again := poll{0, quiet}
+	for _, req := range [][]byte{
+		request(rows, 1, frame, quiet, again),
+		request(rows, 1, frame[:52], busy, again),
+		request(rows, 1, frame, busy, again, again),
+		request(rows, 1, frame, busy, poll{6, quiet}, again),
+		request(moved, 1, frame, busy, poll{1, changed}, again),
+	} {
+		checkRSTPReply(t, c, req, rstpHeader(state, false).buf)
+	}
+	polls := make([]poll, 257)
+	for i := range polls {
+		polls[i] = poll{0, busy}
+	}
+	check(rows, 1, []byte{0, 1, 1}, polls[:256]...)
+	checkRSTPReply(t, c, request(rows, 1, frame, busy, polls...), []byte{2})
+	req := request(rows, 1, frame, busy, poll{1, quiet})
+	for n := range len(req) {
+		checkRSTPReply(t, c, req[:n], []byte{2})
+	}
+	checkRSTPReply(t, c, append(req, 0), []byte{2})
+	t.Log("RSTP pending Proposal checked discard, cancellation, 42 interval pairs and 256 polls")
+}

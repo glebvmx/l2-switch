@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use same_roles-given
+from Rattle.rstp.specs use same_roles as matching
 from Rattle.rstp.crate.given use find_timed-given, advance_others-given
 from Rattle.rstp.specs use find_timed as lookup, after_frame
 from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, tc_targets-given
@@ -101,4 +103,9 @@ advance_others = record {
         (clocks s.x-iterator ≡ clocks s.rows.now)
         × (s.next ++ after_frame s.x-iterator s.seconds s.target s.replacement
             ≡ after_frame s.rows.now s.seconds s.target s.replacement);
+}
+
+abbrev pub same_roles {𝓁} : same_roles-given {𝓁, _}
+same_roles = record {
+    loop-r = λ s. matching s.r-iterator s.rest.now ≡ matching s.before.now s.after.now;
 }

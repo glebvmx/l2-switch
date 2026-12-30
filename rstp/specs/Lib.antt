@@ -12,6 +12,7 @@ pub mod Framing
 pub mod Reception
 pub mod Arrival
 pub mod Fresh
+pub mod Pending
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -23,6 +24,7 @@ from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
 from Rattle.rstp.types use TcInput, TcSignal, RstFrame
 from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated, ArrivalResult
+from Rattle.rstp.types use RoundState, ProposalRound
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -516,3 +518,33 @@ abbrev pub receive_proposal : ℕ → List TimedPort → ℕ → ℕ → List �
 receive_proposal b xs s t bs os = elim (receive_frame b xs s t bs) [
     None ↦ None | Some d ↦ Some (d, fresh_plan b t d os)
 ]
+
+abbrev pub round : ℕ → ℕ → List TimedPort → Selection → Option SyncPlan → ProposalRound
+round b t xs c p = record {
+    bridge = b; target = t; state = record { rows = xs; choice = c; plan = p; };
+}
+
+abbrev pub begin_round : ℕ → List TimedPort → ℕ → ℕ → List ℕ → List Observed → Option ProposalRound
+begin_round b xs s t bs os = elim (receive_proposal b xs s t bs os) [
+    None ↦ None | Some result ↦ Some (round b t result.0.rows result.0.choice result.1)
+]
+
+abbrev pub same_roles : List LocalRole → List LocalRole → Bool
+same_roles [] [] = true
+same_roles [] (_ ∷ _) = false
+same_roles (_ ∷ _) [] = false
+same_roles (a ∷ xs) (b ∷ ys) = eqb (role_id a) (role_id b) && same_roles xs ys
+
+abbrev pub waiting : ProposalRound → Bool
+waiting q = elim q.state.plan [ None ↦ false | Some p ↦ not p.ready ]
+
+abbrev pub recheck : ProposalRound → List TimedPort → Selection → List Observed → Option SyncPlan
+recheck q ys c os = cond (same_roles q.state.choice.roles c.roles)
+    (sync_plan q.bridge q.target (snapshot ys) c.roles os) None
+
+abbrev pub poll_round : ProposalRound → ℕ → List Observed → Option ProposalRound
+poll_round q s os = cond (waiting q) (elim (advance_time q.bridge q.state.rows s) [
+    None ↦ None
+  | Some result ↦ Some (round q.bridge q.target result.0 result.1
+        (recheck q result.0 result.1 os))
+]) None

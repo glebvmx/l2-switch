@@ -12,7 +12,7 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from native.List use get_elem?
 from std.Path use ap, refl
 
-same : (r s : LocalRole) → role_id r ≡ role_id s → r ≡ s
+pub same : (r s : LocalRole) → role_id r ≡ role_id s → r ≡ s
 same Disabled s eq = grind_qf
 same RootPort s eq = grind_qf
 same DesignatedPort s eq = grind_qf
