@@ -14,6 +14,13 @@ type clockRow struct {
 	values [9]uint32
 }
 
+func (x clockRow) appendRow(e *encoder) {
+	x.appendPort(e)
+	for _, n := range x.values {
+		e.word(n)
+	}
+}
+
 func timerRequest(bridge uint64, rows []clockRow, seconds uint32) []byte {
 	var req encoder
 	req.octet(13)
@@ -21,10 +28,7 @@ func timerRequest(bridge uint64, rows []clockRow, seconds uint32) []byte {
 	req.word(seconds)
 	req.short(uint16(len(rows)))
 	for _, row := range rows {
-		row.appendPort(&req)
-		for _, v := range row.values {
-			req.word(v)
-		}
+		row.appendRow(&req)
 	}
 	return req.buf
 }

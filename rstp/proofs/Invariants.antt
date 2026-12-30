@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use find_timed-given, advance_others-given
+from Rattle.rstp.specs use find_timed as lookup, after_frame
 from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, tc_targets-given
 from Rattle.rstp.specs use tc_coherent as coherent, tc_origin as origin, tc_mask
 from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given, confirmed-given,
@@ -86,4 +88,17 @@ abbrev pub tc_targets {𝓁} : tc_targets-given {𝓁, _}
 tc_targets = record {
     loop-c = λ s. s.mask ++ tc_mask s.c-iterator s.source s.signal.propagate
         ≡ tc_mask s.inputs.now s.source s.signal.propagate;
+}
+
+abbrev pub find_timed {𝓁} : find_timed-given {𝓁, _}
+find_timed = record {
+    loop-x = λ s. lookup s.x-iterator s.target ≡ lookup s.rows.now s.target;
+}
+
+abbrev pub advance_others {𝓁} : advance_others-given {𝓁, _}
+advance_others = record {
+    loop-x = λ s.
+        (clocks s.x-iterator ≡ clocks s.rows.now)
+        × (s.next ++ after_frame s.x-iterator s.seconds s.target s.replacement
+            ≡ after_frame s.rows.now s.seconds s.target s.replacement);
 }

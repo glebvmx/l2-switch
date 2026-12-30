@@ -700,3 +700,48 @@ pub fn receive_info(row: TimedPort, seconds: u32, bytes: &[u8]) -> Option<(Timed
     next.timers.rcvd_info_while = info_lifetime(m);
     Some((next, action))
 }
+
+/// One complete result for a controller snapshot and one captured frame.
+#[derive(Drop)]
+pub struct ArrivalResult {
+    pub rows: Vec<TimedPort>,
+    pub choice: Selection,
+    pub action: RxAction,
+}
+
+fn find_timed(rows: &[TimedPort], target: u16) -> Option<TimedPort>
+    ensures { result ≡ specs.find_timed rows.now target }
+{
+    for &x in rows {
+        if x.port.local == target { return Some(x); }
+    }
+    None
+}
+
+/// The replacement has already consumed this interval in receive_info.
+fn advance_others(rows: &[TimedPort], seconds: u32, target: u16, replacement: TimedPort)
+    -> Option<Vec<TimedPort>>
+    ensures { result ≡ specs.advance_others rows.now seconds target replacement }
+{
+    let mut next = Vec::new();
+    for &x in rows {
+        if !consistent(x) { return None; }
+        next.push(if x.port.local == target { replacement } else { elapse(x, seconds) });
+    }
+    Some(next)
+}
+
+/// Elect only on the resulting snapshot. A missing full Port ID, bad clock,
+/// duplicate port number or election failure returns no partial result.
+pub fn receive_frame(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16, bytes: &[u8])
+    -> Option<ArrivalResult>
+    ensures { result ≡ specs.receive_frame bridge rows.now seconds target bytes.now }
+{
+    if rows.len() > 255 { return None; }
+    let old = find_timed(rows, target)?;
+    let (replacement, action) = receive_info(old, seconds, bytes)?;
+    let next = advance_others(rows, seconds, target, replacement)?;
+    let ports = snapshot(next.as_slice());
+    let choice = select_roles(bridge, ports.as_slice())?;
+    Some(ArrivalResult { rows: next, choice, action })
+}

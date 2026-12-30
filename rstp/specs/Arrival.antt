@@ -1,0 +1,133 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], eqb, true, length, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌%◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use TimedPort, RxAction, ArrivalResult
+from Rattle.rstp.specs use clocks, consistent, elapse, snapshot, select_roles, ordered, assign,
+    find_timed, after_frame, receive_info, receive_frame
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use ap, refl
+use Rattle.rstp.specs.Roles as roles
+use Rattle.rstp.specs.Reception as rx
+from Rattle.rstp.specs.Transitions use above
+
+origin : (xs : List TimedPort) (id : ℕ) (x : TimedPort) → find_timed xs id ≡ Some x →
+    (i : ℕ) × (get_elem? xs i ≡ Some x) × (x.port.local ≡ id)
+origin [] id x hit = absurd (grind_qf only hit)
+origin (a ∷ xs) id x hit = by_bool (eqb a.port.local id)
+    (λ here. (0, grind_qf only (hit, here), grind_qf only (hit, here)))
+    λ later. let w = origin xs id x (grind_qf only (hit, later)) in
+        (suc w.0, w.1, w.2)
+
+size : (xs : List TimedPort) (s id : ℕ) (z : TimedPort) →
+    length (after_frame xs s id z) ≡ length xs
+size [] s id z = refl
+size (x ∷ xs) s id z = ap suc (size xs s id z)
+
+-- Expose both the exact target transition and the one final election.
+abbrev pub Step : ℕ → List TimedPort → ℕ → ℕ → List ℕ → ArrivalResult → Type 0
+Step b xs s id bs d =
+    (length xs ≤ 255) × (clocks xs ≡ true)
+    × (x : TimedPort) × (z : TimedPort) × (find_timed xs id ≡ Some x)
+    × (receive_info x s bs ≡ Some (z, d.action)) × (d.rows ≡ after_frame xs s id z)
+    × (select_roles b (snapshot d.rows) ≡ Some d.choice)
+
+pub checked : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (bs : List ℕ) (d : ArrivalResult) →
+    receive_frame b xs s id bs ≡ Some d → Step b xs s id bs d
+checked b xs s id bs d hit = target (find_timed xs id) refl
+  where
+    update : (x : TimedPort) → find_timed xs id ≡ Some x → (v : Option (TimedPort × RxAction)) →
+        receive_info x s bs ≡ v → Step b xs s id bs d
+    update x at None miss = absurd (grind_qf only (hit, at, miss))
+    update x at (Some (z, r)) got =
+        (grind_qf only hit, grind_qf only hit, x, z, at, grind_qf only (hit, at, got),
+            grind_qf only (hit, at, got), grind_qf only (hit, at, got))
+    target : (v : Option TimedPort) → find_timed xs id ≡ v → Step b xs s id bs d
+    target None miss = absurd (grind_qf only (hit, miss))
+    target (Some x) at = update x at (receive_info x s bs) refl
+
+pub complete : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (bs : List ℕ) (d : ArrivalResult) →
+    Step b xs s id bs d → receive_frame b xs s id bs ≡ Some d
+complete b xs s id bs d w = grind_qf only (w.0, w.1, w.4, w.5, w.6, w.7)
+
+-- All clocks are checked before expiry, including rows after the target.
+preserve : (xs : List TimedPort) (s id : ℕ) (z : TimedPort) →
+    clocks xs ≡ true → consistent z ≡ true → clocks (after_frame xs s id z) ≡ true
+preserve [] s id z ok good = refl
+preserve (x ∷ xs) s id z ok good =
+    let tail = preserve xs s id z (grind_qf only ok) good in
+    grind_qf only (ok, good, tail)
+
+pub stable : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (bs : List ℕ) (d : ArrivalResult) →
+    receive_frame b xs s id bs ≡ Some d →
+    (length d.rows ≡ length xs) × (clocks d.rows ≡ true) × (ordered 0 (snapshot d.rows) ≡ true)
+stable b xs s id bs d hit =
+    let w = checked b xs s id bs d hit in
+    let good = rx.preserved w.2 w.3 s bs d.action w.5 in
+    let valid = preserve xs s id w.3 w.1 (grind_qf only good) in
+    (grind_qf only (w.6, size xs s id w.3), grind_qf only (w.6, valid),
+        (roles.snapshot b (snapshot d.rows) d.choice w.7).1)
+
+position : (xs : List TimedPort) (s id : ℕ) (z : TimedPort) (i : ℕ) (x : TimedPort) →
+    get_elem? xs i ≡ Some x →
+    let ys = after_frame xs s id z in
+    (x.port.local ≡ id → get_elem? ys i ≡ Some z)
+    × (x.port.local ≢ id → get_elem? ys i ≡ Some (elapse x s))
+position [] s id z i x at = absurd (grind_qf only at)
+position (a ∷ xs) s id z zero x at =
+    (λ here. grind_qf only (at, here), λ other. grind_qf only (at, other))
+position (a ∷ xs) s id z (suc i) x at = position xs s id z i x at
+
+distinct : (xs : List TimedPort) (prev i j : ℕ) (p q : TimedPort) →
+    ordered prev (snapshot xs) ≡ true → get_elem? xs i ≡ Some p → get_elem? xs j ≡ Some q →
+    p.port.local % 4096 ≡ q.port.local % 4096 → i ≡ j
+distinct [] prev i j p q ok at other same = absurd (grind_qf only at)
+distinct (a ∷ xs) prev zero zero p q ok at other same = refl
+distinct (a ∷ xs) prev zero (suc j) p q ok at other same =
+    let late = above xs (a.port.local % 4096) j q (grind_qf only ok) other in
+    absurd (grind_qf only (at, late, same))
+distinct (a ∷ xs) prev (suc i) zero p q ok at other same =
+    let late = above xs (a.port.local % 4096) i p (grind_qf only ok) at in
+    absurd (grind_qf only (other, late, same))
+distinct (a ∷ xs) prev (suc i) (suc j) p q ok at other same =
+    ap suc (distinct xs (a.port.local % 4096) i j p q (grind_qf only ok) at other same)
+
+-- There is exactly one original position with this full ID. Only that row
+-- receives the frame. Every other row merely consumes the same interval.
+pub once : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (bs : List ℕ) (d : ArrivalResult) →
+    receive_frame b xs s id bs ≡ Some d →
+    (i : ℕ) × (x z : TimedPort) × (get_elem? xs i ≡ Some x) × (x.port.local ≡ id)
+    × (receive_info x s bs ≡ Some (z, d.action)) × (get_elem? d.rows i ≡ Some z)
+    × ((j : ℕ) (y : TimedPort) → get_elem? xs j ≡ Some y → j ≢ i →
+        (y.port.local ≢ id) × (get_elem? d.rows j ≡ Some (elapse y s)))
+once b xs s id bs d hit =
+    let w = checked b xs s id bs d hit in
+    let src = origin xs id w.2 w.4 in
+    let pos = (position xs s id w.3 src.0 w.2 src.1).0 src.2 in
+    let ok = (stable b xs s id bs d hit).2 in
+    let found : get_elem? d.rows src.0 ≡ Some w.3 = grind_qf only (w.6, pos) in
+    (src.0, w.2, w.3, src.1, src.2, w.5, found, λ j y at diff.
+        let p = position xs s id w.3 j y at in
+        let other : y.port.local ≢ id = λ eq. diff (distinct d.rows 0 j src.0 w.3 w.3 ok
+            (grind_qf only (w.6, p.0 eq)) found refl) in
+        (other, grind_qf only (w.6, p.1 other)))
+
+projected : (xs : List TimedPort) (i : ℕ) (x : TimedPort) →
+    get_elem? xs i ≡ Some x → get_elem? (snapshot xs) i ≡ Some x.port
+projected [] i x at = absurd (grind_qf only at)
+projected (a ∷ xs) zero x at = grind_qf only at
+projected (a ∷ xs) (suc i) x at = projected xs i x at
+
+pub elected : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (bs : List ℕ) (d : ArrivalResult)
+    (i : ℕ) (x : TimedPort) → receive_frame b xs s id bs ≡ Some d → get_elem? d.rows i ≡ Some x →
+    get_elem? d.choice.roles i ≡ Some (assign b d.choice.root x.port)
+elected b xs s id bs d i x hit at =
+    let w = checked b xs s id bs d hit in
+    (roles.snapshot b (snapshot d.rows) d.choice w.7).4 i x.port (projected d.rows i x at)
+
+pub election-failure : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (bs : List ℕ)
+    (x z : TimedPort) (r : RxAction) →
+    find_timed xs id ≡ Some x → receive_info x s bs ≡ Some (z, r) →
+    select_roles b (snapshot (after_frame xs s id z)) ≡ None → receive_frame b xs s id bs ≡ None
+election-failure b xs s id bs x z r at got fail = grind_qf only (at, got, fail)

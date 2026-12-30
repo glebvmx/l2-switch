@@ -151,11 +151,12 @@ struct Advertisement<'a> {
 }
 
 #[derive(Drop)]
-enum TimerQuery {
+enum TimerQuery<'a> {
     Snapshot,
     Transition(rstp::Controls),
     Topology(rstp::TcInput),
     Targets(u16, Vec<rstp::TcInput>),
+    Arrival(u16, &'a [u8]),
 }
 
 #[derive(Drop)]
@@ -172,7 +173,7 @@ enum Command<'a> {
     SelectRoot(u64, Vec<Advertisement<'a>>),
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
     Synchronize(u64, Vec<(bool, Advertisement<'a>)>, u16, Vec<rstp::Observed>),
-    TickRstp(u64, u32, Vec<(bool, Advertisement<'a>, rstp::Timers)>, TimerQuery),
+    TickRstp(u64, u32, Vec<(bool, Advertisement<'a>, rstp::Timers)>, TimerQuery<'a>),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -264,7 +265,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count { obs.push(observed(&mut input)?); }
             Command::Synchronize(bridge, rows, target, obs)
         }
-        13 | 14 | 15 | 16 => {
+        13 | 14 | 15 | 16 | 19 => {
             let bridge = wide(&mut input)?;
             let seconds = word(&mut input)?;
             let count = short(&mut input)?;
@@ -288,6 +289,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                     for _i in 0..n { samples.push(tc_input(&mut input)?); }
                     TimerQuery::Targets(source, samples)
                 }
+                19 => TimerQuery::Arrival(short(&mut input)?, frame(&mut input)?),
                 _ => TimerQuery::Snapshot,
             };
             Command::TickRstp(bridge, seconds, rows, query)
@@ -497,11 +499,20 @@ fn receive_info(state: &State, seconds: u32, enabled: bool, a: Advertisement<'_>
     let Some((x, action)) = rstp::receive_info(rstp::TimedPort { port, timers }, seconds, bytes)
         else { return Some(header(state, false, 0)); };
     let mut out = header(state, true, 0);
-    out.push(match action {
+    out.push(action_id(action));
+    report_row(&mut out, x)?;
+    Some(out)
+}
+
+fn action_id(action: rstp::RxAction) -> u8 {
+    match action {
         rstp::RxAction::Ignored => 0,
         rstp::RxAction::Recorded => 1,
         rstp::RxAction::Repeated => 2,
-    });
+    }
+}
+
+fn report_row(out: &mut Vec<u8>, x: rstp::TimedPort) -> Option<()> {
     out.push(if x.port.enabled { 1 } else { 0 });
     out.extend_from_bytes(&x.port.local.to_be_bytes());
     out.extend_from_bytes(&x.port.cost.to_be_bytes());
@@ -512,12 +523,12 @@ fn receive_info(state: &State, seconds: u32, enabled: bool, a: Advertisement<'_>
     } else {
         out.extend_from_bytes(&0u16.to_be_bytes());
     }
-    report_timers(&mut out, x.timers);
-    Some(out)
+    report_timers(out, x.timers);
+    Some(())
 }
 
 fn tick_rstp(state: &State, bridge: u64, seconds: u32,
-    rows: &[(bool, Advertisement<'_>, rstp::Timers)], query: TimerQuery) -> Vec<u8> {
+    rows: &[(bool, Advertisement<'_>, rstp::Timers)], query: TimerQuery<'_>) -> Vec<u8> {
     let mut input = Vec::new();
     for row in rows {
         let Some(port) = decode_port(row.0, &row.1) else { return header(state, false, 0); };
@@ -525,6 +536,19 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
     }
     match query {
         TimerQuery::Snapshot => {}
+        TimerQuery::Arrival(target, bytes) => {
+            let Some(d) = rstp::receive_frame(bridge, input.as_slice(), seconds, target, bytes) else {
+                return header(state, false, 0);
+            };
+            let mut out = header(state, true, 0);
+            out.push(action_id(d.action));
+            report_vector(&mut out, d.choice.root);
+            for &role in d.choice.roles.as_slice() { out.push(rstp::role_id(role)); }
+            for &x in d.rows.as_slice() {
+                if report_row(&mut out, x).is_none() { return header(state, false, 0); }
+            }
+            return out;
+        }
         TimerQuery::Targets(source, samples) => {
             let Some(mask) = rstp::tc_targets(bridge, input.as_slice(), seconds, source, samples.as_slice()) else {
                 return header(state, false, 0);

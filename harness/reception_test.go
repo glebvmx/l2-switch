@@ -9,50 +9,52 @@ import (
 	"testing"
 )
 
+const (
+	ignored = iota
+	recorded
+	repeated
+)
+
+func rstFrame(p [36]byte) []byte {
+	return append([]byte{1, 128, 194, 0, 0, 0, 2, 3, 4, 5, 6, 7, 0, 39, 66, 66, 3}, p[:]...)
+}
+
+func (x clockRow) after(seconds uint32, frame []byte, action byte) clockRow {
+	for i, n := range x.values {
+		d := int64(seconds)
+		if i != 8 {
+			d <<= 8
+		}
+		x.values[i] = uint32(max(0, int64(n)-d))
+	}
+	x.stored = x.values[3] > 0
+	if action != ignored {
+		x.stored = true
+		copy(x.pdu[:], frame[17:53])
+		x.values[3] = lifetime(x.rolePort)
+	}
+	return x
+}
+
 func checkReception(t *testing.T, c *Client, state Response, packet [36]byte) {
 	t.Helper()
-	const (
-		ignored = iota
-		recorded
-		repeated
-	)
 	be := binary.BigEndian
-	wire := func(p [36]byte) []byte {
-		return append([]byte{1, 128, 194, 0, 0, 0, 2, 3, 4, 5, 6, 7, 0, 39, 66, 66, 3}, p[:]...)
-	}
-	row := func(e *encoder, x clockRow) {
-		x.appendPort(e)
-		for _, n := range x.values {
-			e.word(n)
-		}
-	}
+	wire := rstFrame
 	request := func(x clockRow, seconds uint32, frame []byte) []byte {
 		var e encoder
 		e.octet(18)
 		e.word(seconds)
-		row(&e, x)
+		x.appendRow(&e)
 		e.short(uint16(len(frame)))
 		return append(e.buf, frame...)
 	}
 	check := func(x clockRow, seconds uint32, frame []byte, action byte) clockRow {
 		t.Helper()
 		req := request(x, seconds, frame)
-		for i, n := range x.values {
-			d := int64(seconds)
-			if i != 8 {
-				d <<= 8
-			}
-			x.values[i] = uint32(max(0, int64(n)-d))
-		}
-		x.stored = x.values[3] > 0
-		if action != ignored {
-			x.stored = true
-			copy(x.pdu[:], frame[17:53])
-			x.values[3] = lifetime(x.rolePort)
-		}
+		x = x.after(seconds, frame, action)
 		want := rstpHeader(state, true)
 		want.octet(action)
-		row(&want, x)
+		x.appendRow(&want)
 		got := checkRSTPReply(t, c, req, want.buf)
 		// Feed the driver's actual stored bytes and timers into the next request.
 		end := len(got) - 36
