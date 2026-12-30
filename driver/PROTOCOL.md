@@ -31,6 +31,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 11 | bridge ID 8, list of (enabled flag, advertisement) | Select local roles from a full port snapshot |
 | 12 | fields of opcode 11, target port ID 2, list of observations | Check one Proposal round |
 | 13 | bridge ID 8, elapsed seconds 4, list of (enabled flag, advertisement, timers) | Expire messages and select roles |
+| 14 | fields of opcode 13, observation, delay 2, sync flag, disputed flag, reRoot flag, rapid flag, agreed flag | Request one port transition |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -126,3 +127,15 @@ input order with counts implied by the request.
    updated values. Keep the original message bytes only where this flag is set.
 
 The command does not advance bridge time, apply links or produce outputs.
+
+Opcode 14 appends the [control inputs](../DESIGN.md#port-state-transitions)
+to an opcode 13 request body, with opcode 14 replacing the first byte.
+The observation identifies one target by its full Port ID. Delay is the
+effective reload value in 1/256 second units. Invalid flags and role codes
+or a malformed envelope return byte 2. A bad snapshot, absent target or delay
+below 256 yields the ordinary negative header.
+
+On success the ordinary positive header has zero forwarding outputs. The
+six bytes that follow give the elected role (one byte, opcode 11 codes),
+requested phase (one byte, 0 Discarding, 1 Learning, 2 Forwarding) and
+next fdWhile (four bytes). No clocks or link states are committed.

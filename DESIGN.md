@@ -108,6 +108,23 @@ Carry the returned timed rows into the next tick. Use `rstp::snapshot` on those 
 
 The caller supplies elapsed whole seconds, drives refresh and schedules other protocol actions. Batch ticks only across intervals with no intervening action. No timer is automatically reloaded, no BPDU is sent and no link is activated. The data path's FDB clock is separate.
 
+## Port state transitions
+
+`rstp::port_step(bridge, rows, seconds, controls)` evaluates one non-edge port. It runs the [timer step](#port-timers) first, then looks up the observation's full Port ID in the updated snapshot. An invalid snapshot, an absent target or an effective reload delay below one second (256 units) returns `None`. Success returns the newly selected role, requested phase and next `fd_while`.
+
+This profile uses the role and state guards in [IEEE 802.1D-2004 §§17.20.10, 17.29 and 17.30](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). It conservatively requests Discarding and reloads the delay for any role change, incomplete selection, pending information update, synchronization request, dispute or observation of forwarding without learning. Disabled, Alternate and Backup always take this path. So does a Designated port under a re-root request while its own `rr_while` is positive.
+
+For the remaining Root and Designated ports, an expired `fd_while` permits one step. While it is positive, acceleration requires `rapid` and the corresponding condition below.
+
+| Role | Additional condition for acceleration |
+|---|---|
+| Root | Its own `rb_while` and every **other** port's `rr_while` are zero. |
+| Designated | The controller confirms a current received Agreement with `agreed`. |
+
+Discarding advances to Learning and reloads the delay. Learning advances to Forwarding and clears the delay. With neither expiry nor acceleration, these phases keep their remaining delay. A stable Forwarding port stays there with zero delay.
+
+The controller supplies coherent observations, the effective delay, and current protocol flags. It must invalidate old Agreements and observations on topology or configuration changes. Readiness to send Agreement from `synchronize` cannot establish receipt of Agreement. To run another step, advance the original timer snapshot over the same interval once, carry the returned target delay into that result and confirm the actual state. The model does not commit port states, schedule protocol actions or modify `bridge::step`.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

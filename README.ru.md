@@ -35,7 +35,7 @@ sha256sum --check --strict SHA256SUMS &&
 
 В ветке `main` поиск в FDB просматривает одну из 257 цепочек. [Инвариант индекса](PROOFS.md#indexed-fdb-research-after-v010) связывает порядок записей каждой цепочки с порядком в снимке. При обучении по-прежнему просматривается вся таблица. Для чтения доступны `fdb::snapshot(&db)` и `fdb::capacity(&db)`. В архиве v0.1.0 сохранена линейная FDB.
 
-В ветке `main` [модуль RSTP](rstp/src/lib.rt) разбирает и формирует [36-байтовые BPDU](DESIGN.md#rst-bpdu-profile) без заголовка LLC и заполнения. AnTT проверяет [обратимость кодека](PROOFS.md#rst-bpdu-codec-after-v010), [флаги и приоритеты](PROOFS.md#rstp-flags-and-priorities), [выбор корневого порта](PROOFS.md#rstp-root-choice), [выбор локальных ролей](PROOFS.md#rstp-local-roles), [синхронизацию при получении Proposal](PROOFS.md#rstp-synchronization) и [повторный выбор ролей при истечении таймеров](PROOFS.md#rstp-timers). Контроллер передаёт актуальные сведения и применяет состояния портов. Сам выбор роли пересылку не разрешает.
+В ветке `main` [модуль RSTP](rstp/src/lib.rt) разбирает и формирует [36-байтовые BPDU](DESIGN.md#rst-bpdu-profile) без заголовка LLC и заполнения. AnTT проверяет [обратимость кодека](PROOFS.md#rst-bpdu-codec-after-v010), [флаги и приоритеты](PROOFS.md#rstp-flags-and-priorities), [выбор корневого порта](PROOFS.md#rstp-root-choice), [выбор локальных ролей](PROOFS.md#rstp-local-roles), [синхронизацию при получении Proposal](PROOFS.md#rstp-synchronization) и [повторный выбор ролей при истечении таймеров](PROOFS.md#rstp-timers). [Модель переходов](PROOFS.md#rstp-port-state-transitions) запрашивает по одному изменению состояния порта за шаг. Контроллер передаёт актуальные наблюдения и применяет состояния портов.
 
 ## Эксперименты
 

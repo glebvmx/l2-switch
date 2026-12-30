@@ -123,6 +123,19 @@ The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIG
 
 The [driver tests](harness/timers_test.go) feed returned timer values and message presence into later events. The scheduler, real elapsed time, elapsed intervals containing other actions, and state transitions triggered by the other timers remain outside the proof.
 
+## RSTP port state transitions
+
+The [AnTT theorems](rstp/specs/Transitions.antt) cover a [single non-edge port request](DESIGN.md#port-state-transitions) evaluated after timer expiry and role selection.
+
+| Property | Checked result |
+|---|---|
+| Target | `checked` identifies a matching timer row and role at the same index of the updated snapshot. `complete` gives the exact decision for a present port after successful election and a valid delay. |
+| Role and state | `discard` gives the reset on a veto. `active` restricts Learning and Forwarding to stable Root or Designated roles and checks synchronization, dispute and re-root guards. |
+| Order | `hold`, `learn` and `forward` specify waiting and permitted steps. `enter-learning` requires release and reloads the delay. `no-skip` and `forwarding` require observed learning for every Forwarding result. |
+| Acceleration | `rapid` requires the role-specific condition to bypass a running delay. `others` checks the re-root timer of every other port when retirement succeeds. |
+
+The [driver test](harness/transitions_test.go) covers all 40,960 combinations of five elected roles and thirteen binary inputs on one fixture, plus delay boundaries, stale roles, malformed requests and port count limits. Timing, observations and protocol flags are controller inputs. The proof does not establish their freshness, actual actuation, conformance of a complete RSTP state machine or network-wide loop freedom.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
