@@ -1,0 +1,117 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], eqb, false, ltb, true, ℕ,
+    ◌+◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌
+from Rattle.bpdu.types use Bpdu
+from Rattle.election.specs use Vector, add_cost, better, lex
+from Rattle.rstp.types use Flags, Role, Unknown, AlternateOrBackup, Root, Designated
+from Rattle.rstp.specs use
+    decode, bit, role, code, unpack, read_flags, encode_flags, message, root_path
+from Rattle.rstp.specs.Roundtrip use Bytes, parsed-valid
+from native.Bool use ltb-eq-true_iff
+from std.Option use some-injective
+from std.Path use ap, refl, sym, ◌∙◌
+
+bit-limit : (b : Bool) → bit b < 2
+bit-limit false = omega
+bit-limit true = omega
+
+role-limit : (r : Role) → code r < 4
+role-limit Unknown = omega
+role-limit AlternateOrBackup = omega
+role-limit Root = omega
+role-limit Designated = omega
+
+bit-back : (b : Bool) → eqb (bit b) 1 ≡ b
+bit-back false = refl
+bit-back true = refl
+
+role-back : (r : Role) → role (code r) ≡ r
+role-back Unknown = refl
+role-back AlternateOrBackup = refl
+role-back Root = refl
+role-back Designated = refl
+
+-- All combinations of the five independent bits and four advertised roles.
+pub flags-roundtrip : (f : Flags) → (encode_flags f < 128) × (read_flags (encode_flags f) ≡ Some f)
+flags-roundtrip f =
+    let a = bit-limit f.tc in
+    let b = bit-limit f.proposal in
+    let c = role-limit f.role in
+    let d = bit-limit f.learning in
+    let e = bit-limit f.forwarding in
+    let g = bit-limit f.agreement in
+    let n = encode_flags f in
+    let bound : n < 128 = omega in
+    let tc : n % 2 ≡ bit f.tc = omega in
+    let proposal : n / 2 % 2 ≡ bit f.proposal = omega in
+    let r : n / 4 % 4 ≡ code f.role = omega in
+    let learning : n / 16 % 2 ≡ bit f.learning = omega in
+    let forwarding : n / 32 % 2 ≡ bit f.forwarding = omega in
+    let agreement : n / 64 % 2 ≡ bit f.agreement = omega in
+    let back : unpack n ≡ f = λ i. record {
+        tc = (ap (λ x. eqb x 1) tc ∙ bit-back f.tc) i;
+        proposal = (ap (λ x. eqb x 1) proposal ∙ bit-back f.proposal) i;
+        role = (ap role r ∙ role-back f.role) i;
+        learning = (ap (λ x. eqb x 1) learning ∙ bit-back f.learning) i;
+        forwarding = (ap (λ x. eqb x 1) forwarding ∙ bit-back f.forwarding) i;
+        agreement = (ap (λ x. eqb x 1) agreement ∙ bit-back f.agreement) i;
+    } in
+    (bound, rw ((ltb-eq-true_iff _ _).1 bound) (ap Some back))
+
+one-bit : (n : ℕ) → bit (eqb (n % 2) 1) ≡ n % 2
+one-bit n = grind_qf
+
+two-bits : (n : ℕ) → code (role (n % 4)) ≡ n % 4
+two-bits n = grind_qf
+
+pub octet-roundtrip : (n : ℕ) → n < 128 →
+    (read_flags n ≡ Some (unpack n)) × (encode_flags (unpack n) ≡ n)
+octet-roundtrip n ok =
+    (rw ((ltb-eq-true_iff _ _).1 ok) refl,
+     rw (one-bit n, one-bit (n / 2), two-bits (n / 4), one-bit (n / 16),
+         one-bit (n / 32), one-bit (n / 64)) omega)
+
+pub reserved-bit : (n : ℕ) → 128 ≤ n → read_flags n ≡ None
+reserved-bit n high = grind_qf only high
+
+pub decoded-flags : (xs : List ℕ) (b : Bpdu) → Bytes xs → decode xs ≡ Some b →
+    (read_flags b.flags ≡ Some (unpack b.flags)) × (encode_flags (unpack b.flags) ≡ b.flags)
+decoded-flags xs b bytes hit = octet-roundtrip b.flags (parsed-valid xs b bytes hit).flags
+
+-- The metric is added only to the cost. An overrun has no candidate.
+pub path-key : (b : Bpdu) (local cost : ℕ) → b.cost + cost ≤ 4294967295 →
+    (root_path (message b local) cost ≡ Some (record {
+        root = b.root; cost = b.cost + cost; sender = b.sender; port = b.port; local = local;
+    }))
+path-key b local cost fits =
+    let sum : add_cost b.cost cost ≡ Some (b.cost + cost) = grind_qf only fits in
+    rw sum refl
+
+pub overflow : (v : Vector) (cost : ℕ) → 4294967295 < v.cost + cost → root_path v cost ≡ None
+overflow v cost high =
+    let absent : add_cost v.cost cost ≡ None = grind_qf only high in
+    rw absent refl
+
+pub positive-cost : (v w : Vector) (cost : ℕ) → 0 < cost → root_path v cost ≡ Some w →
+    better v w ≡ true
+positive-cost v w cost positive hit = grind_qf only (positive, hit)
+
+-- If all advertised fields tie, only the receiving Port ID breaks the tie.
+pub local-order : (a b : Bpdu) (i j : ℕ) →
+    a.root ≡ b.root → a.cost ≡ b.cost → a.sender ≡ b.sender → a.port ≡ b.port →
+    better (message a i) (message b j) ≡ ltb i j
+local-order a b i j root cost sender port = grind_qf
+
+-- A successful extension of each metric compares the resulting paths in
+-- the five-field order. No advertised flag or timer is used as a tie breaker.
+pub path-order : (a b : Bpdu) (i j x y : ℕ) (p q : Vector) →
+    root_path (message a i) x ≡ Some p → root_path (message b j) y ≡ Some q →
+    better p q ≡ lex [ a.root, a.cost + x, a.sender, a.port, i ]
+                     [ b.root, b.cost + y, b.sender, b.port, j ]
+path-order a b i j x y p q pa pb =
+    let left = path-key a i x (grind_qf only pa) in
+    let right = path-key b j y (grind_qf only pb) in
+    let l = some-injective p _ (sym pa ∙ left) in
+    let r = some-injective q _ (sym pb ∙ right) in
+    λ k. better (l k) (r k)

@@ -4,6 +4,7 @@
 #![total]
 
 use bpdu::Bpdu;
+use election::Vector;
 
 /// The high flag bit is reserved in this version 2 profile.
 pub fn encode(b: Bpdu) -> Option<[u8; 36]>
@@ -44,4 +45,76 @@ pub fn decode(xs: &[u8]) -> Option<Bpdu>
         hello: u16::from_be_bytes([xs[31], xs[32]]),
         delay: u16::from_be_bytes([xs[33], xs[34]]),
     })
+}
+
+/// The role advertised by the sender. Alternate and Backup share one code.
+#[derive(Clone, Copy)]
+pub enum Role { Unknown, AlternateOrBackup, Root, Designated }
+
+#[derive(Clone, Copy)]
+pub struct Flags {
+    pub tc: bool,
+    pub proposal: bool,
+    pub role: Role,
+    pub learning: bool,
+    pub forwarding: bool,
+    pub agreement: bool,
+}
+
+pub fn read_flags(value: u8) -> Option<Flags>
+    ensures { result ≡ specs.read_flags value }
+{
+    if value >= 128 { return None; }
+    let role = match value / 4 % 4 {
+        0 => Role::Unknown,
+        1 => Role::AlternateOrBackup,
+        2 => Role::Root,
+        _ => Role::Designated,
+    };
+    Some(Flags {
+        tc: value % 2 == 1,
+        proposal: value / 2 % 2 == 1,
+        role,
+        learning: value / 16 % 2 == 1,
+        forwarding: value / 32 % 2 == 1,
+        agreement: value / 64 % 2 == 1,
+    })
+}
+
+fn bit(value: bool) -> u8
+    ensures { result ≡ specs.bit value }
+    ensures bound { result < 2 }
+{
+    if value { 1 } else { 0 }
+}
+
+pub fn encode_flags(f: Flags) -> u8
+    ensures { result ≡ specs.encode_flags f }
+    ensures bound { result < 128 }
+{
+    let role = match f.role {
+        Role::Unknown => 0u8,
+        Role::AlternateOrBackup => 1,
+        Role::Root => 2,
+        Role::Designated => 3,
+    };
+    bit(f.tc) + 2 * bit(f.proposal) + 4 * role + 16 * bit(f.learning)
+        + 32 * bit(f.forwarding) + 64 * bit(f.agreement)
+}
+
+/// The fifth component is the receiving Port ID, including its priority.
+pub fn message(b: Bpdu, local: u16) -> Vector
+    ensures { result ≡ specs.message b local }
+{
+    Vector { root: b.root, cost: b.cost, sender: b.sender, port: b.port, local }
+}
+
+/// Apply the local metric once to a received message vector.
+/// Eligibility and the installed port information belong to the caller.
+pub fn root_path(v: Vector, cost: u32) -> Option<Vector>
+    ensures { result ≡ specs.root_path v cost }
+{
+    let total = (v.cost as u64) + (cost as u64);
+    if total > 4294967295 { return None; }
+    Some(Vector { root: v.root, cost: total as u32, sender: v.sender, port: v.port, local: v.local })
 }

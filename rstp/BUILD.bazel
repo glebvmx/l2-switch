@@ -3,5 +3,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "rstp",
     visibility = ["//visibility:public"],
-    deps = ["@rattler_stp//codec:bpdu"],
+    deps = [
+        "@rattler_stp//codec:bpdu",
+        "@rattler_stp//election:election",
+    ],
 )

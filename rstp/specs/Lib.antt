@@ -1,10 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Roundtrip
+pub mod Priority
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, length, ltb, ℕ,
-    ◌&&◌, ◌++◌, ◌<◌, ◌^◌, ◌∷◌
+    ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
 from Rattle.bpdu.types use Bpdu
+from Rattle.rstp.types use Flags, Role, Unknown, AlternateOrBackup, Root, Designated
+from Rattle.election.specs use Vector, add_cost
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
 from native.List use get_or
@@ -50,3 +53,45 @@ accepts xs = eqb (length xs) 36 &&
 
 abbrev pub decode : List ℕ → Option Bpdu
 decode xs = cond (accepts xs) (Some (fields xs)) None
+
+abbrev pub role : ℕ → Role
+role n = cond (eqb n 0) Unknown (cond (eqb n 1) AlternateOrBackup (cond (eqb n 2) Root Designated))
+
+abbrev pub code : Role → ℕ
+code Unknown = 0
+code AlternateOrBackup = 1
+code Root = 2
+code Designated = 3
+
+abbrev pub unpack : ℕ → Flags
+unpack n = record {
+    tc = eqb (n % 2) 1;
+    proposal = eqb (n / 2 % 2) 1;
+    role = role (n / 4 % 4);
+    learning = eqb (n / 16 % 2) 1;
+    forwarding = eqb (n / 32 % 2) 1;
+    agreement = eqb (n / 64 % 2) 1;
+}
+
+abbrev pub read_flags : ℕ → Option Flags
+read_flags n = cond (ltb n 128) (Some (unpack n)) None
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+abbrev pub encode_flags : Flags → ℕ
+encode_flags f = bit f.tc + 2 * bit f.proposal + 4 * code f.role + 16 * bit f.learning
+    + 32 * bit f.forwarding + 64 * bit f.agreement
+
+abbrev pub message : Bpdu → ℕ → Vector
+message b local = record {
+    root = b.root; cost = b.cost; sender = b.sender; port = b.port; local = local;
+}
+
+abbrev pub root_path : Vector → ℕ → Option Vector
+root_path v cost = elim (add_cost v.cost cost) [
+    None ↦ None
+  | Some total ↦ Some (record {
+        root = v.root; cost = total; sender = v.sender; port = v.port; local = v.local;
+    })
+]

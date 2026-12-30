@@ -13,5 +13,6 @@ rattle_binary(
         "//vlan:vlan",
         "@rattle//library/std",
         "@rattle_net_acl//:rattle_net_acl",
+        "@rattler_stp//election:election",
     ],
 )

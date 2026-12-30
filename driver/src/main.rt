@@ -4,6 +4,7 @@
 
 use std::io;
 use bridge::{Event, Outcome, State, init, step};
+use election::Vector;
 use ports::{Config, Link, Port};
 use policy::{Action, Policy, Rule};
 use rattle_net_acl::Rule as IpRule;
@@ -143,6 +144,13 @@ fn links(input: &mut &[u8]) -> Option<Vec<Link>> {
 }
 
 #[derive(Drop)]
+struct Advertisement<'a> {
+    local: u16,
+    cost: u32,
+    bytes: &'a [u8],
+}
+
+#[derive(Drop)]
 enum Command<'a> {
     Reset,
     Control(Event),
@@ -150,6 +158,7 @@ enum Command<'a> {
     Snapshot,
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
+    CompareRstp(Advertisement<'a>, Advertisement<'a>),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -158,6 +167,10 @@ fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
     let (bytes, rest) = input.split_at(size);
     *input = rest;
     Some(bytes)
+}
+
+fn advertisement<'a>(input: &mut &'a [u8]) -> Option<Advertisement<'a>> {
+    Some(Advertisement { local: short(input)?, cost: word(input)?, bytes: frame(input)? })
 }
 
 // Parse the full command before transferring ownership of the current state.
@@ -176,6 +189,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         7 => Command::Control(Event::FlushPort(wide(&mut input)?, wide(&mut input)?, short(&mut input)?)),
         8 => Command::InspectRstp(frame(&mut input)?),
+        9 => Command::CompareRstp(advertisement(&mut input)?, advertisement(&mut input)?),
         _ => return None,
     };
     if !input.is_empty() { return None; }
@@ -261,6 +275,49 @@ fn inspect_rstp(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn priority(a: Advertisement<'_>) -> Option<(rstp::Flags, Vector, Vector)> {
+    let b = rstp::decode(a.bytes)?;
+    let v = rstp::message(b, a.local);
+    Some((rstp::read_flags(b.flags)?, v, rstp::root_path(v, a.cost)?))
+}
+
+fn report_priority(out: &mut Vec<u8>, f: rstp::Flags, v: Vector) {
+    out.push(if f.tc { 1 } else { 0 });
+    out.push(if f.proposal { 1 } else { 0 });
+    out.push(match f.role {
+        rstp::Role::Unknown => 0,
+        rstp::Role::AlternateOrBackup => 1,
+        rstp::Role::Root => 2,
+        rstp::Role::Designated => 3,
+    });
+    out.push(if f.learning { 1 } else { 0 });
+    out.push(if f.forwarding { 1 } else { 0 });
+    out.push(if f.agreement { 1 } else { 0 });
+    out.push(rstp::encode_flags(f));
+    out.extend_from_bytes(&v.root.to_be_bytes());
+    out.extend_from_bytes(&v.cost.to_be_bytes());
+    out.extend_from_bytes(&v.sender.to_be_bytes());
+    out.extend_from_bytes(&v.port.to_be_bytes());
+    out.extend_from_bytes(&v.local.to_be_bytes());
+}
+
+fn order(a: Vector, b: Vector) -> u8 {
+    if election::better(a, b) { return 1; }
+    if election::better(b, a) { return 2; }
+    0
+}
+
+fn compare_rstp(state: &State, a: Advertisement<'_>, b: Advertisement<'_>) -> Vec<u8> {
+    let Some((fa, ma, pa)) = priority(a) else { return header(state, false, 0); };
+    let Some((fb, mb, pb)) = priority(b) else { return header(state, false, 0); };
+    let mut out = header(state, true, 0);
+    report_priority(&mut out, fa, pa);
+    report_priority(&mut out, fb, pb);
+    out.push(order(ma, mb));
+    out.push(order(pa, pb));
+    out
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -275,6 +332,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
         Command::InspectRstp(bytes) => {
             let out = inspect_rstp(&state, bytes)?;
+            return Some((state, out));
+        }
+        Command::CompareRstp(a, b) => {
+            let out = compare_rstp(&state, a, b);
             return Some((state, out));
         }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),
