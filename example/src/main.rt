@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A separate Bazel module using only the public bridge API.
+#![targets("x86_64-linux")]
+#![total]
+
+use bridge::{Event, init, step};
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let initial = init();
+    if initial.now != 0 || initial.generation != 0 { return 1; }
+
+    let (advanced, tick) = step(initial, None, Event::AdvanceTime(7));
+    if !tick.accepted || !tick.outputs.is_empty() || advanced.now != 7 { return 2; }
+
+    let (unchanged, invalid) = step(advanced, Some(&[]), Event::Receive(1));
+    if invalid.accepted || !invalid.outputs.is_empty() || unchanged.now != 7 { return 3; }
+    0
+}

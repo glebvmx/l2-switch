@@ -6,7 +6,27 @@ A research project for a managed Ethernet switch in [Rattler](https://github.com
 
 For example, suppose VLAN 20 has four ports. A frame arrives on port 1 for a MAC learned on port 2. An egress ACL denies that packet on port 2. The intended result is an empty output list. Flooding to ports 3 and 4 would expose a known destination to other hosts.
 
-This repository is under development. No switch release or production assurance is available. The [evidence matrix](PROOFS.md) distinguishes checked theorems from goals and experiments.
+The [Rattler core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md) checks the forwarding relation in both directions. The [stand record](evidence/README.md) covers a development checkpoint. No release or production assurance is available.
+
+## Use the model
+
+Begin with `bridge::init()`. Each call to `bridge::step(state, frame, event)` consumes the current state and returns a new state and an outcome with an acceptance flag and ordered outputs. Keep the successor even when there are no copies. A learning-only port can change the FDB without forwarding.
+
+1. Send `ApplyConfig(0, cfg)` without frame bytes. A valid snapshot starts generation 1 with no forwarding links.
+2. Send `UpdateSTP(1, 1, links)` with one ordered link per port. Only explicitly forwarding, administratively enabled and unblocked ports can transmit.
+3. Send `Receive(port)` with the Ethernet II bytes excluding FCS. Each output contains its own destination port and final tagged or untagged bytes.
+4. Send `AdvanceTime(tick)` to expire entries. Replacing the configuration clears both learned entries and forwarding authorizations.
+
+See the [separate Bazel consumer](example/README.md) for a minimal client using the library API.
+
+The [stream protocol](driver/PROTOCOL.md) and [Go example test](harness/driver_test.go) exercise these operations. The [proof matrix](PROOFS.md) names assumptions, dependencies and the trusted computing base. Topology tests use supplied STP states. Network-wide loop freedom and HOP NOS integration remain future work.
+
+## Experiments
+
+- [1,000 generated traces](sim/trace_test.go) compare every outcome and FDB snapshot to an independent Go implementation. [Fixed topologies](sim/topology_test.go) cover pairs, a chain, triangle, ring, diamond, parallel links and recovery.
+- [Linux bridge and TAP](integration/EVIDENCE.md) run entirely inside a disposable QEMU guest with no host network attachment.
+- [Ryzen results](benchmarks/README.md) include input PPS, round-trip latency and process memory for 64, 1,024 and 16,384 learned MACs.
+
 
 ## Check a revision
 
@@ -16,6 +36,8 @@ From a clean checkout on Linux, run
 EXPECTED_SHA=$(git rev-parse HEAD) bash ci/portable.sh
 ```
 
-This checks project inputs and documents. The isolated stand separately checks the [tool and source pins](ci/inputs.sha256). Its status and independent review are required for the same PR head. A portable pass alone cannot establish a forwarding property.
+This checks the tree and its manifests. GitHub Actions also runs Go format, vet and portable tests. Follow the [stand instructions](evidence/README.md#reproduce) for proof verification and the VM comparison. The stand and independent review must refer to the same PR head.
+
+See the [source release procedure](RELEASE.md).
 
 Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE).

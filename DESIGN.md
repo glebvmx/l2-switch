@@ -12,10 +12,26 @@ The unit of reasoning is one bridge. A single writer supplies an ordered stream 
 6. Check each candidate for VID membership, administrative and STP state, isolation, hairpin and egress policy. Two isolated ports cannot exchange traffic. Hairpin defaults to off.
 7. Emit untagged on access and tagged on trunk, preserving PCP and DEI when available. Preserve both MAC addresses, EtherType and payload.
 
-An absent ACL permits. An attached ACL evaluates ordered source MAC, destination MAC, VID and EtherType matches, with implicit deny. An IPv4 action delegates to the checked classifier for TCP, UDP and ICMP. Reject invalid, unsupported, truncated or fragmented packets on this path. Require a valid permit decision.
+An absent ACL permits. An attached ACL evaluates ordered source MAC, destination MAC, VID and EtherType matches, with implicit deny. An IPv4 action delegates to the checked classifier for TCP, UDP and ICMP. This path requires IPv4 with IHL 5, a bounded total length, no fragmentation, matching UDP length, a valid TCP data offset or at least eight ICMP bytes. It only reads the structural fields needed by the classifier. IP and transport checksums and ICMP type semantics are outside the model. Unsupported headers and failed delegation deny the copy.
 
 ## Management
 
 Validate the whole candidate before replacing a configuration with matching generation. Commit the new generation, clear the FDB and reset port forwarding to discarding together. Reject stale STP snapshots by configuration generation and update sequence. Rejection preserves all prior state.
 
 The test interface carries bounded records between a Go harness and a Rattler process. Go owns external I/O and an independent oracle. The core never reads the clock, a TAP device or an operating system configuration.
+
+## Components and ownership
+
+| Unit | Responsibility |
+|---|---|
+| [ethernet](ethernet/src/lib.rt), [vlan](vlan/src/lib.rt) | Bounded octet slices, header fields and access/trunk policy |
+| [ports](ports/src/lib.rt), [control](control/src/lib.rt) | Validate ordered port lists, align links, adapt `stp::Role`, check forwarding and generation fences |
+| [policy](policy/src/lib.rt) | Per-direction first match with optional delegation to the published ACL library |
+| [fdb](fdb/src/lib.rt) | Bounded vector in insertion order. A successful update removes the previous key and appends the fresh record |
+| [bridge](bridge/src/lib.rt) | Own all mutable state. `init` and `step` are the core API |
+| [driver](driver/PROTOCOL.md), [harness](harness/api.go) | Framed test transport and Go client |
+| [sim](sim/trace_test.go), [integration](integration/bridge_linux_test.go) | Independent Go oracle and TAP backend with a Linux bridge reference inside QEMU |
+
+A configuration has 1–255 ports with positive, strictly increasing IDs, capacity 1–65,535, positive TTL and ordered VLAN lists. Access has one VLAN and a matching PVID. A trunk may omit its PVID. No active links exist at startup or immediately after an accepted replacement. A full STP snapshot must match the generation and each configured ID in order. Sequence numbers increase strictly. Modes 0, 1 and 2 mean discarding, learning and forwarding. A blocked role vetoes both learning and forwarding. The stream supplies that veto directly. A caller using the STP crate can derive it with `ports::from_stp`. The bridge does not run STP timers or exchange BPDUs.
+
+A state transition runs to completion under one owner. There is no shared configuration pointer or partially updated table. Port blocking retains learned entries. Until refresh or expiry a known blocked destination receives no copies. Administrative changes replace the whole configuration and clear all learned entries. Decreasing ticks, stale snapshots, exhausted generation counters and malformed event envelopes are rejected. A failed stream exchange has an unknown outcome and cannot be retried blindly.

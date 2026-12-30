@@ -1,27 +1,29 @@
 # Evidence matrix
 
-All rows below are open obligations for the first release. A checked row requires an exact statement, domain, implementation contract and matching machine-check evidence. Topology exploration and Linux measurements have separate status.
+The following statements were checked at [3f32bbb](https://github.com/glebvmx/rattler-switch/commit/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb) on x86-64 Linux. This is a development checkpoint. A release requires review and a separate check of the accepted tree and source archive. The [stand record](evidence/README.md) identifies the checked inputs and results.
 
-| ID | Required claim |
-|---|---|
-| P01 | Ethernet II parse and serialize round trips on the valid domain |
-| P02 | Bounds and arithmetic safety on all inputs |
-| P03 | Output membership and VLAN preservation |
-| P04 | No reflection without hairpin |
-| P05 | No disabled or blocked output |
-| P06 | Isolated port separation |
-| P07 | FDB uniqueness by VID and MAC |
-| P08 | Learning, refresh, move and full-table behavior |
-| P09 | Exact expiration and survival of live entries |
-| P10 | Correct destination selection for every address class |
-| P11 | Ingress and per-copy egress policy enforcement |
-| P12 | Deterministic state and ordered outputs |
-| P13 | Atomic validated configuration and rejection |
-| P14 | Every output satisfies all forwarding constraints |
-| P15 | Every eligible output occurs exactly once |
-| P16 | Invariants at every prefix of every finite event sequence |
+The library functions carry total Rattler contracts. The [bridge entry point](bridge/src/lib.rt) refines [the transition](bridge/specs/Lib.antt). The proof modules below use those same definitions. Each ID names an argument in that chain. Bounds safety is a family of generated verification conditions. The remaining rows use named AnTT declarations in addition to the generated obligations.
 
-Soundness alone is consistent with dropping every frame. Completeness requires an independently defined eligibility predicate and a proof of positive delivery when a candidate qualifies. P16 needs initialization and preservation on each event, including failed configuration changes.
+| ID | Checked property and scope | Checked declarations and implementation |
+|---|---|---|
+| P01 | Both round trips and validity on successful parse of octets | [Roundtrip](ethernet/specs/Roundtrip.antt) `frame_roundtrip`, `parsed-valid`, `wire_roundtrip` and [parse, serialize](ethernet/src/lib.rt) |
+| P02 | Index, slice, word and arithmetic safety under each function's preconditions on the selected target | Total crates listed in [the switch manifest](ci/switch.sha256), including [ports.index](ports/src/lib.rt), [IPv4 reads](policy/src/lib.rt) and [step](bridge/src/lib.rt). Excludes the stream adapter and resource limits |
+| P03 | Both endpoints admit the same VID. Reparsed output recovers it, including PVID and priority tags | [VLAN lemmas](vlan/specs/Lemmas.antt) `classified-member`, `classified-delivery`, `tagged-output`, `untagged-output`, `reclassifies`, [Wire](bridge/proofs/Wire.antt) `wire-constraints` |
+| P04 | An output with the ingress ID implies hairpin | [Pipeline](bridge/proofs/Pipeline.antt) `ingress-key`, `constraints`, `no-hairpin` and [path](control/src/lib.rt) |
+| P05 | Forwarding requires administrative enable, no blocked role and mode 2 on both ends | Pipeline `ingress-iff`, `open-link`, `constraints`, [SwitchLaw](model/src/Lib.antt) `forwarding` and [from_stp](ports/src/lib.rt) |
+| P06 | Isolated endpoints cannot exchange a frame | Pipeline `separation`, SwitchLaw `isolation` and `copy_to` |
+| P07 | Bounded FDB with at most one entry for each VID and MAC | [FDB lemmas](fdb/specs/Lemmas.antt) `learned-unique`, `learned-bounded`, `kept-unique`, [Trace](bridge/proofs/Trace.antt) `reachable` |
+| P08 | Refresh or move an existing key, insert with space, preserve other keys, leave full misses unchanged | FDB `replacement`, `with-space`, `full-miss`, `learned-lookup`, [learn](fdb/src/lib.rt) and bridge `process` |
+| P09 | At a valid tick, each hit expires at or beyond TTL and survives below TTL. Misses stay absent | FDB `expires`, `survives`, `kept-miss`, `age` and bridge `manage` |
+| P10 | Match a learned unicast in the updated table, otherwise consider all ports for unknown or group destinations. No fallback on a suppressed hit | Pipeline `selection`, `copy-exact`, `pipeline` with bridge `addresses`, `destination` and `process` |
+| P11 | Denied ingress cannot learn. Each output requires its own permit. IPv4 delegation requires both validity and permit | Pipeline `denied`, `ingress-iff`, `constraints`, [Decisions](policy/proofs/Decisions.antt) `attached_empty`, `first_hit`, `skip_miss`, `delegated` and [permit](policy/src/lib.rt) |
+| P12 | One successor and one ordered output vector for the same state, optional frame and event | Trace `deterministic`, Wire `ordered-trace` and bridge `step` |
+| P13 | A validated and generation-matched change commits in one step. Rejection leaves state intact | Trace `commit`, `reject`, `projection`, [valid](ports/src/lib.rt) and bridge `manage` |
+| P14 | Every output has an ingress witness, a configured egress, all gates, exact bytes and a reparsed frame | Pipeline `every-output`, `witness`, `constraints`, Wire `wire-constraints` and bridge `copies` |
+| P15 | Every configured port satisfying the independently specified path gets one copy in strictly increasing ID order | Pipeline `ingress-iff`, `sufficient`, `once-in-order`, Wire `ordered-trace` |
+| P16 | Table, configuration, snapshot alignment and clock invariants at every finite prefix from initialization | Trace `initial`, `preserved`, `trace`, `reachable`, `ordered-ports`, `projection` and bridge `init`, `step` |
+
+The `Path` witness never refers to a produced output. It uses the shared VLAN classifier, ACL, address filter and learned-table semantics. Its eligibility formula expands the forwarding gates independently of the output loop. The constructive theorem `sufficient` takes a configured index and a path and returns an output index. Together with strict order this rules out both a drop-all implementation and duplicate copies.
 
 ## Trusted base and limits
 
@@ -37,7 +39,7 @@ Use an exclusive, clean Linux x86-64 AVX2 workspace with tools outside the repos
 - Use [Bazel 9.3.1](https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64) and the [pinned Go archive](https://github.com/glebvmx/rattler/blob/256d6d17c77efbc04f4a104b985e787e0773b542/docs/inputs/artifacts.tsv).
 - Keep the original source archives for [rattler-stp 0.1.0](https://github.com/glebvmx/rattler-stp/releases/tag/v0.1.0) and [rattle_net_acl 0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2). Later ACL Engine versions have separate version numbers.
 
-Run `EXPECTED_SHA=$(git rev-parse HEAD) bash ci/stand.sh` after verifying the commit. Provision the offline Bazel repository cache at `$STAND/verify/cache` and use a fresh output root on first use. The verifier compares the installed and Bazel-selected compiler bytes, checks the pinned theorem digests, compares the executable to its verdict and runs it. It then requires the false interval postcondition to fail at the expected goal. The result under `verify/evidence/` is specific to the selected commit. Preserve original results and check matching evidence before considering another run.
+See the [stand instructions](evidence/README.md) for the full check, including both rejection controls and the guest.
 
 ### Integration control
 
@@ -56,3 +58,13 @@ Let S be the state (configuration, generation, links, STP sequence, logical time
 - **P16.** At every prefix of a finite event list, the FDB is bounded and unique, the configuration is valid or the initial empty configuration, and active links refer to that generation. Time and generation cannot decrease. The STP sequence only resets on a successful configuration replacement.
 
 The [standalone epoch model](model/src/Lib.antt) proves monotone time and generation for every finite trace and rejection of stale sequences and failed configuration validation. Its admission predicates feed [total Rattler functions](control/src/lib.rt). The native natural-number extension is required and trusted. The epoch projection alone does not model frame bytes or learned entries.
+
+## Interpretation
+
+`Trace.projection` connects each event to the independent epoch model, including an empty initial generation and unexpected frame envelopes. `Trace.Inv` describes structural alignment. Generation matching and a strictly increasing sequence are enforced at acceptance, and replacing the configuration clears all links. The single writer authenticates snapshots and supplies the correct election result. The theorem cannot establish their origin, real elapsed time or network convergence.
+
+The abstract lists model Rattler vectors and naturals model unsigned words within their representation bounds. Elapsed time uses truncated subtraction. Wire results assume octet inputs. Packet rules are the structural subset in [DESIGN.md](DESIGN.md). Checksums, FCS and protocol conformance outside that subset are outside the claim. The driver and Go test client are transport for experiments. There is no end-to-end theorem about their encoding or the TAP interface.
+
+The name `admit` in the VLAN and ingress code denotes packet admission. Both functions are executable, have ordinary equations and return an option. Neither can supply evidence for an arbitrary proposition. The two deliberately false clients under `tests/` must be rejected. They are excluded from the positive dependency graph.
+
+For this [pinned Rattle rule](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/bazel/rules.bzl#L239-L246), an ordinary proved binary declares a `.verdict.axioms` file only for a nonempty `axioms` attribute. The driver and probe have no such attribute. The empty-or-absent sidecar check is one diagnostic alongside review of BUILD rules, strict proof targets, matching compiler and proof digests, the standalone trust report and binary comparison.

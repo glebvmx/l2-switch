@@ -8,7 +8,7 @@ git diff --exit-code HEAD --
 for name in LICENSE NOTICE DESIGN.md PROOFS.md ROADMAP.md README.md README.ru.md SECURITY.md; do
     test -s "$name"
 done
-for script in ci/*.sh vm/*.sh vm/init; do bash -n "$script"; done
+for script in ci/*.sh vm/*.sh vm/init example/check.sh; do bash -n "$script"; done
 awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 6}' ci/inputs.sha256
 for id in $(seq -w 1 16); do
     test "$(grep -c "^| P$id |" PROOFS.md)" = 1
@@ -24,3 +24,13 @@ awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {e
 for crate in bridge control ethernet fdb policy ports vlan; do
     grep -Fxq '#![total]' "$crate/src/lib.rt"
 done
+# The external client copies these inputs into a separate module root.
+while read -r digest name; do
+    case "$name" in
+        MODULE.bazel.lock|.bazelrc|.bazelversion) path=$name ;;
+        BUILD.bazel|MODULE.bazel|src/main.rt|proofs/Lib.antt) path=example/$name ;;
+        *) exit 1 ;;
+    esac
+    printf '%s  %s\n' "$digest" "$path" | sha256sum --strict -c -
+done < evidence/client.sha256
+test "$(wc -l < evidence/client.sha256)" = 7
