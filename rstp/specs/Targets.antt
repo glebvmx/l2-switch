@@ -1,0 +1,129 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], true, false, length, eqb, not, ℕ,
+    ◌&&◌, ◌⊎◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use TcInput, TcSignal, TimedPort, LocalRole, RootPort, DesignatedPort, Selection
+from Rattle.rstp.specs use tc_coherent, tc_origin, tc_mask, tc_targets, tc_at, tc_step, tc_active,
+    tc_valid, tc_signal, advance_time, advance
+from Rattle.rstp.specs.Timers use reelect, size
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use ap, refl
+
+pub coverage : (xs : List TimedPort) (rs : List LocalRole) (cs : List TcInput) →
+    tc_coherent xs rs cs ≡ true → length xs ≡ length cs
+coverage [] [] [] ok = refl
+coverage [] [] (_ ∷ _) ok = absurd (grind_qf only ok)
+coverage [] (_ ∷ _) cs ok = absurd (grind_qf only ok)
+coverage (_ ∷ _) [] cs ok = absurd (grind_qf only ok)
+coverage (_ ∷ _) (_ ∷ _) [] ok = absurd (grind_qf only ok)
+coverage (x ∷ xs) (r ∷ rs) (c ∷ cs) ok = ap suc (coverage xs rs cs (grind_qf only ok))
+
+pub aligned : (xs : List TimedPort) (rs : List LocalRole) (cs : List TcInput) (i : ℕ) (c : TcInput) →
+    tc_coherent xs rs cs ≡ true → get_elem? cs i ≡ Some c →
+    (x : TimedPort) × (get_elem? xs i ≡ Some x) × (x.port.local ≡ c.observed.local)
+    × (get_elem? rs i ≡ Some c.observed.role) × (tc_valid c ≡ true)
+aligned xs rs [] i c ok at = absurd (grind_qf only at)
+aligned [] [] (_ ∷ _) i c ok at = absurd (grind_qf only ok)
+aligned [] (_ ∷ _) (_ ∷ _) i c ok at = absurd (grind_qf only ok)
+aligned (_ ∷ _) [] (_ ∷ _) i c ok at = absurd (grind_qf only ok)
+aligned (x ∷ xs) (r ∷ rs) (a ∷ cs) zero c ok at =
+    (x, refl, grind_qf only (ok, at), grind_qf only (ok, at), grind_qf only (ok, at))
+aligned (x ∷ xs) (r ∷ rs) (a ∷ cs) (suc i) c ok at = aligned xs rs cs i c (grind_qf only ok) at
+
+pub origin : (cs : List TcInput) (id : ℕ) (c : TcInput) → tc_origin cs id ≡ Some c →
+    (i : ℕ) × (get_elem? cs i ≡ Some c) × (c.observed.local ≡ id)
+origin [] id c hit = absurd (grind_qf only hit)
+origin (a ∷ cs) id c hit = by_bool (eqb a.observed.local id)
+    (λ here. (0, grind_qf only (here, hit), grind_qf only (here, hit)))
+    λ later. let w = origin cs id c (grind_qf only (later, hit)) in (suc w.0, w.1, w.2)
+
+-- A coherent source always has a signal in the same timed snapshot.
+signal : (xs : List TimedPort) (rs : List LocalRole) (cs : List TcInput) (id : ℕ) (c : TcInput) →
+    tc_coherent xs rs cs ≡ true → tc_origin cs id ≡ Some c →
+    (d : TcSignal) × (tc_at xs rs c ≡ Some d) × (tc_valid c ≡ true)
+signal xs rs [] id c ok hit = absurd (grind_qf only hit)
+signal [] [] (_ ∷ _) id c ok hit = absurd (grind_qf only ok)
+signal [] (_ ∷ _) (_ ∷ _) id c ok hit = absurd (grind_qf only ok)
+signal (_ ∷ _) [] (_ ∷ _) id c ok hit = absurd (grind_qf only ok)
+signal (x ∷ xs) (r ∷ rs) (a ∷ cs) id c ok hit = by_bool (eqb a.observed.local id)
+    (λ here. (tc_signal c x.timers.tc_while, grind_qf only (here, hit, ok), grind_qf only (here, hit, ok)))
+    λ later.
+        let tail : tc_origin cs id ≡ Some c = grind_qf only (later, hit) in
+        let w = signal xs rs cs id c (grind_qf only ok) tail in
+        let src = (origin cs id c tail).2 in
+        (w.0, grind_qf only (later, ok, src, w.1), w.2)
+
+width : (cs : List TcInput) (id : ℕ) (send : Bool) → length (tc_mask cs id send) ≡ length cs
+width [] id send = refl
+width (c ∷ cs) id send = ap suc (width cs id send)
+
+abbrev pub Plan : ℕ → List TimedPort → ℕ → ℕ → List TcInput → List Bool → Type 0
+Plan b xs s id cs mask =
+    let ys = advance xs s in
+    (choice : Selection) × (advance_time b xs s ≡ Some (ys, choice))
+    × (tc_coherent ys choice.roles cs ≡ true)
+    × (c : TcInput) × (tc_origin cs id ≡ Some c)
+    × (d : TcSignal) × (tc_step b xs s c ≡ Some d)
+    × (mask ≡ tc_mask cs id d.propagate) × (length mask ≡ length xs)
+
+-- Every accepted plan uses the single-port transition on this exact source.
+pub checked : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (cs : List TcInput) (mask : List Bool) →
+    tc_targets b xs s id cs ≡ Some mask → Plan b xs s id cs mask
+checked b xs s id cs mask hit = cases (advance_time b xs s) (tc_origin cs id) refl refl
+  where
+    cases : (v : Option (List TimedPort × Selection)) (u : Option TcInput) →
+        advance_time b xs s ≡ v → tc_origin cs id ≡ u → Plan b xs s id cs mask
+    cases None u miss src = absurd (grind_qf only (hit, miss))
+    cases (Some (ys, choice)) None step miss = absurd (grind_qf only (hit, step, miss))
+    cases (Some (ys, choice)) (Some c) step src =
+        let eq = (reelect b xs s ys choice step).2 in
+        let ok : tc_coherent ys choice.roles cs ≡ true = grind_qf only (hit, step) in
+        let w = signal ys choice.roles cs id c ok src in
+        let out : mask ≡ tc_mask cs id w.0.propagate = grind_qf only (hit, step, ok, src, w.1) in
+        let count = coverage ys choice.roles cs ok in
+        let n = width cs id w.0.propagate in
+        let m = size xs s in
+        (choice, grind_qf only (eq, step), grind_qf only (eq, ok), c, src, w.0,
+            grind_qf only (step, w.1, w.2), out, grind_qf only (out, count, eq, n, m))
+
+pub complete : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (cs : List TcInput)
+    (ys : List TimedPort) (choice : Selection) (c : TcInput) →
+    advance_time b xs s ≡ Some (ys, choice) → tc_coherent ys choice.roles cs ≡ true →
+    tc_origin cs id ≡ Some c → (d : TcSignal) × (tc_step b xs s c ≡ Some d)
+    × (tc_targets b xs s id cs ≡ Some (tc_mask cs id d.propagate))
+complete b xs s id cs ys choice c step ok src =
+    let w = signal ys choice.roles cs id c ok src in
+    (w.0, grind_qf only (step, w.1, w.2), grind_qf only (step, ok, src, w.1))
+
+pub exact : (cs : List TcInput) (id : ℕ) (send : Bool) (i : ℕ) (c : TcInput) →
+    get_elem? cs i ≡ Some c →
+    get_elem? (tc_mask cs id send) i ≡ Some (send && not (eqb c.observed.local id) && tc_active c)
+exact [] id send i c at = absurd (grind_qf only at)
+exact (a ∷ cs) id send zero c at = grind_qf only at
+exact (a ∷ cs) id send (suc i) c at = exact cs id send i c at
+
+-- A selected bit has an actual eligible recipient, including at the end
+-- of the list. This direction does not assume that the caller has a row.
+recipient : (cs : List TcInput) (id : ℕ) (send : Bool) (i : ℕ) →
+    get_elem? (tc_mask cs id send) i ≡ Some true →
+    (c : TcInput) × (get_elem? cs i ≡ Some c) × (send ≡ true)
+    × (c.observed.local ≢ id) × (tc_active c ≡ true)
+recipient [] id send i at = absurd (grind_qf only at)
+recipient (c ∷ cs) id send zero at = (c, refl, grind_qf, grind_qf, grind_qf)
+recipient (c ∷ cs) id send (suc i) at = recipient cs id send i at
+
+pub safety : (b : ℕ) (xs : List TimedPort) (s id : ℕ) (cs : List TcInput) (mask : List Bool) (i : ℕ) →
+    tc_targets b xs s id cs ≡ Some mask → get_elem? mask i ≡ Some true →
+    (src : TcInput) × (tc_origin cs id ≡ Some src)
+    × (d : TcSignal) × (tc_step b xs s src ≡ Some d) × (d.propagate ≡ true)
+    × (c : TcInput) × (get_elem? cs i ≡ Some c) × (c.observed.local ≢ id)
+    × (c.edge ≡ false) × (c.observed.learning ≡ true) × (c.observed.forwarding ≡ true)
+    × ((c.observed.role ≡ RootPort) ⊎ (c.observed.role ≡ DesignatedPort))
+safety b xs s id cs mask i hit at =
+    let p = checked b xs s id cs mask hit in
+    let w = recipient cs id p.5.propagate i (grind_qf only (p.7, at)) in
+    let valid = (aligned (advance xs s) p.0.roles cs i w.0 p.2 w.1).4 in
+    (p.3, p.4, p.5, p.6, w.2, w.0, w.1, w.3, grind_qf only w.4,
+        grind_qf only (w.4, valid), grind_qf only w.4, grind_qf only w.4)

@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, tc_targets-given
+from Rattle.rstp.specs use tc_coherent as coherent, tc_origin as origin, tc_mask
 from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given, confirmed-given,
     synchronize-given, snapshot-given, advance_time-given, retired-given, at_port-given, tc_at-given
 from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles, aligned, offered, quiet, requests,
@@ -68,4 +70,20 @@ at_port = record {
 abbrev pub tc_at {𝓁} : tc_at-given {𝓁, _}
 tc_at = record {
     loop-x = λ s. find_tc s.x-iterator s.rest.now s.c ≡ find_tc s.rows.now s.roles.now s.c;
+}
+
+abbrev pub tc_coherent {𝓁} : tc_coherent-given {𝓁, _}
+tc_coherent = record {
+    loop-x = λ s. coherent s.x-iterator s.chosen.now s.rest.now ≡ coherent s.rows.now s.roles.now s.inputs.now;
+}
+
+abbrev pub tc_origin {𝓁} : tc_origin-given {𝓁, _}
+tc_origin = record {
+    loop-c = λ s. origin s.c-iterator s.source ≡ origin s.inputs.now s.source;
+}
+
+abbrev pub tc_targets {𝓁} : tc_targets-given {𝓁, _}
+tc_targets = record {
+    loop-c = λ s. s.mask ++ tc_mask s.c-iterator s.source s.signal.propagate
+        ≡ tc_mask s.inputs.now s.source s.signal.propagate;
 }

@@ -18,15 +18,19 @@ type tcSignal struct {
 	timer                                uint32
 }
 
-func tcRequest(bridge uint64, rows []clockRow, seconds uint32, x tcInput) []byte {
-	req := encoder{buf: timerRequest(bridge, rows, seconds)}
-	req.buf[0] = 15
-	x.observation.appendTo(&req)
+func (x tcInput) appendTo(req *encoder) {
+	x.observation.appendTo(req)
 	req.short(x.hello)
 	req.flag(x.edge)
 	req.flag(x.wasActive)
 	req.flag(x.received)
 	req.flag(x.propagated)
+}
+
+func tcRequest(bridge uint64, rows []clockRow, seconds uint32, x tcInput) []byte {
+	req := encoder{buf: timerRequest(bridge, rows, seconds)}
+	req.buf[0] = 15
+	x.appendTo(&req)
 	return req.buf
 }
 

@@ -507,11 +507,17 @@ pub struct TcSignal {
     pub tc_while: u32,
 }
 
+fn tc_active(c: TcInput) -> bool
+    ensures { result ≡ specs.tc_active c }
+{
+    let id = role_id(c.observed.role);
+    !c.edge && c.observed.forwarding && (id == 1 || id == 2)
+}
+
 fn tc_signal(c: TcInput, left: u32) -> TcSignal
     ensures { result ≡ specs.tc_signal c left }
 {
-    let id = role_id(c.observed.role);
-    if c.edge || !c.observed.forwarding || (id != 1 && id != 2) {
+    if !tc_active(c) {
         return TcSignal {
             active: false, detected: false, propagate: false, new_info: false, tc_while: 0,
         };
@@ -542,14 +548,61 @@ fn tc_at(rows: &[TimedPort], roles: &[LocalRole], c: TcInput) -> Option<TcSignal
     None
 }
 
+fn tc_valid(c: TcInput) -> bool
+    ensures { result ≡ specs.tc_valid c }
+{
+    let o = c.observed;
+    c.hello >= 256 && o.selected && !o.updating && (!o.forwarding || o.learning)
+}
+
 /// Evaluate one confirmed port after expiry. No transmission or FDB mutation.
 pub fn tc_step(bridge: u64, rows: &[TimedPort], seconds: u32, c: TcInput) -> Option<TcSignal>
     ensures { result ≡ specs.tc_step bridge rows.now seconds c }
 {
-    let o = c.observed;
-    if c.hello < 256 || !o.selected || o.updating || (o.forwarding && !o.learning) {
-        return None;
-    }
+    if !tc_valid(c) { return None; }
     let (next, choice) = advance_time(bridge, rows, seconds)?;
     tc_at(next.as_slice(), choice.roles.as_slice(), c)
+}
+
+fn tc_coherent(rows: &[TimedPort], roles: &[LocalRole], inputs: &[TcInput]) -> bool
+    ensures { result ≡ specs.tc_coherent rows.now roles.now inputs.now }
+{
+    let mut rest = inputs;
+    let mut chosen = roles;
+    for &x in rows {
+        let Some((c, tail)) = rest.split_first() else { return false; };
+        let Some((r, more)) = chosen.split_first() else { return false; };
+        if !tc_valid(*c) || x.port.local != c.observed.local || role_id(*r) != role_id(c.observed.role) {
+            return false;
+        }
+        rest = tail;
+        chosen = more;
+    }
+    rest.is_empty() && chosen.is_empty()
+}
+
+fn tc_origin(inputs: &[TcInput], source: u16) -> Option<TcInput>
+    ensures { result ≡ specs.tc_origin inputs.now source }
+{
+    for &c in inputs {
+        if c.observed.local == source { return Some(c); }
+    }
+    None
+}
+
+/// One propagation and FDB flush mask per source. Validate every observation
+/// even when the source has no fresh event. No flush is performed here.
+pub fn tc_targets(bridge: u64, rows: &[TimedPort], seconds: u32, source: u16, inputs: &[TcInput])
+    -> Option<Vec<bool>>
+    ensures { result ≡ specs.tc_targets bridge rows.now seconds source inputs.now }
+{
+    let (next, choice) = advance_time(bridge, rows, seconds)?;
+    if !tc_coherent(next.as_slice(), choice.roles.as_slice(), inputs) { return None; }
+    let origin = tc_origin(inputs, source)?;
+    let signal = tc_at(next.as_slice(), choice.roles.as_slice(), origin)?;
+    let mut mask = Vec::new();
+    for &c in inputs {
+        mask.push(signal.propagate && c.observed.local != source && tc_active(c));
+    }
+    Some(mask)
 }

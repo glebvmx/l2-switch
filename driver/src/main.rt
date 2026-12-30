@@ -150,11 +150,12 @@ struct Advertisement<'a> {
     bytes: &'a [u8],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Drop)]
 enum TimerQuery {
     Snapshot,
     Transition(rstp::Controls),
     Topology(rstp::TcInput),
+    Targets(u16, Vec<rstp::TcInput>),
 }
 
 #[derive(Drop)]
@@ -208,6 +209,14 @@ fn observed(input: &mut &[u8]) -> Option<rstp::Observed> {
     })
 }
 
+fn tc_input(input: &mut &[u8]) -> Option<rstp::TcInput> {
+    Some(rstp::TcInput {
+        observed: observed(input)?, hello: short(input)?,
+        edge: flag(input)?, was_active: flag(input)?,
+        received: flag(input)?, propagated: flag(input)?,
+    })
+}
+
 fn timers(input: &mut &[u8]) -> Option<rstp::Timers> {
     Some(rstp::Timers {
         hello_when: word(input)?, tc_while: word(input)?, fd_while: word(input)?,
@@ -253,7 +262,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count { obs.push(observed(&mut input)?); }
             Command::Synchronize(bridge, rows, target, obs)
         }
-        13 | 14 | 15 => {
+        13 | 14 | 15 | 16 => {
             let bridge = wide(&mut input)?;
             let seconds = word(&mut input)?;
             let count = short(&mut input)?;
@@ -268,11 +277,15 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                     sync: flag(&mut input)?, disputed: flag(&mut input)?, re_root: flag(&mut input)?,
                     rapid: flag(&mut input)?, agreed: flag(&mut input)?,
                 }),
-                15 => TimerQuery::Topology(rstp::TcInput {
-                    observed: observed(&mut input)?, hello: short(&mut input)?,
-                    edge: flag(&mut input)?, was_active: flag(&mut input)?,
-                    received: flag(&mut input)?, propagated: flag(&mut input)?,
-                }),
+                15 => TimerQuery::Topology(tc_input(&mut input)?),
+                16 => {
+                    let source = short(&mut input)?;
+                    let n = short(&mut input)?;
+                    if n > MAX_PORTS { return None; }
+                    let mut samples = Vec::new();
+                    for _i in 0..n { samples.push(tc_input(&mut input)?); }
+                    TimerQuery::Targets(source, samples)
+                }
                 _ => TimerQuery::Snapshot,
             };
             Command::TickRstp(bridge, seconds, rows, query)
@@ -460,30 +473,41 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
         let Some(port) = decode_port(row.0, &row.1) else { return header(state, false, 0); };
         input.push(rstp::TimedPort { port, timers: row.2 });
     }
-    if let TimerQuery::Topology(c) = query {
-        let Some(d) = rstp::tc_step(bridge, input.as_slice(), seconds, c) else {
-            return header(state, false, 0);
-        };
-        let mut out = header(state, true, 0);
-        for bit in [d.active, d.detected, d.propagate, d.new_info] {
-            out.push(if bit { 1 } else { 0 });
+    match query {
+        TimerQuery::Snapshot => {}
+        TimerQuery::Targets(source, samples) => {
+            let Some(mask) = rstp::tc_targets(bridge, input.as_slice(), seconds, source, samples.as_slice()) else {
+                return header(state, false, 0);
+            };
+            let mut out = header(state, true, 0);
+            for &target in mask.as_slice() { out.push(if target { 1 } else { 0 }); }
+            return out;
         }
-        out.extend_from_bytes(&d.tc_while.to_be_bytes());
-        return out;
-    }
-    if let TimerQuery::Transition(c) = query {
-        let Some(change) = rstp::port_step(bridge, input.as_slice(), seconds, c) else {
-            return header(state, false, 0);
-        };
-        let mut out = header(state, true, 0);
-        out.push(rstp::role_id(change.role));
-        out.push(match change.phase {
-            rstp::Phase::Discarding => 0,
-            rstp::Phase::Learning => 1,
-            rstp::Phase::Forwarding => 2,
-        });
-        out.extend_from_bytes(&change.fd_while.to_be_bytes());
-        return out;
+        TimerQuery::Topology(c) => {
+            let Some(d) = rstp::tc_step(bridge, input.as_slice(), seconds, c) else {
+                return header(state, false, 0);
+            };
+            let mut out = header(state, true, 0);
+            for bit in [d.active, d.detected, d.propagate, d.new_info] {
+                out.push(if bit { 1 } else { 0 });
+            }
+            out.extend_from_bytes(&d.tc_while.to_be_bytes());
+            return out;
+        }
+        TimerQuery::Transition(c) => {
+            let Some(change) = rstp::port_step(bridge, input.as_slice(), seconds, c) else {
+                return header(state, false, 0);
+            };
+            let mut out = header(state, true, 0);
+            out.push(rstp::role_id(change.role));
+            out.push(match change.phase {
+                rstp::Phase::Discarding => 0,
+                rstp::Phase::Learning => 1,
+                rstp::Phase::Forwarding => 2,
+            });
+            out.extend_from_bytes(&change.fd_while.to_be_bytes());
+            return out;
+        }
     }
     let Some((next, choice)) = rstp::advance_time(bridge, input.as_slice(), seconds) else {
         return header(state, false, 0);

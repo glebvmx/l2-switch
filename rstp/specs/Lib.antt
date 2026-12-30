@@ -7,6 +7,7 @@ pub mod Sync
 pub mod Timers
 pub mod Transitions
 pub mod TopologyChange
+pub mod Targets
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -344,10 +345,42 @@ tc_at (x ∷ xs) (r ∷ rs) c = cond (eqb x.port.local c.observed.local)
     (cond (eqb (role_id r) (role_id c.observed.role)) (Some (tc_signal c x.timers.tc_while)) None)
     (tc_at xs rs c)
 
-abbrev pub tc_step : ℕ → List TimedPort → ℕ → TcInput → Option TcSignal
-tc_step b xs s c =
+abbrev pub tc_valid : TcInput → Bool
+tc_valid c =
     let o = c.observed in
-    cond (leb 256 c.hello && o.selected && not o.updating && (not o.forwarding || o.learning))
-        (elim (advance_time b xs s) [
-            None ↦ None | Some result ↦ tc_at result.0 result.1.roles c
+    leb 256 c.hello && o.selected && not o.updating && (not o.forwarding || o.learning)
+
+abbrev pub tc_step : ℕ → List TimedPort → ℕ → TcInput → Option TcSignal
+tc_step b xs s c = cond (tc_valid c) (elim (advance_time b xs s) [
+    None ↦ None | Some result ↦ tc_at result.0 result.1.roles c
+]) None
+
+abbrev pub tc_coherent : List TimedPort → List LocalRole → List TcInput → Bool
+tc_coherent [] [] [] = true
+tc_coherent [] [] (_ ∷ _) = false
+tc_coherent [] (_ ∷ _) _ = false
+tc_coherent (_ ∷ _) [] _ = false
+tc_coherent (_ ∷ _) (_ ∷ _) [] = false
+tc_coherent (x ∷ xs) (r ∷ rs) (c ∷ cs) = tc_valid c && eqb x.port.local c.observed.local &&
+    eqb (role_id r) (role_id c.observed.role) && tc_coherent xs rs cs
+
+abbrev pub tc_origin : List TcInput → ℕ → Option TcInput
+tc_origin [] id = None
+tc_origin (c ∷ cs) id = cond (eqb c.observed.local id) (Some c) (tc_origin cs id)
+
+abbrev pub tc_mask : List TcInput → ℕ → Bool → List Bool
+tc_mask [] id send = []
+tc_mask (c ∷ cs) id send =
+    (send && not (eqb c.observed.local id) && tc_active c) ∷ tc_mask cs id send
+
+abbrev pub tc_targets : ℕ → List TimedPort → ℕ → ℕ → List TcInput → Option (List Bool)
+tc_targets b xs s id cs = elim (advance_time b xs s) [
+    None ↦ None
+  | Some result ↦ cond (tc_coherent result.0 result.1.roles cs)
+        (elim (tc_origin cs id) [
+            None ↦ None
+          | Some c ↦ elim (tc_at result.0 result.1.roles c) [
+                None ↦ None | Some d ↦ Some (tc_mask cs id d.propagate)
+            ]
         ]) None
+]
