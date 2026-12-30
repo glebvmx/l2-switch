@@ -37,6 +37,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 17 | length 2, untagged IEEE 802.3 frame without FCS | Inspect an LLC-encapsulated RST BPDU |
 | 18 | elapsed seconds 4, enabled flag, advertisement, timers, length 2, untagged frame without FCS | Update one received-information row |
 | 19 | fields of opcode 13, target Port ID 2, length 2, untagged frame without FCS | Apply one arrival and reselect roles on the resulting snapshot |
+| 20 | fields of opcode 19, list of observations | Check a new Proposal against the resulting roles |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -193,3 +194,12 @@ vector, one role byte per port and all resulting timed rows in input order.
 Neither sequence repeats the port count. An ignored capture can still
 change roles through expiry. The [snapshot step](../DESIGN.md#rstp-snapshot-reception)
 leaves the bridge unchanged.
+
+Opcode 20 adds observations in the format of opcode 12. An invalid envelope,
+role code, boolean or observation count above 256 returns byte 2. An invalid
+arrival returns only the negative header. Success returns the complete
+opcode 19 reply followed by a plan presence flag. If present, the plan
+contains a ready flag and one discard flag per port in order. An ignored
+frame or mismatched observation returns the arrival with no plan. A pending
+[Proposal](../DESIGN.md#fresh-proposal) has a present plan with ready zero.
+This query leaves the bridge unchanged.

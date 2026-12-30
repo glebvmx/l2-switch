@@ -155,6 +155,16 @@ Only the resulting snapshot participates in the election. Any surviving non-refl
 
 The controller supplies elapsed time, port identity and an ordered event stream. It must refresh observations before synchronization. This calculation neither commits shared state nor activates links. A Proposal flag still present after an ignored capture cannot establish a new Proposal event.
 
+## Fresh Proposal
+
+`rstp::receive_proposal(bridge, rows, seconds, target, bytes, obs)` runs [snapshot reception](#rstp-snapshot-reception) once. The outer result is absent exactly when the arrival fails. A successful result includes the entire arrival and an optional [synchronization plan](#proposal-synchronization). Always carry the resulting rows forward, even if there is no plan.
+
+An ignored capture cannot start a new round. Recorded and Repeated both replace the target flags with those of the incoming BPDU. A plan requires its Proposal bit, a remote sender and a resulting Root or Alternate role. The observations must match every port and the roles elected **after** the arrival, with selection complete and no pending updates. The calculation uses those elected roles directly.
+
+For example, if a Root expires and the target becomes Root, observations that still describe it as Alternate suppress the plan. A present plan with `ready = false` instead identifies ports that must stop learning or forwarding. Use fresh observations to recheck an outstanding round with `synchronize` after discard. Do not replay the arrival or elapsed interval.
+
+Freshness here ties a plan to the bytes supplied in this call. The controller must ensure point-to-point operation, observation freshness, event ordering and cancellation of obsolete rounds. Identical bytes supplied twice can represent two events. The model does not authenticate peers, send Agreement or change link state.
+
 ## Port state transitions
 
 `rstp::port_step(bridge, rows, seconds, controls)` evaluates one non-edge port. It runs the [timer step](#port-timers) first, then looks up the observation's full Port ID in the updated snapshot. An invalid snapshot, an absent target or an effective reload delay below one second (256 units) returns `None`. Success returns the newly selected role, requested phase and next `fd_while`.

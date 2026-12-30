@@ -149,6 +149,19 @@ The [synchronization proofs](rstp/specs/Sync.antt) cover the [single Proposal pr
 
 `pending` specifies each discard request. `safety` proves that readiness excludes both learning and forwarding on every non-Root port. Conversely `blocked` gives a non-Root witness and its discard request when `quiet` is false. The [Go test](harness/sync_test.go) exercises both Proposal targets for every combination of learning and forwarding on a six-port example. Neither the proof nor this test establishes observation freshness or actual discard completion.
 
+## Fresh Proposal
+
+The [AnTT theorems](rstp/specs/Fresh.antt) connect [snapshot reception](#rstp-snapshot-reception) to [synchronization](#rstp-synchronization) for the [current capture](DESIGN.md#fresh-proposal).
+
+| Property | Checked result |
+|---|---|
+| Arrival and suppression | `retain` preserves a failed or successful arrival regardless of observations. `ignored` excludes any plan on an ignored frame, including when the old Proposal is still live. |
+| Current frame | `source` identifies the decoded input BPDU in the target row, its set Proposal bit, a different sender address and the resulting Root or Alternate role at that position. |
+| Plan | `checked` ties a plan to a non-ignored arrival, aligned observations and the existing synchronization result. `complete` gives the exact readiness and discard mask for a confirmed new offer. |
+| Readiness | `safety` ties each observed role to the final election and requires completed selection with no pending update. When ready, every observed non-Root port has stopped learning and forwarding. |
+
+The [Go test](harness/fresh_test.go) checks full arrivals with and without a plan, role changes at expiry, reflections, stale observations and flag combinations. The proof covers one event. Replay prevention between calls, real observation times and agreement transmission remain outside it.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.
