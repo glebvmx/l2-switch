@@ -151,7 +151,7 @@ struct Advertisement<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum RoundOutput { Plan, Request, Frame(rstp::AgreementTx) }
+enum RoundOutput { Plan, Request, Frame(rstp::AgreementTx, Option<u8>) }
 
 #[derive(Drop)]
 enum TimerQuery<'a> {
@@ -274,7 +274,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             let target = short(&mut input)?;
             Command::Synchronize(bridge, rows, target, observations(&mut input)?)
         }
-        13 | 14 | 15 | 16 | 19 | 20 | 21 | 22 | 23 => {
+        13 | 14 | 15 | 16 | 19 | 20 | 21 | 22 | 23 | 24 => {
             let bridge = wide(&mut input)?;
             let seconds = word(&mut input)?;
             let count = short(&mut input)?;
@@ -300,7 +300,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 }
                 19 => TimerQuery::Arrival(short(&mut input)?, frame(&mut input)?),
                 20 => TimerQuery::Proposal(short(&mut input)?, frame(&mut input)?, observations(&mut input)?),
-                21 | 22 | 23 => {
+                21 | 22 | 23 | 24 => {
                     let target = short(&mut input)?;
                     let bytes = frame(&mut input)?;
                     let initial = observations(&mut input)?;
@@ -311,10 +311,10 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                         polls.push((word(&mut input)?, observations(&mut input)?));
                     }
                     let output = match opcode {
-                        23 => RoundOutput::Frame(rstp::AgreementTx {
+                        23 | 24 => RoundOutput::Frame(rstp::AgreementTx {
                             src: chunk::<6>(&mut input)?, observed: observed(&mut input)?,
                             max_age: short(&mut input)?, hello: short(&mut input)?, delay: short(&mut input)?,
-                        }),
+                        }, if opcode == 24 { Some(byte(&mut input)?) } else { None }),
                         22 => RoundOutput::Request,
                         _ => RoundOutput::Plan,
                     };
@@ -595,6 +595,14 @@ fn optional_agreement(out: &mut Vec<u8>, request: Option<rstp::AgreementRequest>
     }
 }
 
+fn agreement_output(q: rstp::ProposalRound, tx: rstp::AgreementTx, hold: Option<u8>)
+    -> (rstp::ProposalRound, Option<rstp::RstFrame>) {
+    match hold {
+        Some(limit) => rstp::release_agreement(q, tx, limit),
+        None => rstp::take_agreement_frame(q, tx),
+    }
+}
+
 fn tick_rstp(state: &State, bridge: u64, seconds: u32,
     rows: &[(bool, Advertisement<'_>, rstp::Timers)], query: TimerQuery<'_>) -> Vec<u8> {
     let mut input = Vec::new();
@@ -633,8 +641,8 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
                 q = next;
             }
             let mut out = header(state, true, 0);
-            if let RoundOutput::Frame(tx) = output {
-                let (rest, frame) = rstp::take_agreement_frame(q, tx);
+            if let RoundOutput::Frame(tx, hold) = output {
+                let (rest, frame) = agreement_output(q, tx, hold);
                 if let Some(f) = frame {
                     let Some(bytes) = rstp::encode_frame(&f) else { return header(state, false, 0); };
                     out.push(1);
@@ -642,7 +650,7 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
                 } else {
                     out.push(0);
                 }
-                let (last, again) = rstp::take_agreement_frame(rest, tx);
+                let (last, again) = agreement_output(rest, tx, hold);
                 out.push(if again.is_some() { 1 } else { 0 });
                 q = last;
             } else if let RoundOutput::Request = output {

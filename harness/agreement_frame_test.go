@@ -19,6 +19,12 @@ func agreementFrameRequest(req []byte, mac [6]byte, obs observation, maxAge, hel
 	return input.buf
 }
 
+func releaseRequest(frameRequest []byte, hold byte) []byte {
+	req := append(slices.Clone(frameRequest), hold)
+	req[0] = 24
+	return req
+}
+
 // Compare the full padded frame and the round left after two attempts.
 // The switch vector in result comes from the independent sorted-path oracle.
 func checkAgreementFrame(t *testing.T, c *Client, state Response, req, result []byte, rows []clockRow, target int, last []observation, mask []byte) {
@@ -46,6 +52,34 @@ func checkAgreementFrame(t *testing.T, c *Client, state Response, req, result []
 			want.buf = append(want.buf, mask...)
 		}
 		checkRSTPReply(t, c, input, want.buf)
+
+		// Apply the transmit guard to the independently prepared frame.
+		// Check every row after two attempts, including the winning root
+		// when the reply goes out on an Alternate.
+		for _, hold := range []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255} {
+			send := frame != nil && hold >= 1 && hold <= 10 &&
+				port.values[0] != 0 && port.values[8] < uint32(hold)
+			out := rstpHeader(state, true)
+			out.flag(send)
+			if send {
+				out.buf = append(out.buf, frame...)
+			}
+			out.flag(false)
+			out.buf = append(out.buf, result[:24+len(rows)]...)
+			for i, row := range rows {
+				if send && i == target {
+					row.values[0] = uint32(hello)
+					row.values[8]++
+				}
+				row.appendRow(&out)
+			}
+			out.flag(mask != nil && !send)
+			if mask != nil && !send {
+				out.flag(ready)
+				out.buf = append(out.buf, mask...)
+			}
+			checkRSTPReply(t, c, releaseRequest(input, hold), out.buf)
+		}
 		return input
 	}
 	const maxAge, hello, delay = 22 * 256, 384, 16 * 256
@@ -111,6 +145,9 @@ func checkAgreementFrame(t *testing.T, c *Client, state Response, req, result []
 			checkRSTPReply(t, c, body[:n], []byte{2})
 		}
 		checkRSTPReply(t, c, append(body, 0), []byte{2})
+		limited := releaseRequest(body, 6)
+		checkRSTPReply(t, c, limited[:len(body)], []byte{2})
+		checkRSTPReply(t, c, append(limited, 0), []byte{2})
 	}
 	run([6]byte{}, o, maxAge, hello, delay, nil)
 	run([6]byte{1, 0, 0, 0, 0, 1}, o, maxAge, hello, delay, nil)

@@ -921,3 +921,38 @@ pub fn take_agreement_frame(q: ProposalRound, tx: AgreementTx) -> (ProposalRound
     padding.extend_from_bytes(&[0, 0, 0, 0, 0, 0, 0]);
     (next, Some(RstFrame { src: tx.src, bpdu, padding }))
 }
+
+fn replace_timed(rows: &[TimedPort], target: u16, replacement: TimedPort) -> Vec<TimedPort>
+    ensures { result ≡ specs.replace_timed rows.now target replacement }
+{
+    let mut next = Vec::new();
+    let mut done = false;
+    for &x in rows {
+        if !done && x.port.local == target {
+            next.push(replacement);
+            done = true;
+        } else {
+            next.push(x);
+        }
+    }
+    next
+}
+
+/// One rapid transmit decision, including the return to Idle on issue.
+/// The controller supplies TxHoldCount and schedules any periodic action.
+pub fn release_agreement(q: ProposalRound, tx: AgreementTx, hold: u8)
+    -> (ProposalRound, Option<RstFrame>)
+    ensures { result ≡ specs.release_agreement q tx hold }
+{
+    let Some(mut x) = find_timed(q.state.rows.as_slice(), q.target) else { return (q, None); };
+    if hold == 0 || hold > 10 || x.timers.hello_when == 0 || x.timers.tx_count >= (hold as u32) {
+        return (q, None);
+    }
+    let (mut next, frame) = take_agreement_frame(q, tx);
+    if frame.is_some() {
+        x.timers.tx_count = x.timers.tx_count + 1;
+        x.timers.hello_when = tx.hello as u32;
+        next.state.rows = replace_timed(next.state.rows.as_slice(), next.target, x);
+    }
+    (next, frame)
+}

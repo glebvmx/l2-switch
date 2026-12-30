@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use replace_timed-given
+from Rattle.rstp.specs use replace_timed as replace_row
 from Rattle.rstp.crate.given use same_roles-given
 from Rattle.rstp.specs use same_roles as matching
 from Rattle.rstp.crate.given use find_timed-given, advance_others-given
@@ -12,7 +14,7 @@ from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-
     sync_plan-given, snapshot-given, advance_time-given, retired-given, at_port-given, tc_at-given
 from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles, aligned, offered, quiet, requests,
     snapshot as project_ports, clocks, advance, retired as all_retired, at_port as find_port, tc_at as find_tc
-from RattleGenerated.Prelude use ◌≡◌, ◌++◌, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use cond, ◌≡◌, ◌++◌, ◌&&◌, ◌||◌
 
 abbrev pub select_root {𝓁} : select_root-given {𝓁, _}
 select_root = record {
@@ -108,4 +110,11 @@ advance_others = record {
 abbrev pub same_roles {𝓁} : same_roles-given {𝓁, _}
 same_roles = record {
     loop-r = λ s. matching s.r-iterator s.rest.now ≡ matching s.before.now s.after.now;
+}
+
+abbrev pub replace_timed {𝓁} : replace_timed-given {𝓁, _}
+replace_timed = record {
+    loop-x = λ s.
+        s.next ++ cond s.done s.x-iterator (replace_row s.x-iterator s.target s.replacement)
+            ≡ replace_row s.rows.now s.target s.replacement;
 }

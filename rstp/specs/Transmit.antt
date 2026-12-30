@@ -1,0 +1,103 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], eqb, length, true, false, ℕ, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌∷◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use ProposalRound, AgreementTx, RstFrame, TimedPort
+from Rattle.rstp.specs use release_agreement, tx_eligible, account, charged, round,
+    take_agreement_frame, find_timed, replace_timed
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl, ap
+use Rattle.rstp.specs.AgreementFrame as frame
+use Rattle.rstp.specs.Agreement as agreement
+
+pub deferred : (q : ProposalRound) (tx : AgreementTx) (h : ℕ) (x : TimedPort) →
+    find_timed q.state.rows q.target ≡ Some x →
+    (tx_eligible x h ≡ false → release_agreement q tx h ≡ (q, None))
+    × (x.timers.hello_when ≡ 0 → release_agreement q tx h ≡ (q, None))
+    × (h ≤ x.timers.tx_count → release_agreement q tx h ≡ (q, None))
+    × (10 < h → release_agreement q tx h ≡ (q, None))
+deferred q tx h x at =
+    (λ bad. grind_qf only (at, bad), λ idle. grind_qf only (at, idle),
+        λ full. grind_qf only (at, full), λ high. grind_qf only (at, high))
+
+-- Includes failed frame preparation as well as a closed or pending plan.
+pub unchanged : (q r : ProposalRound) (tx : AgreementTx) (h : ℕ) →
+    release_agreement q tx h ≡ (r, None) → r ≡ q
+unchanged q r tx h miss = grind_qf only miss
+
+abbrev pub Sent : ProposalRound → AgreementTx → ℕ → ProposalRound → RstFrame → Type 0
+Sent q tx h r f =
+    (x : TimedPort) × (find_timed q.state.rows q.target ≡ Some x)
+    × (tx_eligible x h ≡ true) × (z : ProposalRound) × (take_agreement_frame q tx ≡ (z, Some f))
+    × (r ≡ account z x tx.hello)
+
+pub sent : (q : ProposalRound) (tx : AgreementTx) (h : ℕ) (r : ProposalRound) (f : RstFrame) →
+    release_agreement q tx h ≡ (r, Some f) → Sent q tx h r f
+sent q tx h r f hit = cases (find_timed q.state.rows q.target) refl (take_agreement_frame q tx) refl
+  where
+    cases : (p : Option TimedPort) → find_timed q.state.rows q.target ≡ p →
+        (v : ProposalRound × Option RstFrame) → take_agreement_frame q tx ≡ v → Sent q tx h r f
+    cases None miss v step = absurd (grind_qf only (miss, hit))
+    cases (Some x) at (z, None) fail = absurd (grind_qf only (at, fail, hit))
+    cases (Some x) at (z, Some a) step =
+        (x, at, grind_qf only (at, hit), z, grind_qf only (at, step, hit), grind_qf only (at, step, hit))
+
+pub complete : (q : ProposalRound) (tx : AgreementTx) (h : ℕ) (x : TimedPort)
+    (z : ProposalRound) (f : RstFrame) → find_timed q.state.rows q.target ≡ Some x →
+    tx_eligible x h ≡ true → take_agreement_frame q tx ≡ (z, Some f) →
+    release_agreement q tx h ≡ (account z x tx.hello, Some f)
+complete q tx h x z f at ok step = grind_qf only (at, ok, step)
+
+-- One position is replaced. All other indices, including those past
+-- the end of the snapshot, keep their original lookup result.
+abbrev pub Single : List TimedPort → List TimedPort → TimedPort → TimedPort → Type 0
+Single xs ys x z =
+    (i : ℕ) × (get_elem? xs i ≡ Some x) × (get_elem? ys i ≡ Some z)
+    × (length ys ≡ length xs) × ((j : ℕ) → j ≢ i → get_elem? ys j ≡ get_elem? xs j)
+
+here : (a z : TimedPort) (xs : List TimedPort) (j : ℕ) → j ≢ 0 →
+    get_elem? (z ∷ xs) j ≡ get_elem? (a ∷ xs) j
+here a z xs zero diff = absurd (diff refl)
+here a z xs (suc j) diff = refl
+
+later : (a : TimedPort) (xs ys : List TimedPort) (i : ℕ) →
+    ((k : ℕ) → k ≢ i → get_elem? ys k ≡ get_elem? xs k) →
+    (j : ℕ) → j ≢ suc i → get_elem? (a ∷ ys) j ≡ get_elem? (a ∷ xs) j
+later a xs ys i rest zero diff = refl
+later a xs ys i rest (suc j) diff = rest j (λ eq. diff (ap suc eq))
+
+single : (xs : List TimedPort) (id : ℕ) (x z : TimedPort) → find_timed xs id ≡ Some x →
+    (x.port.local ≡ id) × Single xs (replace_timed xs id z) x z
+single [] id x z at = absurd (grind_qf only at)
+single (a ∷ xs) id x z at = by_bool (eqb a.port.local id)
+    (λ yes. (grind_qf only (yes, at), (0, grind_qf only (yes, at), grind_qf only yes,
+        grind_qf only yes, rw yes (here a z xs))))
+    λ no. let s = single xs id x z (grind_qf only (no, at)) in
+        (s.0, (suc s.1.0, s.1.1, rw no s.1.2, rw no (ap suc s.1.3),
+            rw no (later a xs (replace_timed xs id z) s.1.0 s.1.4)))
+
+pub accounting : (q : ProposalRound) (tx : AgreementTx) (h : ℕ) (r : ProposalRound) (f : RstFrame)
+    (w : Sent q tx h r f) →
+    (w.0.port.local ≡ f.bpdu.port) × (f.bpdu.port ≡ q.target)
+    × (0 < w.0.timers.hello_when) × (w.0.timers.tx_count < h) × (h ≤ 10)
+    × ((charged w.0 tx.hello).timers.tx_count ≤ h)
+    × (r.state.choice ≡ q.state.choice) × (r.state.plan ≡ None)
+    × Single q.state.rows r.state.rows w.0 (charged w.0 tx.hello)
+accounting q tx h r f w =
+    let issued = frame.issued q tx w.3 f w.4 in
+    let take = agreement.issued q w.3 issued.0 issued.3 in
+    let port = (frame.fields q tx w.3 f issued).3 in
+    let s = single q.state.rows q.target w.0 (charged w.0 tx.hello) w.1 in
+    let rows : r.state.rows ≡ replace_timed q.state.rows q.target (charged w.0 tx.hello) =
+        grind_qf only (w.5, take.6) in
+    (grind_qf only (port, s.0), port, grind_qf only w.2, grind_qf only w.2,
+        grind_qf only w.2, grind_qf only w.2, grind_qf only (w.5, take.6),
+        grind_qf only (w.5, take.6), rw rows s.1)
+
+pub once : (q : ProposalRound) (tx : AgreementTx) (h : ℕ) (r : ProposalRound) (f : RstFrame) →
+    Sent q tx h r f → (other : AgreementTx) (limit : ℕ) → release_agreement r other limit ≡ (r, None)
+once q tx h r f w other limit =
+    let closed = (accounting q tx h r f w).7 in
+    let empty = (frame.skip r other).2 ((agreement.skip r).1 closed) in
+    grind_qf only empty

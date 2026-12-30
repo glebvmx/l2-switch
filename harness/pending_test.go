@@ -122,6 +122,21 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	check(rows, 1, ready, poll{5, quiet})
 	check(rows, 1, nil, poll{5, part}, poll{1, quiet})
 	check(rows, 1, nil, poll{1, part}, poll{0xffffffff, quiet})
+	// Use opposing budgets on Root and Alternate. One elapsed second
+	// decrements the count by one and consumes 256 Hello timer ticks.
+	limited := slices.Clone(rows)
+	limited[0].values[0], limited[0].values[8] = 0, 10
+	for _, hello := range []uint32{0, 1, 256, 257, 0xffffffff} {
+		for _, count := range []uint32{0, 1, 3, 9, 10, 11, 256, 0xffffffff} {
+			limited[1].values[0], limited[1].values[8] = hello, count
+			checkRound(limited, 1, 0, frame, repeated, quiet, ready)
+			check(limited, 1, ready, poll{1, quiet})
+		}
+	}
+	limited[0], limited[1] = a, b
+	limited[1].values[0], limited[1].values[8] = 0, 10
+	checkRound(limited, 1, 0, frame, repeated, quiet, ready)
+	checkRound(limited, 0, 0, frame, repeated, quiet, ready)
 	// The Alternate supplies TC while root timing comes from another row.
 	timed := slices.Clone(rows)
 	timed[1].values[1] = 257
@@ -198,6 +213,7 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 		req[0] = 22
 		checkRSTPReply(t, c, req, rstpHeader(state, false).buf)
 		checkRSTPReply(t, c, withTx(req), rstpHeader(state, false).buf)
+		checkRSTPReply(t, c, releaseRequest(withTx(req), 6), rstpHeader(state, false).buf)
 	}
 	polls := make([]poll, 257)
 	for i := range polls {
@@ -209,6 +225,7 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	check(rows, 1, ready, polls[:256]...)
 	overflow := request(rows, 1, 0, frame, busy, polls...)
 	checkRSTPReply(t, c, withTx(overflow), []byte{2})
+	checkRSTPReply(t, c, releaseRequest(withTx(overflow), 6), []byte{2})
 	req := request(rows, 1, 0, frame, busy, poll{1, quiet})
 	for _, opcode := range []byte{21, 22} {
 		req[0], overflow[0] = opcode, opcode
@@ -221,4 +238,5 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	t.Log("RSTP pending Proposal checked discard, cancellation, 42 interval pairs and 256 polls")
 	t.Log("RSTP Agreement checked early and repeated takes, Root, Alternate and final election")
 	t.Log("RSTP Agreement frame checked Root, Alternate, self, age rounding, TC and rejection")
+	t.Log("RSTP transmit checked hold limits, Hello expiry, target accounting and deferred plans")
 }
