@@ -1,6 +1,6 @@
 # Evidence matrix
 
-The following statements were checked at [3f32bbb](https://github.com/glebvmx/rattler-switch/commit/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb) on x86-64 Linux. This is a development checkpoint. A release requires review and a separate check of the accepted tree and source archive. The [stand record](evidence/README.md) identifies the checked inputs and results.
+The P01–P16 matrix for the 0.1.0 source series applies to the implementation and proof inputs checked at [3f32bbb](https://github.com/glebvmx/rattler-switch/commit/3f32bbb7b6c1731e2bc07368a44594a98f24a0cb) on x86-64 Linux. For the exact release revision, full stand digest and source archive digest, consult the [release notes](https://github.com/glebvmx/rattler-switch/releases). The [stand record](evidence/README.md) identifies the checked inputs and results.
 
 The library functions carry total Rattler contracts. The [bridge entry point](bridge/src/lib.rt) refines [the transition](bridge/specs/Lib.antt). The proof modules below use those same definitions. Each ID names an argument in that chain. Bounds safety is a family of generated verification conditions. The remaining rows use named AnTT declarations in addition to the generated obligations.
 

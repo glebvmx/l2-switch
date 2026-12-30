@@ -6,7 +6,18 @@ A research project for a managed Ethernet switch in [Rattler](https://github.com
 
 For example, suppose VLAN 20 has four ports. A frame arrives on port 1 for a MAC learned on port 2. An egress ACL denies that packet on port 2. The intended result is an empty output list. Flooding to ports 3 and 4 would expose a known destination to other hosts.
 
-The [Rattler core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md) checks the forwarding relation in both directions. The [stand record](evidence/README.md) covers a development checkpoint. No release or production assurance is available.
+The [Rattler core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md) checks the forwarding relation in both directions. The [stand record](evidence/README.md) identifies the verified code and assumptions. This is research software without production assurance.
+
+## Source package
+
+The [Releases page](https://github.com/glebvmx/rattler-switch/releases) carries the project archive and its SHA-256 checksum. Version 0.1.0 is source-only. Place `rattler-switch-0.1.0.tar.gz` and `SHA256SUMS` in an empty directory. Check the digest against the release notes before extraction.
+
+```sh
+sha256sum --check --strict SHA256SUMS
+tar -xzf rattler-switch-0.1.0.tar.gz
+```
+
+Use the extracted directory as the local module path for `rattler_switch` in the [example](example/MODULE.bazel). Keep the pinned archive overrides in the consuming root module. The repository CI scripts use Git metadata and require a checkout of the exact release commit.
 
 ## Use the model
 
