@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "false_switch",
+    logic = "//model:logic",
+    tags = ["manual"],
+    deps = ["//control:control"],
+)

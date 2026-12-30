@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Expected proof rejection. Two isolated ports cannot exchange a frame.
+#![total]
+fn main() -> u8
+    ensures { result ≡ 1 }
+{
+    if control::path(1, 2, false, true, true) { 1 } else { 0 }
+}

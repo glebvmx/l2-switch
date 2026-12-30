@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "work/**", "foundation/**"]
   push:
     branches: [main]
 permissions:
@@ -20,3 +20,17 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash ci/portable.sh
+      - name: Run portable Go unit tests with the pinned archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=go1.27.5.linux-amd64.tar.gz
+          mkdir -p "$RUNNER_TEMP/toolchain"
+          curl -fLsS --retry 2 "https://go.dev/dl/$name" -o "$RUNNER_TEMP/toolchain/$name"
+          grep "  toolchain/$name$" ci/inputs.sha256 | (cd "$RUNNER_TEMP" && sha256sum --strict -c -)
+          tar -C "$RUNNER_TEMP/toolchain" -xzf "$RUNNER_TEMP/toolchain/$name"
+          export GOROOT="$RUNNER_TEMP/toolchain/go" GOTOOLCHAIN=local GOPROXY=off
+          export PATH="$GOROOT/bin:$PATH"
+          test -z "$(gofmt -l ci/report harness sim integration vm/preflight)"
+          go vet ./...
+          go test -mod=readonly -count=1 ./harness -skip '^TestDriverStream$'

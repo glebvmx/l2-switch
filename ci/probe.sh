@@ -3,7 +3,9 @@ source ci/build.sh
 out="$work/evidence/$EXPECTED_SHA"
 mkdir -p "$out"
 test ! -e "$out/verified"
-build //probe:probe
+reuse=()
+if [[ ${REUSE_CHECKED:-0} = 1 ]]; then reuse=(--check_up_to_date); fi
+build "${reuse[@]}" //probe:probe
 cmp "$tools/tree/rattle/build/rattle" "$bin/external/rattle+/rattle"
 (
     cd "$bin"

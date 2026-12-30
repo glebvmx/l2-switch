@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sourced only by stand.sh, holding the stand lock.
+export GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off CGO_ENABLED=0 GOAMD64=v1
+export GOCACHE="$stand/go-cache"
+go_root=$(mktemp -d "$work/goroot.XXXXXXXX")
+trap 'rm -rf -- "$go_root"' EXIT
+tar -C "$go_root" -xzf "$tools/go1.27.5.linux-amd64.tar.gz"
+export GOROOT="$go_root/go" PATH="$go_root/go/bin:$PATH"
+test "$(go env GOVERSION)" = go1.27.5
+test -z "$(gofmt -l ci/report harness sim integration vm/preflight)"
+go vet ./...
+mkdir -p "$out/check"
+cp -R model "$out/check/"
+ln -s "$tools/tree/antt/lib" "$out/check/lib"
+"$tools/tree/rattle/build/cargo/release/antt" report --no-cache --declared "$out/check/model" >"$out/model.json"
+go run -mod=readonly -trimpath -buildvcs=false ./ci/report <"$out/model.json"
+
+build "${reuse[@]}" //driver:driver
+export RATTLER_DRIVER="$bin/driver/driver"
+cmp "$RATTLER_DRIVER" "$RATTLER_DRIVER.verdict"
+test ! -s "$RATTLER_DRIVER.verdict.axioms"
+(cd "$bin" && sha256sum --strict -c "$root/ci/switch.sha256")
+cp ci/switch.sha256 "$out/"
+log="$out/false_switch.log"
+if build //tests/false_switch:false_switch >"$log" 2>&1; then
+    echo 'Accepted false port isolation postcondition' >&2
+    exit 1
+fi
+grep -Fq 'Checking the theorem of //tests/false_switch:false_switch failed:' "$log"
+grep -Fq 'i = 1, o = 2, hairpin = false, isolated = true, other = true' "$log"
+grep -Eq '^[[:space:]]*goal returns, line [0-9]+ : ⟦result ≡ 1⟧ where result = if-path.value$' "$log"
+grep -Fq '`known.path.result` = `std.Bool.false`' "$log"
+grep -Fxq 'found 1 error' "$log"
+
+go test -trimpath -mod=readonly -count=1 -v ./harness ./sim | tee "$out/traces.log"
+! grep -Eq '^[[:space:]]*--- SKIP:' "$out/traces.log" || exit 1
+grep -Fq 'first seed 1, 1000 traces, 51000 individual transitions and snapshots' "$out/traces.log"
+for name in DriverStream Differential Wire ManagementAndFDB ACL Topology; do
+    grep -q "^--- PASS: Test$name (" "$out/traces.log"
+done
+
+# Restore the exact test image from its registered inputs. A fresh independent
+# checkout can reproduce it once using the command in integration/EVIDENCE.md.
+sha256sum -c --strict ci/guest-inputs.sha256
+printf '%s  %s\n' eb296a13813004505f6165c717f57dfa7e34ac7ebf94348a3365a03d681b8ca4 "${GUEST_TEST:?}" | sha256sum --strict -c -
+vm/run.sh "${VM_CACHE:?}" vm/debian.lock "$EXPECTED_SHA" "$GUEST_TEST" "$RATTLER_DRIVER" TestLinuxBridge | tee "$out/guest.log"
+grep -Fxq "RATTLER_VM_RESULT commit=$EXPECTED_SHA test=TestLinuxBridge status=PASS exit=0" "$out/guest.log"
+(cd "$bin" && sha256sum --strict --quiet -c "$out/switch.sha256")
+(cd "$out" && sha256sum model.json traces.log guest.log false_range.log false_switch.log proofs.sha256 switch.sha256 > results.sha256)
