@@ -79,7 +79,7 @@ position (a ∷ xs) s id z zero x at =
     (λ here. grind_qf only (at, here), λ other. grind_qf only (at, other))
 position (a ∷ xs) s id z (suc i) x at = position xs s id z i x at
 
-distinct : (xs : List TimedPort) (prev i j : ℕ) (p q : TimedPort) →
+pub distinct : (xs : List TimedPort) (prev i j : ℕ) (p q : TimedPort) →
     ordered prev (snapshot xs) ≡ true → get_elem? xs i ≡ Some p → get_elem? xs j ≡ Some q →
     p.port.local % 4096 ≡ q.port.local % 4096 → i ≡ j
 distinct [] prev i j p q ok at other same = absurd (grind_qf only at)

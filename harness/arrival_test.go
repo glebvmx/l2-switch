@@ -8,45 +8,55 @@ import (
 	"testing"
 )
 
+func arrivalRequest(bridge uint64, rows []clockRow, s uint32, target uint16, frame []byte) []byte {
+	e := encoder{buf: timerRequest(bridge, rows, s)}
+	e.buf[0] = 19
+	e.short(target)
+	e.short(uint16(len(frame)))
+	return append(e.buf, frame...)
+}
+
+// Compute the expected roles by sorting the resulting network-order
+// keys. Only the specified position consumes the supplied capture.
+func arrivalReport(t *testing.T, state Response, bridge uint64, rows []clockRow, s uint32, i int, frame []byte, action byte) (encoder, []clockRow) {
+	t.Helper()
+	next := make([]clockRow, len(rows))
+	ports := make([]rolePort, len(rows))
+	for j, x := range rows {
+		if i == j {
+			next[j] = x.after(s, frame, action)
+		} else {
+			next[j] = x.after(s, nil, ignored)
+		}
+		ports[j] = next[j].rolePort
+	}
+	report := roleReport(bridge, ports)
+	if report == nil {
+		t.Fatal("invalid arrival fixture")
+	}
+	want := rstpHeader(state, true)
+	want.octet(action)
+	want.buf = append(want.buf, report...)
+	for _, x := range next {
+		x.appendRow(&want)
+	}
+	return want, next
+}
+
 func checkArrival(t *testing.T, c *Client, state Response, packet [36]byte) {
 	t.Helper()
 	const bridge = uint64(0x9000020000000009)
 	be := binary.BigEndian
 	request := func(rows []clockRow, s uint32, target uint16, frame []byte) []byte {
-		e := encoder{buf: timerRequest(bridge, rows, s)}
-		e.buf[0] = 19
-		e.short(target)
-		e.short(uint16(len(frame)))
-		return append(e.buf, frame...)
+		return arrivalRequest(bridge, rows, s, target, frame)
 	}
 	reject := func(rows []clockRow, s uint32, target uint16, frame []byte) {
 		t.Helper()
 		checkRSTPReply(t, c, request(rows, s, target, frame), rstpHeader(state, false).buf)
 	}
-	// Compute the expected roles by sorting the resulting network-order
-	// keys. Only the specified position consumes the supplied capture.
 	check := func(rows []clockRow, s uint32, i int, frame []byte, action byte) []clockRow {
 		t.Helper()
-		next := make([]clockRow, len(rows))
-		ports := make([]rolePort, len(rows))
-		for j, x := range rows {
-			if i == j {
-				next[j] = x.after(s, frame, action)
-			} else {
-				next[j] = x.after(s, nil, ignored)
-			}
-			ports[j] = next[j].rolePort
-		}
-		report := roleReport(bridge, ports)
-		if report == nil {
-			t.Fatal("invalid arrival fixture")
-		}
-		want := rstpHeader(state, true)
-		want.octet(action)
-		want.buf = append(want.buf, report...)
-		for _, x := range next {
-			x.appendRow(&want)
-		}
+		want, next := arrivalReport(t, state, bridge, rows, s, i, frame, action)
 		checkRSTPReply(t, c, request(rows, s, rows[i].local, frame), want.buf)
 		return next
 	}

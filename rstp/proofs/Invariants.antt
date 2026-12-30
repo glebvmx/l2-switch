@@ -7,7 +7,7 @@ from Rattle.rstp.specs use find_timed as lookup, after_frame
 from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, tc_targets-given
 from Rattle.rstp.specs use tc_coherent as coherent, tc_origin as origin, tc_mask
 from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given, confirmed-given,
-    synchronize-given, snapshot-given, advance_time-given, retired-given, at_port-given, tc_at-given
+    sync_plan-given, snapshot-given, advance_time-given, retired-given, at_port-given, tc_at-given
 from Rattle.rstp.specs use valid, winner, own, ordered, rows, roles, aligned, offered, quiet, requests,
     snapshot as project_ports, clocks, advance, retired as all_retired, at_port as find_port, tc_at as find_tc
 from RattleGenerated.Prelude use ◌≡◌, ◌++◌, ◌&&◌, ◌||◌
@@ -39,8 +39,8 @@ confirmed = record {
             ≡ offered s.bridge s.target s.ports.now s.roles.now);
 }
 
-abbrev pub synchronize {𝓁} : synchronize-given {𝓁, _}
-synchronize = record {
+abbrev pub sync_plan {𝓁} : sync_plan-given {𝓁, _}
+sync_plan = record {
     loop-o = λ s.
         (s.discard ++ requests s.o-iterator ≡ requests s.obs.now)
         × ((s.ready && quiet s.o-iterator) ≡ quiet s.obs.now);

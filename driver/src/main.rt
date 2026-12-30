@@ -157,6 +157,7 @@ enum TimerQuery<'a> {
     Topology(rstp::TcInput),
     Targets(u16, Vec<rstp::TcInput>),
     Arrival(u16, &'a [u8]),
+    Proposal(u16, &'a [u8], Vec<rstp::Observed>),
 }
 
 #[derive(Drop)]
@@ -212,6 +213,14 @@ fn observed(input: &mut &[u8]) -> Option<rstp::Observed> {
     })
 }
 
+fn observations(input: &mut &[u8]) -> Option<Vec<rstp::Observed>> {
+    let count = short(input)?;
+    if count > MAX_PORTS { return None; }
+    let mut obs = Vec::new();
+    for _i in 0..count { obs.push(observed(input)?); }
+    Some(obs)
+}
+
 fn tc_input(input: &mut &[u8]) -> Option<rstp::TcInput> {
     Some(rstp::TcInput {
         observed: observed(input)?, hello: short(input)?,
@@ -259,13 +268,9 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             let bridge = wide(&mut input)?;
             let rows = port_rows(&mut input)?;
             let target = short(&mut input)?;
-            let count = short(&mut input)?;
-            if count > MAX_PORTS { return None; }
-            let mut obs = Vec::new();
-            for _i in 0..count { obs.push(observed(&mut input)?); }
-            Command::Synchronize(bridge, rows, target, obs)
+            Command::Synchronize(bridge, rows, target, observations(&mut input)?)
         }
-        13 | 14 | 15 | 16 | 19 => {
+        13 | 14 | 15 | 16 | 19 | 20 => {
             let bridge = wide(&mut input)?;
             let seconds = word(&mut input)?;
             let count = short(&mut input)?;
@@ -290,6 +295,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                     TimerQuery::Targets(source, samples)
                 }
                 19 => TimerQuery::Arrival(short(&mut input)?, frame(&mut input)?),
+                20 => TimerQuery::Proposal(short(&mut input)?, frame(&mut input)?, observations(&mut input)?),
                 _ => TimerQuery::Snapshot,
             };
             Command::TickRstp(bridge, seconds, rows, query)
@@ -481,9 +487,13 @@ fn synchronize(state: &State, bridge: u64, rows: &[(bool, Advertisement<'_>)], t
         return header(state, false, 0);
     };
     let mut out = header(state, true, 0);
+    report_plan(&mut out, plan);
+    out
+}
+
+fn report_plan(out: &mut Vec<u8>, plan: rstp::SyncPlan) {
     out.push(if plan.ready { 1 } else { 0 });
     for &discard in plan.discard.as_slice() { out.push(if discard { 1 } else { 0 }); }
-    out
 }
 
 fn report_timers(out: &mut Vec<u8>, t: rstp::Timers) {
@@ -527,6 +537,15 @@ fn report_row(out: &mut Vec<u8>, x: rstp::TimedPort) -> Option<()> {
     Some(())
 }
 
+fn report_arrival(state: &State, d: rstp::ArrivalResult) -> Option<Vec<u8>> {
+    let mut out = header(state, true, 0);
+    out.push(action_id(d.action));
+    report_vector(&mut out, d.choice.root);
+    for &role in d.choice.roles.as_slice() { out.push(rstp::role_id(role)); }
+    for &x in d.rows.as_slice() { report_row(&mut out, x)?; }
+    Some(out)
+}
+
 fn tick_rstp(state: &State, bridge: u64, seconds: u32,
     rows: &[(bool, Advertisement<'_>, rstp::Timers)], query: TimerQuery<'_>) -> Vec<u8> {
     let mut input = Vec::new();
@@ -540,12 +559,18 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
             let Some(d) = rstp::receive_frame(bridge, input.as_slice(), seconds, target, bytes) else {
                 return header(state, false, 0);
             };
-            let mut out = header(state, true, 0);
-            out.push(action_id(d.action));
-            report_vector(&mut out, d.choice.root);
-            for &role in d.choice.roles.as_slice() { out.push(rstp::role_id(role)); }
-            for &x in d.rows.as_slice() {
-                if report_row(&mut out, x).is_none() { return header(state, false, 0); }
+            let Some(out) = report_arrival(state, d) else { return header(state, false, 0); };
+            return out;
+        }
+        TimerQuery::Proposal(target, bytes, obs) => {
+            let Some((d, plan)) = rstp::receive_proposal(bridge, input.as_slice(), seconds, target,
+                bytes, obs.as_slice()) else { return header(state, false, 0); };
+            let Some(mut out) = report_arrival(state, d) else { return header(state, false, 0); };
+            if let Some(p) = plan {
+                out.push(1);
+                report_plan(&mut out, p);
+            } else {
+                out.push(0);
             }
             return out;
         }

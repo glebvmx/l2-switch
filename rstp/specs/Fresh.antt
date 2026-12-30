@@ -1,0 +1,90 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], true, false, ℕ, ◌⊎◌, ◌%◌, ◌/◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use TimedPort, PortInfo, RstFrame, Observed, ArrivalResult,
+    SyncPlan, Ignored, LocalRole, RootPort, Alternate
+from Rattle.rstp.specs use decode_frame, snapshot, receive_frame, receive_proposal,
+    synchronize, aligned, confirmed, quiet, requests, fresh_plan
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.rstp.specs.Arrival as arrival
+use Rattle.rstp.specs.Reception as rx
+use Rattle.rstp.specs.Sync as sync
+
+-- The decision about a new round cannot roll back or change the arrival.
+pub retain : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ) (os : List Observed) →
+    (receive_frame b xs s t bs ≡ None → receive_proposal b xs s t bs os ≡ None)
+    × ((d : ArrivalResult) → receive_frame b xs s t bs ≡ Some d →
+        receive_proposal b xs s t bs os ≡ Some (d, fresh_plan b t d os))
+retain b xs s t bs os = (λ bad. rw bad refl, λ d got. rw got refl)
+
+pub ignored : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ)
+    (os : List Observed) (d : ArrivalResult) →
+    receive_frame b xs s t bs ≡ Some d → d.action ≡ Ignored →
+    receive_proposal b xs s t bs os ≡ Some (d, None)
+ignored b xs s t bs os d got skip = grind_qf only (got, skip)
+
+pub checked : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ)
+    (os : List Observed) (d : ArrivalResult) (p : SyncPlan) →
+    receive_proposal b xs s t bs os ≡ Some (d, Some p) →
+    (receive_frame b xs s t bs ≡ Some d) × (d.action ≢ Ignored)
+    × (aligned (snapshot d.rows) d.choice.roles os ≡ true)
+    × (synchronize b t (snapshot d.rows) os ≡ Some p)
+checked b xs s t bs os d p hit =
+    let got : receive_frame b xs s t bs ≡ Some d = grind_qf only hit in
+    let elected = (arrival.checked b xs s t bs d got).7 in
+    let plan : fresh_plan b t d os ≡ Some p = grind_qf only (hit, got) in
+    (got, grind_qf only plan, grind_qf only plan, grind_qf only (plan, elected))
+
+pub complete : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ)
+    (os : List Observed) (d : ArrivalResult) →
+    receive_frame b xs s t bs ≡ Some d → d.action ≢ Ignored →
+    confirmed b t (snapshot d.rows) d.choice.roles os ≡ true →
+    receive_proposal b xs s t bs os ≡ Some (d, Some (record {
+        ready = quiet os; discard = requests os;
+    }))
+complete b xs s t bs os d got current ok = grind_qf only (got, current, ok)
+
+row : (xs : List TimedPort) (i : ℕ) (p : PortInfo) → get_elem? (snapshot xs) i ≡ Some p →
+    (x : TimedPort) × (get_elem? xs i ≡ Some x) × (x.port ≡ p)
+row [] i p at = absurd (grind_qf only at)
+row (x ∷ xs) zero p at = (x, refl, grind_qf only at)
+row (x ∷ xs) (suc i) p at = row xs i p at
+
+-- Relate the source found by the synchronization scan to the exact row
+-- updated by this capture. A retained flag on another port is insufficient.
+pub source : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ)
+    (os : List Observed) (d : ArrivalResult) (p : SyncPlan) →
+    receive_proposal b xs s t bs os ≡ Some (d, Some p) →
+    (f : RstFrame) × (decode_frame bs ≡ Some f) × (f.bpdu.flags / 2 % 2 ≡ 1)
+    × (f.bpdu.sender % 281474976710656 ≢ b % 281474976710656)
+    × (i : ℕ) × (x : TimedPort) × (r : LocalRole)
+    × (get_elem? d.rows i ≡ Some x) × (x.port.local ≡ t) × (x.port.info ≡ Some f.bpdu)
+    × (get_elem? d.choice.roles i ≡ Some r) × ((r ≡ RootPort) ⊎ (r ≡ Alternate))
+source b xs s t bs os d p hit =
+    let w = checked b xs s t bs os d p hit in
+    let a = arrival.once b xs s t bs d w.0 in
+    let u = rx.updated a.1 a.2 s bs d.action a.5 w.1 in
+    let c = sync.checked b t (snapshot d.rows) os p w.3 in
+    let elected = (arrival.checked b xs s t bs d w.0).7 in
+    let offer = sync.source b t (snapshot d.rows) d.choice.roles (grind_qf only (c.1, c.3, elected)) in
+    let y = row d.rows offer.0 offer.1 offer.3 in
+    let ok = (arrival.stable b xs s t bs d w.0).2 in
+    let local : a.2.port.local ≡ t = grind_qf only (u.4, a.4) in
+    let same = arrival.distinct d.rows 0 a.0 offer.0 a.2 y.0 ok a.6 y.1
+        (grind_qf only (local, y.2, offer.5)) in
+    let msg : offer.1.info ≡ Some u.0.bpdu = grind_qf only (a.6, same, y.1, y.2, u.4) in
+    let peer = sync.remote b offer.1 offer.2 u.0.bpdu offer.6 msg in
+    (u.0, u.1, peer.1, peer.2, a.0, a.2, offer.2, a.6, local, grind_qf only u.4,
+        grind_qf only (same, offer.4), peer.0)
+
+pub safety : (b : ℕ) (xs : List TimedPort) (s t : ℕ) (bs : List ℕ)
+    (os : List Observed) (d : ArrivalResult) (p : SyncPlan) (i : ℕ) (o : Observed) →
+    receive_proposal b xs s t bs os ≡ Some (d, Some p) → get_elem? os i ≡ Some o →
+    (get_elem? d.choice.roles i ≡ Some o.role) × (o.selected ≡ true) × (o.updating ≡ false)
+    × (p.ready ≡ true → o.role ≢ RootPort → (o.learning ≡ false) × (o.forwarding ≡ false))
+safety b xs s t bs os d p i o hit at =
+    let w = checked b xs s t bs os d p hit in
+    let seen = sync.observed (snapshot d.rows) d.choice.roles os i o w.2 at in
+    (seen.3, seen.4, seen.5, λ ready. sync.safety b t (snapshot d.rows) os p i o w.3 ready at)

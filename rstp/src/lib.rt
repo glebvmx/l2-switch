@@ -292,7 +292,14 @@ pub fn synchronize(bridge: u64, target: u16, ports: &[PortInfo], obs: &[Observed
     ensures { result ≡ specs.synchronize bridge target ports.now obs.now }
 {
     let choice = select_roles(bridge, ports)?;
-    if !confirmed(bridge, target, ports, choice.roles.as_slice(), obs) { return None; }
+    sync_plan(bridge, target, ports, choice.roles.as_slice(), obs)
+}
+
+fn sync_plan(bridge: u64, target: u16, ports: &[PortInfo], roles: &[LocalRole], obs: &[Observed])
+    -> Option<SyncPlan>
+    ensures { result ≡ specs.sync_plan bridge target ports.now roles.now obs.now }
+{
+    if !confirmed(bridge, target, ports, roles, obs) { return None; }
     let mut discard = Vec::new();
     let mut ready = true;
     for &o in obs {
@@ -744,4 +751,17 @@ pub fn receive_frame(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16,
     let ports = snapshot(next.as_slice());
     let choice = select_roles(bridge, ports.as_slice())?;
     Some(ArrivalResult { rows: next, choice, action })
+}
+
+/// Start a Proposal round only from this event. Always return a successful
+/// arrival, even if the observations cannot support a synchronization plan.
+pub fn receive_proposal(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16,
+    bytes: &[u8], obs: &[Observed]) -> Option<(ArrivalResult, Option<SyncPlan>)>
+    ensures { result ≡ specs.receive_proposal bridge rows.now seconds target bytes.now obs.now }
+{
+    let d = receive_frame(bridge, rows, seconds, target, bytes)?;
+    if let RxAction::Ignored = d.action { return Some((d, None)); }
+    let ports = snapshot(d.rows.as_slice());
+    let plan = sync_plan(bridge, target, ports.as_slice(), d.choice.roles.as_slice(), obs);
+    Some((d, plan))
 }

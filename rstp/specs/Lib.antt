@@ -11,6 +11,7 @@ pub mod Targets
 pub mod Framing
 pub mod Reception
 pub mod Arrival
+pub mod Fresh
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -228,11 +229,13 @@ abbrev pub quiet : List Observed → Bool
 quiet [] = true
 quiet (o ∷ os) = not (must_discard o) && quiet os
 
+abbrev pub sync_plan : ℕ → ℕ → List PortInfo → List LocalRole → List Observed → Option SyncPlan
+sync_plan b t ps rs os = cond (confirmed b t ps rs os)
+    (Some (record { ready = quiet os; discard = requests os; })) None
+
 abbrev pub synchronize : ℕ → ℕ → List PortInfo → List Observed → Option SyncPlan
 synchronize b t ps os = elim (select_roles b ps) [
-    None ↦ None
-  | Some s ↦ cond (confirmed b t ps s.roles os)
-        (Some (record { ready = quiet os; discard = requests os; })) None
+    None ↦ None | Some s ↦ sync_plan b t ps s.roles os
 ]
 
 abbrev pub info_lifetime : Bpdu → ℕ
@@ -500,3 +503,16 @@ receive_frame b xs s id bs = cond (leb (length xs) 255 && clocks xs) (elim (find
         ]
     ]
 ]) None
+
+abbrev pub fresh_plan : ℕ → ℕ → ArrivalResult → List Observed → Option SyncPlan
+fresh_plan b t d os = elim d.action [
+    Ignored ↦ None
+  | Recorded ↦ sync_plan b t (snapshot d.rows) d.choice.roles os
+  | Repeated ↦ sync_plan b t (snapshot d.rows) d.choice.roles os
+]
+
+abbrev pub receive_proposal : ℕ → List TimedPort → ℕ → ℕ → List ℕ → List Observed →
+    Option (ArrivalResult × Option SyncPlan)
+receive_proposal b xs s t bs os = elim (receive_frame b xs s t bs) [
+    None ↦ None | Some d ↦ Some (d, fresh_plan b t d os)
+]
