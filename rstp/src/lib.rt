@@ -606,3 +606,42 @@ pub fn tc_targets(bridge: u64, rows: &[TimedPort], seconds: u32, source: u16, in
     }
     Some(mask)
 }
+
+/// Untagged IEEE 802.3 and LLC envelope without FCS. Preserve either a
+/// stripped capture or the seven supplied pad bytes for a minimum frame.
+#[derive(Drop)]
+pub struct RstFrame {
+    pub src: [u8; 6],
+    pub bpdu: Bpdu,
+    pub padding: Vec<u8>,
+}
+
+pub fn decode_frame(xs: &[u8]) -> Option<RstFrame>
+    ensures { result ≡ specs.decode_frame xs.now }
+{
+    if xs.len() != 53 && xs.len() != 60 { return None; }
+    if xs[0] != 1 || xs[1] != 128 || xs[2] != 194 || xs[3] != 0 || xs[4] != 0 || xs[5] != 0
+        || xs[12] != 0 || xs[13] != 39 || xs[14] != 66 || xs[15] != 66 || xs[16] != 3 {
+        return None;
+    }
+    let src = [xs[6], xs[7], xs[8], xs[9], xs[10], xs[11]];
+    let (body, tail) = xs[17..].split_at(36);
+    let bpdu = decode(body)?;
+    let mut padding = Vec::with_capacity(tail.len());
+    padding.extend_from_bytes(tail);
+    Some(RstFrame { src, bpdu, padding })
+}
+
+pub fn encode_frame(f: &RstFrame) -> Option<Vec<u8>>
+    ensures { result ≡ specs.encode_frame f.now }
+{
+    if f.padding.len() != 0 && f.padding.len() != 7 { return None; }
+    let body = encode(f.bpdu)?;
+    let mut xs = Vec::with_capacity(60);
+    xs.extend_from_bytes(&[1, 128, 194, 0, 0, 0]);
+    xs.extend_from_bytes(&f.src);
+    xs.extend_from_bytes(&[0, 39, 66, 66, 3]);
+    xs.extend_from_bytes(&body);
+    xs.extend_from_bytes(f.padding.as_slice());
+    Some(xs)
+}

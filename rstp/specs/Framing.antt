@@ -1,0 +1,134 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, length, take, true, false, ℕ, inl, inr,
+    ◌⊎◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from Rattle.bpdu.types use Bpdu
+from Rattle.rstp.types use RstFrame
+from Rattle.rstp.specs use Valid, encode, decode, wire, frame_source, frame_header,
+    framed, pad_ok, encode_frame, decode_frame
+from Rattle.rstp.specs.Roundtrip use Bytes, field-roundtrip, parsed-valid, wire-roundtrip, reserved
+from native.List use get_or, get_or-drop, get_or-take, get_or-eq_default, length-take,
+    length-drop, take-append-drop, length-append
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- Exact source and padding lengths are part of the frame contract.
+abbrev pub packed : RstFrame → List ℕ
+packed f = frame_header f.src ++ (wire f.bpdu ++ f.padding)
+
+pub encode-valid : (f : RstFrame) → Valid f.bpdu → pad_ok f.padding ≡ true →
+    encode_frame f ≡ Some (packed f)
+encode-valid f ok pad =
+    let enc = (field-roundtrip f.bpdu ok).0 in
+    grind_qf only (pad, enc)
+
+-- Six arbitrary source octets, independent of BPDU sender identity.
+abbrev parts : List ℕ → Bpdu → List ℕ → RstFrame
+parts src b pad = record { src = src; bpdu = b; padding = pad; }
+
+round : (a b c d e f : ℕ) (p : Bpdu) (pad : List ℕ) →
+    Valid p → pad_ok pad ≡ true →
+    let frame = parts [ a, b, c, d, e, f ] p pad in
+    decode_frame (packed frame) ≡ Some frame
+round a b c d e f p pad ok good =
+    let xs = packed (parts [ a, b, c, d, e, f ] p pad) in
+    let pass : framed xs ≡ true = grind_qf only good in
+    let body : take 36 (drop 17 xs) ≡ wire p = refl in
+    let decoded = ap decode body ∙ (field-roundtrip p ok).2 in
+    rw pass (rw decoded refl)
+
+-- Enumerate only the fixed prefix, regardless of the padding contents.
+abbrev read : (ℕ → ℕ) → ℕ → List ℕ
+read f zero = []
+read f (suc n) = f 0 ∷ read (λ k. f (suc k)) n
+
+prefix : (n : ℕ) (xs : List ℕ) → n ≤ length xs →
+    read (λ i. get_or xs i 0) n ≡ take n xs
+prefix zero xs enough = refl
+prefix (suc n) [] enough = absurd omega
+prefix (suc n) (x ∷ xs) enough = λ i. x ∷ prefix n xs omega i
+
+whole : (xs : List ℕ) → take (length xs) xs ≡ xs
+whole [] = refl
+whole (x ∷ xs) = λ i. x ∷ whole xs i
+
+pub frame-roundtrip : (f : RstFrame) → length f.src ≡ 6 → Valid f.bpdu → pad_ok f.padding ≡ true →
+    (encode_frame f ≡ Some (packed f)) × (decode_frame (packed f) ≡ Some f)
+frame-roundtrip f size ok pad =
+    let s = f.src in
+    let at = λ (i : ℕ). get_or s i 0 in
+    let source : read at 6 ≡ s = prefix 6 s omega ∙
+        ap (λ n. take n s) (sym size) ∙ whole s in
+    let frame : List ℕ → RstFrame = λ x. parts x f.bpdu f.padding in
+    let hit = round (at 0) (at 1) (at 2) (at 3) (at 4) (at 5) f.bpdu f.padding ok pad in
+    (encode-valid f ok pad,
+        ap (λ x. decode_frame (packed (frame x))) (sym source) ∙ hit ∙ ap (λ x. Some (frame x)) source)
+
+pub checked : (xs : List ℕ) (f : RstFrame) → decode_frame xs ≡ Some f →
+    (framed xs ≡ true) × ((length xs ≡ 53) ⊎ (length xs ≡ 60))
+    × (f.src ≡ frame_source xs) × (decode (take 36 (drop 17 xs)) ≡ Some f.bpdu)
+    × (f.padding ≡ drop 36 (drop 17 xs)) × (pad_ok f.padding ≡ true)
+checked xs f hit = cases (decode (take 36 (drop 17 xs))) refl
+  where
+    cases : (v : Option Bpdu) → decode (take 36 (drop 17 xs)) ≡ v →
+        (framed xs ≡ true) × ((length xs ≡ 53) ⊎ (length xs ≡ 60))
+        × (f.src ≡ frame_source xs) × (decode (take 36 (drop 17 xs)) ≡ Some f.bpdu)
+        × (f.padding ≡ drop 36 (drop 17 xs)) × (pad_ok f.padding ≡ true)
+    cases None bad = absurd (grind_qf only (bad, hit))
+    cases (Some p) ok =
+        let good : framed xs ≡ true = grind_qf only hit in
+        let pad : f.padding ≡ drop 36 (drop 17 xs) = grind_qf only (hit, ok) in
+        (good, grind_qf only good, grind_qf only (hit, ok), grind_qf only (hit, ok), pad,
+            grind_qf only (good, pad, length-drop 17 xs, length-drop 36 (drop 17 xs)))
+
+body-bytes : (xs : List ℕ) → Bytes xs → Bytes (take 36 (drop 17 xs))
+body-bytes xs bytes i =
+    let tail = drop 17 xs in
+    let cases : (i < 36) ⊎ (36 ≤ i) = omega in
+    elim cases [
+        inl lt ↦ rw (get_or-take 36 tail i 0 lt) (rw (get_or-drop 17 xs i 0) (bytes (17 + i)))
+      | inr ge ↦
+        let outside : length (take 36 tail) ≤ i = omega (length-take 36 tail) in
+        rw (get_or-eq_default (take 36 tail) 0 outside) omega
+    ]
+
+pub valid : (xs : List ℕ) (f : RstFrame) → Bytes xs → decode_frame xs ≡ Some f →
+    (length f.src ≡ 6) × Valid f.bpdu × (pad_ok f.padding ≡ true)
+valid xs f bytes hit =
+    let ok = checked xs f hit in
+    (ap length ok.2, parsed-valid _ f.bpdu (body-bytes xs bytes) ok.3, ok.5)
+
+restore : (xs : List ℕ) → framed xs ≡ true → frame_header (frame_source xs) ≡ take 17 xs
+restore xs good =
+    let enough : 17 ≤ length xs = grind_qf only good in
+    let first : frame_header (frame_source xs) ≡ read (λ k. get_or xs k 0) 17 = grind_qf only good in
+    first ∙ prefix 17 xs enough
+
+pub exact : (xs : List ℕ) (f : RstFrame) → Bytes xs → decode_frame xs ≡ Some f →
+    encode_frame f ≡ Some xs
+exact xs f bytes hit =
+    let ok = checked xs f hit in
+    let tail = drop 17 xs in
+    let body = wire-roundtrip _ f.bpdu (body-bytes xs bytes) ok.3 in
+    let header = ap frame_header ok.2 ∙ restore xs ok.0 in
+    let back : encode_frame f ≡ Some (frame_header f.src ++ (take 36 tail ++ f.padding)) =
+        grind_qf only (ok.5, body) in
+    back ∙ ap Some (λ i. header i ++ (take 36 tail ++ ok.4 i)) ∙
+        ap (λ t. Some (take 17 xs ++ t)) (take-append-drop 36 tail) ∙ ap Some (take-append-drop 17 xs)
+
+pub bad-padding : (f : RstFrame) → pad_ok f.padding ≡ false → encode_frame f ≡ None
+bad-padding f bad = rw bad refl
+
+pub bad-flags : (f : RstFrame) → 128 ≤ f.bpdu.flags → encode_frame f ≡ None
+bad-flags f high =
+    let no = reserved f.bpdu high in
+    grind_qf only no
+
+pub wire-size : (f : RstFrame) → length f.src ≡ 6 → pad_ok f.padding ≡ true →
+    (length (packed f) ≡ 53 + length f.padding) ×
+    ((length (packed f) ≡ 53) ⊎ (length (packed f) ≡ 60))
+wire-size f src pad =
+    let size : length (packed f) ≡ 53 + length f.padding =
+        omega (length-append (frame_header f.src) (wire f.bpdu ++ f.padding),
+            length-append f.src [ 0, 39, 66, 66, 3 ], length-append (wire f.bpdu) f.padding) in
+    (size, grind_qf only (size, pad))

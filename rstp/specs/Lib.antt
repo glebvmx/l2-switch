@@ -8,16 +8,17 @@ pub mod Timers
 pub mod Transitions
 pub mod TopologyChange
 pub mod Targets
+pub mod Framing
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, length, leb, ltb, not, true, ℕ,
+    Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
     ◌&&◌, ◌||◌, ◌++◌, ◌-◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌∷◌
 from Rattle.bpdu.types use Bpdu
 from Rattle.rstp.types use Received, Flags, Role, Unknown, AlternateOrBackup, Root, Designated
 from Rattle.rstp.types use PortInfo, LocalRole, Disabled, RootPort, DesignatedPort, Alternate, Backup, Selection
 from Rattle.rstp.types use Observed, SyncPlan, Timers as PortTimers, TimedPort
 from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, PortChange
-from Rattle.rstp.types use TcInput, TcSignal
+from Rattle.rstp.types use TcInput, TcSignal, RstFrame
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -384,3 +385,31 @@ tc_targets b xs s id cs = elim (advance_time b xs s) [
             ]
         ]) None
 ]
+
+abbrev pub frame_header : List ℕ → List ℕ
+frame_header src = [ 1, 128, 194, 0, 0, 0 ] ++ (src ++ [ 0, 39, 66, 66, 3 ])
+
+abbrev pub frame_source : List ℕ → List ℕ
+frame_source xs = [ get_or xs 6 0, get_or xs 7 0, get_or xs 8 0,
+    get_or xs 9 0, get_or xs 10 0, get_or xs 11 0 ]
+
+abbrev pub framed : List ℕ → Bool
+framed xs = (eqb (length xs) 53 || eqb (length xs) 60) &&
+    eqb (get_or xs 0 0) 1 && eqb (get_or xs 1 0) 128 && eqb (get_or xs 2 0) 194 &&
+    eqb (get_or xs 3 0) 0 && eqb (get_or xs 4 0) 0 && eqb (get_or xs 5 0) 0 &&
+    eqb (get_or xs 12 0) 0 && eqb (get_or xs 13 0) 39 &&
+    eqb (get_or xs 14 0) 66 && eqb (get_or xs 15 0) 66 && eqb (get_or xs 16 0) 3
+
+abbrev pub pad_ok : List ℕ → Bool
+pad_ok pad = eqb (length pad) 0 || eqb (length pad) 7
+
+abbrev pub decode_frame : List ℕ → Option RstFrame
+decode_frame xs = cond (framed xs) (elim (decode (take 36 (drop 17 xs))) [
+    None ↦ None
+  | Some b ↦ Some (record { src = frame_source xs; bpdu = b; padding = drop 36 (drop 17 xs); })
+]) None
+
+abbrev pub encode_frame : RstFrame → Option (List ℕ)
+encode_frame f = cond (pad_ok f.padding) (elim (encode f.bpdu) [
+    None ↦ None | Some body ↦ Some (frame_header f.src ++ (body ++ f.padding))
+]) None

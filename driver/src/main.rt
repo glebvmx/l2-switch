@@ -166,6 +166,7 @@ enum Command<'a> {
     Snapshot,
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
+    InspectRstFrame(&'a [u8]),
     CompareRstp(Advertisement<'a>, Advertisement<'a>),
     SelectRoot(u64, Vec<Advertisement<'a>>),
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
@@ -290,6 +291,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             };
             Command::TickRstp(bridge, seconds, rows, query)
         }
+        17 => Command::InspectRstFrame(frame(&mut input)?),
         _ => return None,
     };
     if !input.is_empty() { return None; }
@@ -372,6 +374,19 @@ fn inspect_rstp(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
         out.extend_from_bytes(&n.to_be_bytes());
     }
     out.extend_from_bytes(&encoded);
+    Some(out)
+}
+
+fn inspect_rst_frame(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
+    let Some(f) = rstp::decode_frame(bytes) else { return Some(header(state, false, 0)); };
+    let body = rstp::encode(f.bpdu)?;
+    let wire = rstp::encode_frame(&f)?;
+    let mut out = header(state, true, 0);
+    out.extend_from_bytes(&f.src);
+    out.extend_from_bytes(&body);
+    out.extend_from_bytes(&(f.padding.len() as u16).to_be_bytes());
+    out.extend_from_bytes(f.padding.as_slice());
+    out.extend_from_bytes(wire.as_slice());
     Some(out)
 }
 
@@ -544,6 +559,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
         Command::InspectRstp(bytes) => {
             let out = inspect_rstp(&state, bytes)?;
+            return Some((state, out));
+        }
+        Command::InspectRstFrame(bytes) => {
+            let out = inspect_rst_frame(&state, bytes)?;
             return Some((state, out));
         }
         Command::CompareRstp(a, b) => {
