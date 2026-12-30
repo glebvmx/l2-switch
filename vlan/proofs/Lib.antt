@@ -1,0 +1,4 @@
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.vlan.specs.Lemmas use member-domain
+
+pub ruleset default_tactic = (auto, member-domain)

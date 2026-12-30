@@ -1,0 +1,121 @@
+from Prim.Native.Nat use suc
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.vlan.specs use
+    admit, by-pvid, classify, compatible, egress, listed, member, ordered, outgoing, raw, shape, valid
+from Rattle.vlan.types use Vlan
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], eqb, false, length, refl, true, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+
+-- Membership refers to a concrete index in the configured vector.
+pub listed-at : (vid : ℕ) (ids : List ℕ)
+    → listed vid ids ≡ true → (i : ℕ) × (get_elem? ids i ≡ Some vid)
+listed-at _ [] found = absurd (grind_qf only found)
+listed-at vid (id ∷ ids) found =
+    by_bool (eqb id vid)
+      (λ same. (0, grind_qf only same))
+      λ other. let tail = listed-at vid ids (grind_qf only (other, found)) in (suc tail.0, tail.1)
+
+pub listed-domain : (previous vid : ℕ) (ids : List ℕ)
+    → ordered previous ids ≡ true → listed vid ids ≡ true → (0 < vid) × (vid < 4095)
+listed-domain _ _ [] _ found = absurd (grind_qf only found)
+listed-domain previous vid (id ∷ ids) sorted found =
+    by_bool (eqb id vid)
+      (λ same. grind_qf only (same, sorted))
+      λ other. listed-domain id vid ids (grind_qf only sorted) (grind_qf only (other, found))
+
+pub member-domain : (v : Vlan) (vid : ℕ)
+    → member v vid ≡ true → (0 < vid) × (vid < 4095)
+member-domain v vid ok = listed-domain 0 vid v.allowed (grind_qf only ok) (grind_qf only ok)
+
+access-single : (ids : List ℕ) (pvid : Option ℕ) (vid : ℕ)
+    → shape false pvid ids ≡ true → listed vid ids ≡ true → pvid ≡ Some vid
+access-single _ None _ configured _ = absurd (grind_qf only configured)
+access-single [] (Some _) _ _ found = absurd (grind_qf only found)
+access-single (id ∷ []) (Some pvid) vid configured found = grind_qf only (configured, found)
+access-single (_ ∷ _ ∷ _) (Some _) _ configured _ = absurd (grind_qf only configured)
+
+pub access-pvid : (v : Vlan) (vid : ℕ)
+    → v.trunk ≡ false → member v vid ≡ true → v.pvid ≡ Some vid
+access-pvid v vid mode ok =
+    access-single v.allowed v.pvid vid (grind_qf only (mode, ok)) (grind_qf only ok)
+
+-- The two ingress paths meet at an admissible VID. Priority tags follow
+-- the same PVID rule as an absent tag.
+from-pvid : (v : Vlan) (pvid : Option ℕ) (vid : ℕ)
+    → by-pvid v pvid ≡ Some vid → (pvid ≡ Some vid) × (member v vid ≡ true)
+from-pvid _ None _ hit = absurd (grind_qf only hit)
+from-pvid v (Some pvid) vid hit = grind_qf only hit
+
+pub classified-pvid : (v : Vlan) (tci : Option ℕ) (vid : ℕ)
+    → classify v tci ≡ Some vid → raw tci % 4096 ≡ 0
+    → (v.pvid ≡ Some vid) × (member v vid ≡ true)
+classified-pvid v tci vid hit priority =
+    from-pvid v v.pvid vid (grind_qf only (hit, priority))
+
+pub classified-tagged : (v : Vlan) (tci : Option ℕ) (vid : ℕ)
+    → classify v tci ≡ Some vid → 0 < raw tci % 4096
+    → (v.trunk ≡ true) × (vid ≡ raw tci % 4096) × (member v vid ≡ true)
+classified-tagged v tci vid hit tagged = grind_qf only (hit, tagged)
+
+pub classified-member : (v : Vlan) (tci : Option ℕ) (vid : ℕ)
+    → classify v tci ≡ Some vid → member v vid ≡ true
+classified-member v tci vid hit =
+    by_bool (eqb (raw tci % 4096) 0)
+      (λ priority. (classified-pvid v tci vid hit (grind_qf only priority)).1)
+      λ tagged. (classified-tagged v tci vid hit (grind_qf only tagged)).2
+
+pub classified-domain : (v : Vlan) (tci : Option ℕ) (vid : ℕ)
+    → classify v tci ≡ Some vid → (0 < vid) × (vid < 4095)
+classified-domain v tci vid hit = member-domain v vid (classified-member v tci vid hit)
+
+-- A member output accepts every classified input at this stage. In
+-- particular the extra consistency check never drops a classified frame.
+pub classified-delivery : (input output : Vlan) (tci : Option ℕ) (vid : ℕ)
+    → classify input tci ≡ Some vid → member output vid ≡ true
+    → egress output vid tci ≡ Some (outgoing output vid tci)
+classified-delivery input output tci vid hit ok =
+    let agrees : compatible vid tci ≡ true = grind_qf only hit in
+    grind_qf only (agrees, ok)
+
+pub egress-member : (v : Vlan) (vid : ℕ) (tci out : Option ℕ)
+    → egress v vid tci ≡ Some out → member v vid ≡ true
+egress-member v vid tci out emitted = grind_qf only emitted
+
+pub egress-index : (v : Vlan) (vid : ℕ) (tci out : Option ℕ)
+    → egress v vid tci ≡ Some out → (i : ℕ) × (get_elem? v.allowed i ≡ Some vid)
+egress-index v vid tci out emitted =
+    listed-at vid v.allowed (grind_qf only (egress-member v vid tci out emitted))
+
+pub egress-domain : (v : Vlan) (vid : ℕ) (tci out : Option ℕ)
+    → egress v vid tci ≡ Some out → (0 < vid) × (vid < 4095)
+egress-domain v vid tci out emitted = member-domain v vid (egress-member v vid tci out emitted)
+
+-- The upper four bits contain PCP and DEI. They are zero for untagged input.
+pub tagged-output : (v : Vlan) (vid : ℕ) (tci : Option ℕ) (tag : ℕ)
+    → egress v vid tci ≡ Some (Some tag)
+    → (v.trunk ≡ true) × (tag % 4096 ≡ vid) × (tag / 4096 ≡ raw tci / 4096)
+tagged-output v vid tci tag emitted =
+    let exact : tag ≡ raw tci / 4096 * 4096 + vid = grind_qf only emitted in
+    let bound = (egress-domain v vid tci (Some tag) emitted).1 in
+    (grind_qf only emitted, omega only (exact, bound), omega only (exact, bound))
+
+pub untagged-output : (v : Vlan) (vid : ℕ) (tci : Option ℕ)
+    → egress v vid tci ≡ Some None → (v.trunk ≡ false) × (v.pvid ≡ Some vid)
+untagged-output v vid tci emitted =
+    let access : v.trunk ≡ false = grind_qf only emitted in
+    (access, access-pvid v vid access (egress-member v vid tci None emitted))
+
+-- A successful copy can be classified back on the same port, on both
+-- access and trunk, and must return the original internal VID.
+pub reclassifies : (v : Vlan) (vid : ℕ) (tci out : Option ℕ)
+    → egress v vid tci ≡ Some out → classify v out ≡ Some vid
+reclassifies v vid tci None emitted =
+    let pvid = (untagged-output v vid tci emitted).1 in
+    let native : by-pvid v v.pvid ≡ Some vid =
+          rw pvid (grind_qf only (egress-member v vid tci None emitted)) in
+    native
+reclassifies v vid tci (Some tag) emitted =
+    let fields = tagged-output v vid tci tag emitted in
+    let positive = (egress-domain v vid tci (Some tag) emitted).0 in
+    grind_qf only (fields.0, fields.1, positive, egress-member v vid tci (Some tag) emitted)

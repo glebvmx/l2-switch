@@ -1,0 +1,106 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! VLAN policy for one port. A missing TCI denotes an untagged frame.
+//! The low 12 bits of a present TCI are the wire VID.
+
+#[derive(Drop)]
+pub struct Vlan {
+    pub trunk: bool,
+    pub pvid: Option<u16>,
+    pub allowed: Vec<u16>,
+}
+
+fn ordered(ids: &[u16]) -> bool
+    ensures { result ≡ specs.ordered 0 ids.now }
+{
+    let mut previous = 0;
+    for &id in ids {
+        if id <= previous || id >= 4095 {
+            return false;
+        }
+        previous = id;
+    }
+    true
+}
+
+fn listed(ids: &[u16], vid: u16) -> bool
+    ensures { result ≡ specs.listed vid ids.now }
+{
+    for &id in ids {
+        if id == vid {
+            return true;
+        }
+    }
+    false
+}
+
+/// Access has exactly one VID and uses it as PVID. A trunk can omit
+/// the PVID to admit only tagged traffic with a nonzero VID.
+pub fn valid(v: &Vlan) -> bool
+    ensures { result ≡ specs.valid v.now }
+{
+    let ids = v.allowed.as_slice();
+    if ids.is_empty() || !ordered(ids) {
+        return false;
+    }
+    match v.pvid {
+        None => v.trunk,
+        Some(pvid) => (v.trunk || ids.len() == 1) && listed(ids, pvid),
+    }
+}
+
+pub fn member(v: &Vlan, vid: u16) -> bool
+    ensures { result ≡ specs.member v.now vid }
+    ensures domain { result ≡ true → (0 < vid) × (vid < 4095) }
+{
+    valid(v) && listed(v.allowed.as_slice(), vid)
+}
+
+fn raw(tci: Option<u16>) -> u16
+    ensures { result ≡ specs.raw tci }
+{
+    match tci {
+        None => 0,
+        Some(value) => value,
+    }
+}
+
+fn admit(v: &Vlan, vid: u16) -> Option<u16>
+    ensures { result ≡ specs.admit v.now vid }
+{
+    if member(v, vid) { Some(vid) } else { None }
+}
+
+pub fn classify(v: &Vlan, tci: Option<u16>) -> Option<u16>
+    ensures { result ≡ specs.classify v.now tci }
+{
+    let vid = raw(tci) % 4096;
+    if vid == 0 {
+        return match v.pvid {
+            Some(pvid) => admit(v, pvid),
+            None => None,
+        };
+    }
+    if v.trunk { admit(v, vid) } else { None }
+}
+
+/// None rejects the copy. Some(None) strips the tag and Some(Some(t))
+/// emits a single tag with TCI t. A conflicting nonzero wire VID is rejected.
+pub fn egress(v: &Vlan, vid: u16, tci: Option<u16>) -> Option<Option<u16>>
+    ensures { result ≡ specs.egress v.now vid tci }
+{
+    if !member(v, vid) {
+        return None;
+    }
+    let value = raw(tci);
+    let wire = value % 4096;
+    if wire != 0 && wire != vid {
+        return None;
+    }
+    if v.trunk {
+        Some(Some(value / 4096 * 4096 + vid))
+    } else {
+        Some(None)
+    }
+}

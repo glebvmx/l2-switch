@@ -1,0 +1,49 @@
+pub mod Lemmas
+
+from Rattle.vlan.types use Vlan
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌,
+    ◌+◌, ◌/◌, ◌||◌, ◌∷◌
+
+abbrev pub ordered : ℕ → List ℕ → Bool
+ordered _ [] = true
+ordered previous (id ∷ ids) = ltb previous id && ltb id 4095 && ordered id ids
+
+abbrev pub listed : ℕ → List ℕ → Bool
+listed _ [] = false
+listed vid (id ∷ ids) = eqb id vid || listed vid ids
+
+abbrev pub shape : Bool → Option ℕ → List ℕ → Bool
+shape trunk None _ = trunk
+shape trunk (Some pvid) ids = (trunk || eqb (length ids) 1) && listed pvid ids
+
+abbrev pub valid : Vlan → Bool
+valid v = ltb 0 (length v.allowed) && ordered 0 v.allowed && shape v.trunk v.pvid v.allowed
+
+abbrev pub member : Vlan → ℕ → Bool
+member v vid = valid v && listed vid v.allowed
+
+abbrev pub raw : Option ℕ → ℕ
+raw None = 0
+raw (Some tci) = tci
+
+abbrev pub admit : Vlan → ℕ → Option ℕ
+admit v vid = cond (member v vid) (Some vid) None
+
+abbrev pub by-pvid : Vlan → Option ℕ → Option ℕ
+by-pvid _ None = None
+by-pvid v (Some pvid) = admit v pvid
+
+abbrev pub classify : Vlan → Option ℕ → Option ℕ
+classify v tci =
+    let vid = raw tci % 4096 in
+    cond (eqb vid 0) (by-pvid v v.pvid) (cond v.trunk (admit v vid) None)
+
+abbrev pub compatible : ℕ → Option ℕ → Bool
+compatible vid tci = eqb (raw tci % 4096) 0 || eqb (raw tci % 4096) vid
+
+abbrev pub outgoing : Vlan → ℕ → Option ℕ → Option ℕ
+outgoing v vid tci = cond v.trunk (Some (raw tci / 4096 * 4096 + vid)) None
+
+abbrev pub egress : Vlan → ℕ → Option ℕ → Option (Option ℕ)
+egress v vid tci = cond (member v vid && compatible vid tci) (Some (outgoing v vid tci)) None
