@@ -59,7 +59,15 @@ The [flag layout](https://www.cisco.com/en/US/docs/general/Test/dwerblo/broken_g
 
 For a decoded payload `b`, `rstp::message(b, local)` adds the receiving Port ID to the four advertised priority fields. `rstp::root_path(message, cost)` adds the local cost to the advertised cost. Both costs are unsigned 32-bit values. The intermediate sum uses 64 bits and a sum above 4,294,967,295 returns `None`. This is the model's overflow policy. Zero local cost is permitted for arithmetic experiments.
 
-The [pinned comparator](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/election/src/lib.rt) prefers the lower value at the first difference in root ID, cost, sender bridge ID, sender Port ID and receiving Port ID. All priority bits are included. The [vector construction](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=156) assumes the caller supplies the receiving Port ID and applies the local metric once to received information. The comparison is independent of freshness, information replacement, self-origin checks and candidate eligibility. Those decisions remain with the controller.
+The [pinned comparator](https://github.com/glebvmx/rattler-stp/blob/v0.1.0/election/src/lib.rt) prefers the lower value at the first difference in root ID, cost, sender bridge ID, sender Port ID and receiving Port ID. All priority bits are included. The [vector construction](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=156) assumes the caller supplies the receiving Port ID and applies the local metric once to received information.
+
+## Root port selection
+
+`rstp::select_root(bridge, ports)` takes the local Bridge ID and a controller snapshot of active, unexpired received information. The caller supplies one stored Designated advertisement per participating port, correct identifiers and local costs. It handles reception, replacement, expiry and mapping to the bridge configuration. The calculation is independent of forwarding state.
+
+The switch profile allows 0–255 rows in strictly increasing order of receiving port **number** (low 12 bits). Both port numbers and the local cost must be positive. Each record must have the Designated role, the high flag bit clear and message age below maximum age. This last check alone cannot establish freshness.
+
+The scan starts with `(bridge, 0, bridge, 0, 0)`. Following [IEEE 802.1D-2004 §17.21.25](https://citeseerx.ist.psu.edu/document?doi=eb4fde7545817e03272ebab621b73311a07cfd69&repid=rep1&type=pdf#page=181), it skips a validated row if the sender and local bridge share the same 48-bit address, even when their priorities differ. Each other row contributes its root path vector. Any invalid row or overflow on a contributing path rejects the entire snapshot with `None`. The minimum retains the full receiving Port ID. A zero ID denotes a win by the bridge itself, including on an empty snapshot.
 
 ## FDB representation after v0.1.0
 

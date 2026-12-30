@@ -76,7 +76,19 @@ The [priority proofs](rstp/specs/Priority.antt) use the [pinned election specifi
 | Root path | `path-key` adds the local cost exactly and preserves all four IDs if the sum fits. `overflow` excludes an overflowing result. `positive-cost` proves that a successful positive increment strictly worsens an otherwise identical vector. |
 | Comparison | `local-order` reduces a message tie on the advertised fields to the receiving Port ID. `path-order` reduces comparison of two successful extensions to the five input components with their respective sums. Flags and timers cannot change this order. |
 
-The [Go checks](harness/rstp_test.go) use network-order byte comparisons and inspect the bridge before and after the test stream. Neither the stream protocol nor the Go oracle is formally verified. Selecting eligible information, electing a root port and changing forwarding state remain outside these theorems.
+The [Go checks](harness/rstp_test.go) use network-order byte comparisons and inspect the bridge before and after the test stream. Neither the stream protocol nor the Go oracle is formally verified.
+
+## RSTP root choice
+
+The [loop invariant](rstp/proofs/Invariants.antt) relates the remaining scan to the original input for both validation and winner selection. The [AnTT proofs](rstp/specs/RootChoice.antt) use the [ordered snapshot profile](DESIGN.md#root-port-selection). The dependency exports its comparator and election specification across the crate boundary. The required order lemmas are checked locally.
+
+| Property | Checked result |
+|---|---|
+| Admission | `accepted`, `reject` and `selected` characterize the count bound and row checks, including a late invalid record or overflowing remote path. |
+| Minimum | `election` equates the scan to the pinned election over the bridge and non-reflected paths. `selected` gives an origin and a lower bound against the bridge and every eligible row. `unique` proves that any two such minima coincide. |
+| Receiving port | `distinct` excludes repeated receiving port numbers. `root-port` returns either the bridge vector or a unique input position with a positive port number, different sender address, exact path sum and strictly lower root ID. |
+
+The [independent Go test](harness/root_test.go) sorts network-order keys. The theorem assumes a supplied snapshot. It makes no claim that packets were fresh, ports were enabled, the snapshot was complete or that a selected path is safe to activate. Timers, remaining roles and network convergence are outside this result.
 
 ## Trusted base and limits
 

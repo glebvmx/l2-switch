@@ -27,6 +27,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 7 | generation 8, sequence 8, port ID 2 | Flush the port's dynamic FDB entries in every VLAN |
 | 8 | length 2, RST BPDU bytes | Inspect a version 2 payload without changing the bridge |
 | 9 | advertisement A, advertisement B | Compare message and root path priorities without changing the bridge |
+| 10 | bridge ID 8, list of advertisements | Select a root from stored received information |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -83,3 +84,10 @@ and the root path vector (root ID 8, total cost 4, sender ID 8, sender port 2,
 receiving port 2). The last two bytes compare the message vectors and the
 root path vectors respectively. Zero means equal, 1 prefers A, 2 prefers B.
 Both responses have zero forwarding outputs.
+
+Opcode 10 carries an [ordered snapshot](../DESIGN.md#root-port-selection).
+The envelope allows 0–256 advertisements so the core can reject the 256th.
+A malformed envelope returns byte 2. A bad payload or invalid snapshot gives
+the ordinary negative header. Success appends one 24-byte vector in the same
+field order as opcode 9. A receiving port of zero denotes the local bridge.
+No response contains forwarding outputs or changes the active bridge.
