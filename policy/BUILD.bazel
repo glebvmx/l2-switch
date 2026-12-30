@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "policy",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//ethernet:ethernet",
+        "@rattle//library/std",
+        "@rattle_net_acl//:rattle_net_acl",
+    ],
+)

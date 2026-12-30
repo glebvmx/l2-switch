@@ -1,0 +1,115 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ,
+    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌||◌, ◌∷◌
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.ethernet.types use Frame
+from Rattle.policy.types use Action, Deny, Ipv4, Permit, Policy, Rule
+use Rattle.rattle_net_acl.specs as acl
+from native.List use get_or
+
+abbrev pub present : Option (List acl.Rule) → Bool
+present None = false
+present (Some rs) = true
+
+abbrev pub valid_ipv4 : Option (List acl.Rule) → Bool
+valid_ipv4 None = true
+valid_ipv4 (Some rs) = acl.ipv4_policy_ok rs
+
+abbrev pub valid_vid : Option ℕ → Bool
+valid_vid None = true
+valid_vid (Some v) = leb 1 v && leb v 4094
+
+abbrev pub valid_type : Option ℕ → Bool
+valid_type None = true
+valid_type (Some e) = leb 1536 e && not (eqb e 33024) && not (eqb e 34984)
+
+abbrev pub field_matches : Option ℕ → ℕ → Bool
+field_matches None x = true
+field_matches (Some n) x = eqb n x
+
+abbrev pub valid_action : Action → Bool → Option ℕ → Bool
+valid_action Permit attached e = true
+valid_action Deny attached e = true
+valid_action Ipv4 attached e = attached && field_matches e 2048
+
+abbrev pub valid_rule : Rule → Bool → Bool
+valid_rule r attached =
+    valid_vid r.vid && valid_type r.ethertype && valid_action r.action attached r.ethertype
+
+abbrev pub valid_rules : List Rule → Bool → Bool
+valid_rules [] attached = true
+valid_rules (r ∷ rs) attached = valid_rule r attached && valid_rules rs attached
+
+abbrev pub valid : Policy → Bool
+valid p = elim p.rules [
+    None ↦ not (present p.ipv4)
+  | Some rs ↦ valid_ipv4 p.ipv4 && valid_rules rs (present p.ipv4)
+]
+
+abbrev pub octet : List ℕ → List ℕ → ℕ → Bool
+octet a b i = eqb (get_or a i 0) (get_or b i 0)
+
+abbrev pub mac_matches : Option (List ℕ) → List ℕ → Bool
+mac_matches None b = true
+mac_matches (Some a) b =
+    octet a b 0 && octet a b 1 && octet a b 2 && octet a b 3 && octet a b 4 && octet a b 5
+
+abbrev pub matches : Rule → ℕ → Frame → Bool
+matches r v f = field_matches r.vid v && field_matches r.ethertype f.ethertype &&
+    mac_matches r.src f.src && mac_matches r.dst f.dst
+
+abbrev pub first : List Rule → ℕ → Frame → Action
+first [] v f = Deny
+first (r ∷ rs) v f = cond (matches r v f) r.action (first rs v f)
+
+abbrev pub read16 : List ℕ → ℕ → ℕ
+read16 xs i = of_big_endian [ get_or xs i 0, get_or xs (i + 1) 0 ]
+
+abbrev pub read32 : List ℕ → ℕ → ℕ
+read32 xs i = of_big_endian [
+    get_or xs i 0, get_or xs (i + 1) 0, get_or xs (i + 2) 0, get_or xs (i + 3) 0 ]
+
+abbrev pub packet : List ℕ → ℕ → ℕ → acl.Packet
+packet xs sp dp = record {
+    src = read32 xs 12; dst = read32 xs 16; protocol = get_or xs 9 0;
+    sport = sp; dport = dp;
+}
+
+abbrev pub transport_ok : List ℕ → ℕ → Bool
+transport_ok xs total =
+    let proto = get_or xs 9 0 in
+    let tcp_size = get_or xs 32 0 / 16 * 4 in
+    cond (eqb proto 17) (eqb (read16 xs 24) (total - 20))
+        (eqb proto 6 && leb 40 total && leb 20 tcp_size && leb tcp_size (total - 20))
+
+abbrev pub parse_ipv4 : List ℕ → Option acl.Packet
+parse_ipv4 xs =
+    let n = length xs in
+    let total = read16 xs 2 in
+    let flags_offset = read16 xs 6 in
+    cond (leb 28 n && leb n 1500 && eqb (get_or xs 0 0) 69 &&
+        leb 28 total && leb total n && (eqb flags_offset 0 || eqb flags_offset 16384))
+        (cond (eqb (get_or xs 9 0) 1) (Some (packet xs 0 0))
+            (cond (transport_ok xs total) (Some (packet xs (read16 xs 20) (read16 xs 22))) None))
+        None
+
+abbrev pub classified : List acl.Rule → Option acl.Packet → Bool
+classified rs None = false
+classified rs (Some packet_in) =
+    let decision = acl.checked_classify packet_in rs in decision.valid && decision.permit
+
+abbrev pub check_ipv4 : Option (List acl.Rule) → Frame → Bool
+check_ipv4 None f = false
+check_ipv4 (Some rs) f = eqb f.ethertype 2048 && classified rs (parse_ipv4 f.payload)
+
+abbrev pub evaluate : Action → Option (List acl.Rule) → Frame → Bool
+evaluate Permit ip f = true
+evaluate Deny ip f = false
+evaluate Ipv4 ip f = check_ipv4 ip f
+
+abbrev pub permit : Policy → ℕ → Frame → Bool
+permit p v f = valid p && elim p.rules [
+    None ↦ true
+  | Some rs ↦ evaluate (first rs v f) p.ipv4 f
+]

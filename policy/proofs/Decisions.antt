@@ -1,0 +1,32 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], false, true, ℕ, ◌∷◌, ◌≡◌
+from Rattle.ethernet.types use Frame
+from Rattle.policy.types use Policy, Rule
+from Rattle.policy.specs use classified, first, matches, permit, valid
+use Rattle.rattle_net_acl.specs as acl
+from std.Path use refl
+
+pub absent : (v : ℕ) (f : Frame) →
+    permit (record { rules = None; ipv4 = None; }) v f ≡ true
+absent v f = refl
+
+pub attached_empty : (ip : Option (List acl.Rule)) (v : ℕ) (f : Frame) →
+    permit (record { rules = Some []; ipv4 = ip; }) v f ≡ false
+attached_empty ip v f = grind_qf
+
+pub malformed : (p : Policy) (v : ℕ) (f : Frame) →
+    valid p ≡ false → permit p v f ≡ false
+malformed p v f invalid = rw invalid refl
+
+pub first_hit : (r : Rule) (rs : List Rule) (v : ℕ) (f : Frame) →
+    matches r v f ≡ true → first (r ∷ rs) v f ≡ r.action
+first_hit r rs v f hit = rw hit refl
+
+pub skip_miss : (r : Rule) (rs : List Rule) (v : ℕ) (f : Frame) →
+    matches r v f ≡ false → first (r ∷ rs) v f ≡ first rs v f
+skip_miss r rs v f miss = rw miss refl
+
+pub delegated : (rs : List acl.Rule) (p : acl.Packet) → classified rs (Some p) ≡ true →
+    ((acl.checked_classify p rs).valid ≡ true) × ((acl.checked_classify p rs).permit ≡ true)
+delegated rs p pass = (grind_qf, grind_qf)

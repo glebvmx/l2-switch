@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Ordered Ethernet ACL for one direction on one port.
+#![total]
+
+use ethernet::Frame;
+use rattle_net_acl::{ICMP, TCP, UDP, Packet, Rule as IpRule, classify, valid_policy};
+
+#[derive(Clone, Copy)]
+pub enum Action { Permit, Deny, Ipv4 }
+
+/// A missing match field is a wildcard. VID is the classified bridge VID.
+#[derive(Clone, Copy)]
+pub struct Rule {
+    pub src: Option<[u8; 6]>,
+    pub dst: Option<[u8; 6]>,
+    pub vid: Option<u16>,
+    pub ethertype: Option<u16>,
+    pub action: Action,
+}
+
+#[derive(Drop)]
+pub struct Policy {
+    /// None means no ACL. Some(empty) is an attached ACL with implicit deny.
+    pub rules: Option<Vec<Rule>>,
+    /// Shared only by actions of this policy that delegate to the IPv4 ACL.
+    pub ipv4: Option<Vec<IpRule>>,
+}
+
+fn valid_rule(rule: Rule, has_ipv4: bool) -> bool
+    ensures { result ≡ specs.valid_rule rule has_ipv4 }
+{
+    if let Some(vid) = rule.vid {
+        if vid == 0 || vid >= 4095 { return false; }
+    }
+    if let Some(e) = rule.ethertype {
+        if e < 1536 || e == 0x8100 || e == 0x88a8 { return false; }
+    }
+    if let Action::Ipv4 = rule.action {
+        if !has_ipv4 { return false; }
+        if let Some(e) = rule.ethertype { return e == 0x0800; }
+    }
+    true
+}
+
+fn valid_rules(rules: &[Rule], has_ipv4: bool) -> bool
+    ensures { result ≡ specs.valid_rules rules.now has_ipv4 }
+{
+    for &rule in rules {
+        if !valid_rule(rule, has_ipv4) { return false; }
+    }
+    true
+}
+
+fn valid_ipv4(ipv4: &Option<Vec<IpRule>>) -> bool
+    ensures { result ≡ specs.valid_ipv4 ipv4.now }
+{
+    match ipv4 {
+        None => true,
+        Some(rs) => valid_policy(rs.as_slice()),
+    }
+}
+
+/// Validate both complete lists, including rules after an unconditional match.
+pub fn valid(policy: &Policy) -> bool
+    ensures { result ≡ specs.valid policy.now }
+{
+    let Some(rules) = &policy.rules else { return policy.ipv4.is_none(); };
+    valid_ipv4(&policy.ipv4) && valid_rules(rules.as_slice(), policy.ipv4.is_some())
+}
+
+fn mac_matches(pattern: Option<[u8; 6]>, address: [u8; 6]) -> bool
+    ensures { result ≡ specs.mac_matches pattern address }
+{
+    let Some(a) = pattern else { return true; };
+    a[0] == address[0] && a[1] == address[1] && a[2] == address[2]
+        && a[3] == address[3] && a[4] == address[4] && a[5] == address[5]
+}
+
+fn field_matches(pattern: Option<u16>, value: u16) -> bool
+    ensures { result ≡ specs.field_matches pattern value }
+{
+    match pattern {
+        None => true,
+        Some(n) => n == value,
+    }
+}
+
+fn matches(rule: Rule, vid: u16, frame: &Frame) -> bool
+    ensures { result ≡ specs.matches rule vid frame.now }
+{
+    field_matches(rule.vid, vid) && field_matches(rule.ethertype, frame.ethertype)
+        && mac_matches(rule.src, frame.src) && mac_matches(rule.dst, frame.dst)
+}
+
+fn first(rules: &[Rule], vid: u16, frame: &Frame) -> Action
+    ensures { result ≡ specs.first rules.now vid frame.now }
+{
+    for &rule in rules {
+        if matches(rule, vid, frame) { return rule.action; }
+    }
+    Action::Deny
+}
+
+fn read16(xs: &[u8], i: usize) -> u16
+    requires { i + 2 ≤ length xs.now }
+    ensures { result ≡ specs.read16 xs.now i }
+{
+    u16::from_be_bytes([xs[i], xs[i + 1]])
+}
+
+fn read32(xs: &[u8], i: usize) -> u32
+    requires { i + 4 ≤ length xs.now }
+    ensures { result ≡ specs.read32 xs.now i }
+{
+    u32::from_be_bytes([xs[i], xs[i + 1], xs[i + 2], xs[i + 3]])
+}
+
+fn packet(xs: &[u8], sport: u16, dport: u16) -> Packet
+    requires { 20 ≤ length xs.now }
+    ensures { result ≡ specs.packet xs.now sport dport }
+{
+    Packet {
+        src: read32(xs, 12),
+        dst: read32(xs, 16),
+        protocol: xs[9],
+        sport,
+        dport,
+    }
+}
+
+fn transport_ok(xs: &[u8], total: u16) -> bool
+    requires { 28 ≤ total × total ≤ length xs.now }
+    ensures { result ≡ specs.transport_ok xs.now total }
+{
+    if xs[9] == UDP { return read16(xs, 24) == total - 20; }
+    if xs[9] != TCP || total < 40 { return false; }
+    let header = (xs[32] as u16 / 16) * 4;
+    header >= 20 && header <= total - 20
+}
+
+/// Structural checks for ACL fields. Unsupported IPv4 options and all fragments
+/// fail closed. Total length excludes Ethernet padding. Checksums are out of scope.
+fn parse_ipv4(xs: &[u8]) -> Option<Packet>
+    ensures { result ≡ specs.parse_ipv4 xs.now }
+{
+    if xs.len() < 28 || xs.len() > 1500 || xs[0] != 0x45 { return None; }
+    let total = read16(xs, 2);
+    if total < 28 || total as usize > xs.len() { return None; }
+    let flags_offset = read16(xs, 6);
+    if flags_offset != 0 && flags_offset != 0x4000 { return None; }
+    if xs[9] == ICMP { return Some(packet(xs, 0, 0)); }
+    if !transport_ok(xs, total) { return None; }
+    Some(packet(xs, read16(xs, 20), read16(xs, 22)))
+}
+
+fn check_ipv4(ipv4: &Option<Vec<IpRule>>, frame: &Frame) -> bool
+    ensures { result ≡ specs.check_ipv4 ipv4.now frame.now }
+{
+    if frame.ethertype != 0x0800 { return false; }
+    let Some(rules) = ipv4 else { return false; };
+    let Some(p) = parse_ipv4(frame.payload.as_slice()) else { return false; };
+    let decision = classify(&p, rules.as_slice());
+    decision.valid && decision.permit
+}
+
+/// A failed delegation denies the frame. It never resumes the Ethernet scan.
+pub fn permit(policy: &Policy, vid: u16, frame: &Frame) -> bool
+    ensures { result ≡ specs.permit policy.now vid frame.now }
+{
+    if !valid(policy) { return false; }
+    let Some(rules) = &policy.rules else { return true; };
+    match first(rules.as_slice(), vid, frame) {
+        Action::Permit => true,
+        Action::Deny => false,
+        Action::Ipv4 => check_ipv4(&policy.ipv4, frame),
+    }
+}
