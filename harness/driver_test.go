@@ -79,6 +79,11 @@ func TestDriverStream(t *testing.T) {
 	if len(s.FDB) != 1 || s.FDB[0] != entry || s.Sequence != 1 || s.Generation != 1 || s.Now != 7 {
 		t.Fatalf("unexpected snapshot %+v", s)
 	}
+	checkRSTP(t, c, s)
+	if after := accepted(c.Snapshot()); len(after.FDB) != 1 || after.FDB[0] != entry ||
+		after.Generation != s.Generation || after.Sequence != s.Sequence || after.Now != s.Now {
+		t.Fatalf("RSTP inspection changed state %+v", after)
+	}
 	accepted(c.AdvanceTime(8))
 	frame[41] = 54 // UDP destination no longer permitted
 	if denied, err := c.Receive(1, frame); err != nil || denied.Accepted || len(denied.Outputs) != 0 {

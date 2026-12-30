@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Strict, unpadded RST BPDU payload. The caller owns LLC and timer policy.
+//! Adapted from the field layout in rattler-stp v0.1.0, codec/src/lib.rt.
+#![total]
+
+use bpdu::Bpdu;
+
+/// The high flag bit is reserved in this version 2 profile.
+pub fn encode(b: Bpdu) -> Option<[u8; 36]>
+    ensures { result ≡ specs.encode b }
+{
+    if b.flags >= 128 { return None; }
+    let [r0, r1, r2, r3, r4, r5, r6, r7] = b.root.to_be_bytes();
+    let [c0, c1, c2, c3] = b.cost.to_be_bytes();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = b.sender.to_be_bytes();
+    let [p0, p1] = b.port.to_be_bytes();
+    let [a0, a1] = b.age.to_be_bytes();
+    let [m0, m1] = b.max_age.to_be_bytes();
+    let [h0, h1] = b.hello.to_be_bytes();
+    let [d0, d1] = b.delay.to_be_bytes();
+    Some([
+        0, 0, 2, 2, b.flags,
+        r0, r1, r2, r3, r4, r5, r6, r7, c0, c1, c2, c3,
+        s0, s1, s2, s3, s4, s5, s6, s7, p0, p1,
+        a0, a1, m0, m1, h0, h1, d0, d1, 0,
+    ])
+}
+
+/// Decode only the wire layout. Preserve all port and timer bits.
+pub fn decode(xs: &[u8]) -> Option<Bpdu>
+    ensures { result ≡ specs.decode xs.now }
+{
+    if xs.len() != 36 { return None; }
+    if xs[0] != 0 || xs[1] != 0 || xs[2] != 2 || xs[3] != 2
+        || xs[4] >= 128 || xs[35] != 0 { return None; }
+    Some(Bpdu {
+        flags: xs[4],
+        root: u64::from_be_bytes([xs[5], xs[6], xs[7], xs[8], xs[9], xs[10], xs[11], xs[12]]),
+        cost: u32::from_be_bytes([xs[13], xs[14], xs[15], xs[16]]),
+        sender: u64::from_be_bytes([xs[17], xs[18], xs[19], xs[20], xs[21], xs[22], xs[23], xs[24]]),
+        port: u16::from_be_bytes([xs[25], xs[26]]),
+        age: u16::from_be_bytes([xs[27], xs[28]]),
+        max_age: u16::from_be_bytes([xs[29], xs[30]]),
+        hello: u16::from_be_bytes([xs[31], xs[32]]),
+        delay: u16::from_be_bytes([xs[33], xs[34]]),
+    })
+}

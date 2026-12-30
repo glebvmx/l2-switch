@@ -149,6 +149,7 @@ enum Command<'a> {
     Receive(u16, &'a [u8]),
     Snapshot,
     Replay(u32, u16, &'a [u8]),
+    InspectRstp(&'a [u8]),
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -174,6 +175,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             Command::Replay(count, short(&mut input)?, frame(&mut input)?)
         }
         7 => Command::Control(Event::FlushPort(wide(&mut input)?, wide(&mut input)?, short(&mut input)?)),
+        8 => Command::InspectRstp(frame(&mut input)?),
         _ => return None,
     };
     if !input.is_empty() { return None; }
@@ -245,6 +247,20 @@ fn replay(mut state: State, count: u32, port: u16, bytes: &[u8]) -> (State, Vec<
     (state, out)
 }
 
+// Report decoded numbers separately so a matched pair of byte-order errors
+// cannot pass a wire round trip in the test harness.
+fn inspect_rstp(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
+    let Some(b) = rstp::decode(bytes) else { return Some(header(state, false, 0)); };
+    let encoded = rstp::encode(b)?;
+    let mut out = header(state, true, 0);
+    for n in [b.flags as u64, b.root, b.cost as u64, b.sender, b.port as u64,
+              b.age as u64, b.max_age as u64, b.hello as u64, b.delay as u64] {
+        out.extend_from_bytes(&n.to_be_bytes());
+    }
+    out.extend_from_bytes(&encoded);
+    Some(out)
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -257,6 +273,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             return Some((state, out));
         }
         Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
+        Command::InspectRstp(bytes) => {
+            let out = inspect_rstp(&state, bytes)?;
+            return Some((state, out));
+        }
         Command::Receive(id, bytes) => step(state, Some(bytes), Event::Receive(id)),
         Command::Control(event) => step(state, None, event),
     };

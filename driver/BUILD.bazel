@@ -9,6 +9,7 @@ rattle_binary(
         "//fdb:fdb",
         "//policy:policy",
         "//ports:ports",
+        "//rstp:rstp",
         "//vlan:vlan",
         "@rattle//library/std",
         "@rattle_net_acl//:rattle_net_acl",

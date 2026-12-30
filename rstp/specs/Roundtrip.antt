@@ -1,0 +1,158 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The word inverses follow the classic rattler-stp v0.1.0 codec proof.
+from RattleGenerated.Prelude use
+    List, None, Some, [], cond, false, length, ltb, true, ℕ,
+    ◌++◌, ◌+◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from Rattle.bpdu.types use Bpdu
+from Rattle.bpdu.specs use read16, read32, read64
+from Rattle.rstp.specs use Valid, accepts, decode, encode, fields, wire
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_or
+from native.Bool use ltb-eq-true_iff
+from std.Option use none-ne-some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+word16 : (n : ℕ) → n < 2 ^ 16 → of_big_endian (big_endian 2 n) ≡ n
+word16 n fits = omega only fits
+
+word32 : (n : ℕ) → n < 2 ^ 32 → of_big_endian (big_endian 4 n) ≡ n
+word32 n fits = omega only fits
+
+word64 : (n : ℕ) → n < 2 ^ 64 → of_big_endian (big_endian 8 n) ≡ n
+word64 n fits = omega only fits
+
+read-back : (b : Bpdu) → Valid b → fields (wire b) ≡ b
+read-back b ok = λ i. record {
+    flags = b.flags;
+    root = word64 b.root ok.root i;
+    cost = word32 b.cost ok.cost i;
+    sender = word64 b.sender ok.sender i;
+    port = word16 b.port ok.port i;
+    age = word16 b.age ok.age i;
+    max_age = word16 b.max_age ok.max_age i;
+    hello = word16 b.hello ok.hello i;
+    delay = word16 b.delay ok.delay i;
+}
+
+pub field-roundtrip : (b : Bpdu) → Valid b →
+    (encode b ≡ Some (wire b)) × (length (wire b) ≡ 36) × (decode (wire b) ≡ Some b)
+field-roundtrip b ok =
+    let flags = (ltb-eq-true_iff _ _).1 ok.flags in
+    let accepted : accepts (wire b) ≡ true = rw flags refl in
+    (rw flags refl, refl, rw accepted (ap Some (read-back b ok)))
+
+pub reject : (xs : List ℕ) → accepts xs ≡ false → decode xs ≡ None
+reject xs bad = rw bad refl
+
+pub reserved : (b : Bpdu) → 128 ≤ b.flags → encode b ≡ None
+reserved b high = grind_qf only high
+
+pub decoded : (xs : List ℕ) (b : Bpdu) → decode xs ≡ Some b →
+    (accepts xs ≡ true) × (fields xs ≡ b)
+decoded xs b hit = by_bool (accepts xs)
+    (λ yes. (yes, some-injective (fields xs) b (sym (ap (λ v. cond v (Some (fields xs)) None) yes) ∙ hit)))
+    λ no. absurd (none-ne-some b (sym (reject xs no) ∙ hit))
+
+-- Enumerating the byte positions reconstructs the original list.
+abbrev tabulate : (ℕ → ℕ) → ℕ → List ℕ
+tabulate f zero = []
+tabulate f (suc n) = f 0 ∷ tabulate (λ k. f (suc k)) n
+
+all-bytes : (xs : List ℕ) → tabulate (λ k. get_or xs k 0) (length xs) ≡ xs
+all-bytes [] = refl
+all-bytes (x ∷ xs) = λ i. x ∷ all-bytes xs i
+
+abbrev pub Bytes : List ℕ → Type 0
+Bytes xs = (k : ℕ) → get_or xs k 0 < 256
+
+-- A successful parse establishes the input condition of field-roundtrip.
+pub parsed-valid : (xs : List ℕ) (b : Bpdu) → Bytes xs → decode xs ≡ Some b → Valid b
+parsed-valid xs b bytes hit =
+    let (ok, same) = decoded xs b hit in
+    let fit16 : (k : ℕ) → read16 xs k < 2 ^ 16 = λ k. omega only (bytes k, bytes (k + 1)) in
+    let fit32 : (k : ℕ) → read32 xs k < 2 ^ 32 = λ k.
+        omega only (bytes k, bytes (k + 1), bytes (k + 2), bytes (k + 3)) in
+    let fit64 : (k : ℕ) → read64 xs k < 2 ^ 64 = λ k.
+        omega only (bytes k, bytes (k + 1), bytes (k + 2), bytes (k + 3),
+            bytes (k + 4), bytes (k + 5), bytes (k + 6), bytes (k + 7)) in
+    subst Valid same (record {
+        flags = grind_qf only ok;
+        root = fit64 5; cost = fit32 13; sender = fit64 17; port = fit16 25;
+        age = fit16 27; max_age = fit16 29; hello = fit16 31; delay = fit16 33;
+    })
+
+restore16 : (xs : List ℕ) (k : ℕ) → Bytes xs →
+    big_endian 2 (read16 xs k) ≡
+    [ get_or xs k 0, get_or xs (k + 1) 0 ]
+restore16 xs k bytes =
+    let n = read16 xs k in
+    let h0 = bytes k in
+    let h1 = bytes (k + 1) in
+    let b0 : n / (2 ^ 8) % 256 ≡ get_or xs k 0 = omega in
+    let b1 : n / 1 % 256 ≡ get_or xs (k + 1) 0 = omega in
+    λ i. [ b0 i, b1 i ]
+
+restore32 : (xs : List ℕ) (k : ℕ) → Bytes xs →
+    big_endian 4 (read32 xs k) ≡
+    [ get_or xs k 0, get_or xs (k + 1) 0, get_or xs (k + 2) 0, get_or xs (k + 3) 0 ]
+restore32 xs k bytes =
+    let n = read32 xs k in
+    let h0 = bytes k in
+    let h1 = bytes (k + 1) in
+    let h2 = bytes (k + 2) in
+    let h3 = bytes (k + 3) in
+    let b0 : n / (2 ^ 24) % 256 ≡ get_or xs k 0 = omega in
+    let b1 : n / (2 ^ 16) % 256 ≡ get_or xs (k + 1) 0 = omega in
+    let b2 : n / (2 ^ 8) % 256 ≡ get_or xs (k + 2) 0 = omega in
+    let b3 : n / 1 % 256 ≡ get_or xs (k + 3) 0 = omega in
+    λ i. [ b0 i, b1 i, b2 i, b3 i ]
+
+restore64 : (xs : List ℕ) (k : ℕ) → Bytes xs →
+    big_endian 8 (read64 xs k) ≡
+    [ get_or xs k 0, get_or xs (k + 1) 0, get_or xs (k + 2) 0, get_or xs (k + 3) 0,
+      get_or xs (k + 4) 0, get_or xs (k + 5) 0, get_or xs (k + 6) 0, get_or xs (k + 7) 0 ]
+restore64 xs k bytes =
+    let n = read64 xs k in
+    let h0 = bytes k in
+    let h1 = bytes (k + 1) in
+    let h2 = bytes (k + 2) in
+    let h3 = bytes (k + 3) in
+    let h4 = bytes (k + 4) in
+    let h5 = bytes (k + 5) in
+    let h6 = bytes (k + 6) in
+    let h7 = bytes (k + 7) in
+    let b0 : n / (2 ^ 56) % 256 ≡ get_or xs k 0 = omega in
+    let b1 : n / (2 ^ 48) % 256 ≡ get_or xs (k + 1) 0 = omega in
+    let b2 : n / (2 ^ 40) % 256 ≡ get_or xs (k + 2) 0 = omega in
+    let b3 : n / (2 ^ 32) % 256 ≡ get_or xs (k + 3) 0 = omega in
+    let b4 : n / (2 ^ 24) % 256 ≡ get_or xs (k + 4) 0 = omega in
+    let b5 : n / (2 ^ 16) % 256 ≡ get_or xs (k + 5) 0 = omega in
+    let b6 : n / (2 ^ 8) % 256 ≡ get_or xs (k + 6) 0 = omega in
+    let b7 : n / 1 % 256 ≡ get_or xs (k + 7) 0 = omega in
+    λ i. [ b0 i, b1 i, b2 i, b3 i, b4 i, b5 i, b6 i, b7 i ]
+
+restore : (xs : List ℕ) → Bytes xs → accepts xs ≡ true → wire (fields xs) ≡ xs
+restore xs bytes ok =
+    let size : length xs ≡ 36 = grind_qf only ok in
+    let p : get_or xs 0 0 ≡ 0 = grind_qf only ok in
+    let q : get_or xs 1 0 ≡ 0 = grind_qf only ok in
+    let v : get_or xs 2 0 ≡ 2 = grind_qf only ok in
+    let t : get_or xs 3 0 ≡ 2 = grind_qf only ok in
+    let end : get_or xs 35 0 ≡ 0 = grind_qf only ok in
+    let octets = tabulate (λ k. get_or xs k 0) in
+    let body : wire (fields xs) ≡ octets 36 = λ i.
+        [ sym p i, sym q i, sym v i, sym t i, get_or xs 4 0 ] ++
+        restore64 xs 5 bytes i ++ restore32 xs 13 bytes i ++ restore64 xs 17 bytes i ++
+        restore16 xs 25 bytes i ++ restore16 xs 27 bytes i ++ restore16 xs 29 bytes i ++
+        restore16 xs 31 bytes i ++ restore16 xs 33 bytes i ++ [ sym end i ] in
+    body ∙ ap octets (sym size) ∙ all-bytes xs
+
+pub wire-roundtrip : (xs : List ℕ) (b : Bpdu) → Bytes xs → decode xs ≡ Some b →
+    encode b ≡ Some xs
+wire-roundtrip xs b bytes hit =
+    let (ok, same) = decoded xs b hit in
+    let flags : ltb (fields xs).flags 128 ≡ true = grind_qf only ok in
+    ap encode (sym same) ∙
+        ap (λ v. cond v (Some (wire (fields xs))) None) flags ∙ ap Some (restore xs bytes ok)
