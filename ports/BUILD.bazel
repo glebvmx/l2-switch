@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "ports",
+    deps = [
+        "//policy:policy",
+        "//vlan:vlan",
+        "@rattle//library/std",
+        "@rattler_stp//:stp",
+    ],
+)

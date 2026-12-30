@@ -1,0 +1,99 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use suc, zero
+from Rattle.ports.specs use aligned, index, link, ordered, scan, valid, valid_links, valid_port
+from Rattle.ports.types use Config, Link, Port
+from RattleGenerated.Prelude use
+    List, None, Some, [], length, refl, true, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use get_elem?
+
+-- First-hit semantics holds for all input vectors, before any validation.
+scan-lower : (ps : List Port) (id offset i : ℕ) → scan ps id offset ≡ Some i → offset ≤ i
+scan-lower [] _ _ _ hit = absurd (grind_qf only hit)
+scan-lower (a ∷ ps) id offset i hit = grind only (hit, scan-lower ps id (suc offset) i)
+
+scan-key : (ps : List Port) (id offset i : ℕ) (p : Port)
+    → scan ps id offset ≡ Some (offset + i) → get_elem? ps i ≡ Some p → p.id ≡ id
+scan-key [] _ _ _ _ hit _ = absurd (grind_qf only hit)
+scan-key (a ∷ ps) id offset zero p hit at = grind_qf only (hit, at, scan-lower ps id (suc offset) offset)
+scan-key (a ∷ ps) id offset (suc i) p hit at =
+    scan-key ps id (suc offset) i p (grind_qf only hit) at
+
+pub index-key : (cfg : Config) (id i : ℕ) (p : Port)
+    → index cfg id ≡ Some i → get_elem? cfg.ports i ≡ Some p → p.id ≡ id
+index-key cfg id i p hit at = scan-key cfg.ports id 0 i p (grind_qf only hit) at
+
+first-match : (ps : List Port) (id offset i j : ℕ) (p : Port)
+    → scan ps id offset ≡ Some i → offset + j < i → get_elem? ps j ≡ Some p → p.id ≢ id
+first-match [] _ _ _ _ _ hit _ _ = absurd (grind_qf only hit)
+first-match (a ∷ ps) id offset i zero p hit earlier at = grind_qf only (hit, earlier, at)
+first-match (a ∷ ps) id offset i (suc j) p hit earlier at =
+    first-match ps id (suc offset) i j p (grind_qf only (hit, earlier)) (omega only earlier) at
+
+pub index-first : (cfg : Config) (id i j : ℕ) (p : Port)
+    → index cfg id ≡ Some i → j < i → get_elem? cfg.ports j ≡ Some p → p.id ≢ id
+index-first cfg id i j p hit earlier at = first-match cfg.ports id 0 i j p hit (omega only earlier) at
+
+-- Each configured ID is strictly above every earlier one. Hence every
+-- configured index is recovered from its ID and no two positions coincide.
+pub after : (prev : ℕ) (ps : List Port) (i : ℕ) (p : Port)
+    → ordered prev ps ≡ true → get_elem? ps i ≡ Some p → prev < p.id
+after _ [] _ _ _ at = absurd (grind_qf only at)
+after prev (a ∷ ps) zero p sorted at = grind_qf only (sorted, at)
+after prev (a ∷ ps) (suc i) p sorted at =
+    let tail = after a.id ps i p (grind_qf only sorted) at in
+    grind_qf only (sorted, tail)
+
+ordered-index : (prev : ℕ) (ps : List Port) (offset i : ℕ) (p : Port)
+    → ordered prev ps ≡ true → get_elem? ps i ≡ Some p
+    → scan ps p.id offset ≡ Some (offset + i)
+ordered-index _ [] _ _ _ _ at = absurd (grind_qf only at)
+ordered-index prev (a ∷ ps) offset zero p sorted at = grind_qf only at
+ordered-index prev (a ∷ ps) offset (suc i) p sorted at =
+    let below = after a.id ps i p (grind_qf only sorted) at in
+    let tail = ordered-index a.id ps (suc offset) i p (grind_qf only sorted) at in
+    grind_qf only (below, tail)
+
+pub index-at : (cfg : Config) (i : ℕ) (p : Port)
+    → valid cfg ≡ true → get_elem? cfg.ports i ≡ Some p → index cfg p.id ≡ Some i
+index-at cfg i p ok at = grind_qf only (ordered-index 0 cfg.ports 0 i p (grind_qf only ok) at)
+
+pub distinct : (cfg : Config) (i j : ℕ) (p q : Port)
+    → valid cfg ≡ true → get_elem? cfg.ports i ≡ Some p → get_elem? cfg.ports j ≡ Some q
+    → p.id ≡ q.id → i ≡ j
+distinct cfg i j p q ok a b same = grind_qf only (same, index-at cfg i p ok a, index-at cfg j q ok b)
+
+-- A snapshot has one link per port in the same order, even before checking
+-- the validity of the configuration itself.
+pub aligned-length : (ps : List Port) (ls : List Link)
+    → aligned ps ls ≡ true → length ps ≡ length ls
+aligned-length [] ls ok = grind_qf only ok
+aligned-length (_ ∷ _) [] ok = absurd (grind_qf only ok)
+aligned-length (p ∷ ps) (l ∷ ls) ok = grind_qf only (aligned-length ps ls (grind_qf only ok))
+
+pub aligned-miss : (ps : List Port) (ls : List Link) (id offset : ℕ)
+    → aligned ps ls ≡ true → scan ps id offset ≡ None → link ls id ≡ None
+aligned-miss [] [] _ _ _ _ = refl
+aligned-miss [] (_ ∷ _) _ _ ok _ = absurd (grind_qf only ok)
+aligned-miss (_ ∷ _) [] _ _ ok _ = absurd (grind_qf only ok)
+aligned-miss (p ∷ ps) (l ∷ ls) id offset ok miss =
+    let tail = aligned-miss ps ls id (suc offset) (grind_qf only ok) (grind_qf only miss) in
+    grind_qf only (ok, miss, tail)
+
+matching : (prev : ℕ) (ps : List Port) (ls : List Link) (i : ℕ) (p : Port)
+    → ordered prev ps ≡ true → aligned ps ls ≡ true → get_elem? ps i ≡ Some p
+    → (l : Link) × (get_elem? ls i ≡ Some l) × (link ls p.id ≡ Some l)
+        × (l.id ≡ p.id) × (l.mode ≤ 2) × (valid_port p ≡ true)
+matching _ [] _ _ _ _ _ at = absurd (grind_qf only at)
+matching _ (_ ∷ _) [] _ _ _ ok _ = absurd (grind_qf only ok)
+matching prev (a ∷ ps) (l ∷ ls) zero p sorted ok at =
+    (l, refl, grind_qf only (ok, at), grind_qf only (ok, at), grind_qf only ok, grind_qf only (sorted, at))
+matching prev (a ∷ ps) (l ∷ ls) (suc i) p sorted ok at =
+    let below = after a.id ps i p (grind_qf only sorted) at in
+    let tail = matching a.id ps ls i p (grind_qf only sorted) (grind_qf only ok) at in
+    (tail.0, tail.1, grind_qf only (below, ok, tail.2), tail.3, tail.4, tail.5)
+
+pub link-at : (cfg : Config) (ls : List Link) (i : ℕ) (p : Port)
+    → valid cfg ≡ true → valid_links cfg ls ≡ true → get_elem? cfg.ports i ≡ Some p
+    → (l : Link) × (get_elem? ls i ≡ Some l) × (link ls p.id ≡ Some l)
+        × (l.id ≡ p.id) × (l.mode ≤ 2) × (valid_port p ≡ true)
+link-at cfg ls i p sorted ok at = matching 0 cfg.ports ls i p (grind_qf only sorted) ok at

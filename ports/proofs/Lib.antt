@@ -1,0 +1,6 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
+from Rattle.ports.specs.Lemmas use index-key
+
+pub ruleset default_tactic = (auto, is_nil, index-key)

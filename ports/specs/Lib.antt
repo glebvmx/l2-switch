@@ -1,0 +1,49 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub mod Lemmas
+
+from Prim.Native.Nat use suc
+from Rattle.ports.types use Config, Link, Port
+from Rattle.stp.types use Blocked, Designated, Role, Root
+use Rattle.policy.specs as policy
+use Rattle.vlan.specs as vlan
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, true, ℕ,
+    ◌&&◌, ◌∷◌
+
+abbrev pub valid_port : Port → Bool
+valid_port p = vlan.valid p.vlan && policy.valid p.ingress && policy.valid p.egress
+
+abbrev pub ordered : ℕ → List Port → Bool
+ordered _ [] = true
+ordered prev (p ∷ ps) = ltb prev p.id && valid_port p && ordered p.id ps
+
+abbrev pub valid : Config → Bool
+valid cfg = ltb 0 cfg.ttl && ltb 0 cfg.capacity && leb cfg.capacity 65535
+    && ltb 0 (length cfg.ports) && leb (length cfg.ports) 255 && ordered 0 cfg.ports
+
+abbrev pub aligned : List Port → List Link → Bool
+aligned [] ls = eqb (length ls) 0
+aligned (_ ∷ _) [] = false
+aligned (p ∷ ps) (l ∷ ls) = eqb l.id p.id && leb l.mode 2 && aligned ps ls
+
+abbrev pub valid_links : Config → List Link → Bool
+valid_links cfg ls = aligned cfg.ports ls
+
+abbrev pub scan : List Port → ℕ → ℕ → Option ℕ
+scan [] _ _ = None
+scan (p ∷ ps) id offset = cond (eqb p.id id) (Some offset) (scan ps id (suc offset))
+
+abbrev pub index : Config → ℕ → Option ℕ
+index cfg id = scan cfg.ports id 0
+
+abbrev pub link : List Link → ℕ → Option Link
+link [] _ = None
+link (l ∷ ls) id = cond (eqb l.id id) (Some l) (link ls id)
+
+abbrev pub blocked : Role → Bool
+blocked Blocked = true
+blocked Root = false
+blocked Designated = false
+
+abbrev pub from_stp : ℕ → ℕ → Role → Link
+from_stp id mode role = record { id = id; mode = mode; blocked = blocked role }

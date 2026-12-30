@@ -1,0 +1,29 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ports.crate.given use index-given, link-given, valid-given, valid_links-given
+use Rattle.ports.specs as specs
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌
+
+abbrev pub valid {𝓁} : valid-given {𝓁, _}
+valid = record {
+  loop-port = λ now. specs.ordered now.previous now.port-iterator ≡ specs.valid now.cfg.now;
+}
+
+abbrev pub valid_links {𝓁} : valid_links-given {𝓁, _}
+valid_links = record {
+  loop-port = λ now. specs.aligned now.port-iterator now.rest.now ≡ specs.valid_links now.cfg.now now.links.now;
+}
+
+abbrev pub index {𝓁} : index-given {𝓁, _}
+index = record {
+  loop-port = λ now.
+      (now.i + length now.port-iterator ≡ length now.cfg.now.ports)
+      × (specs.scan now.port-iterator now.id now.i ≡ specs.index now.cfg.now now.id);
+}
+
+abbrev pub link {𝓁} : link-given {𝓁, _}
+link = record {
+  loop-entry = λ now. specs.link now.entry-iterator now.id ≡ specs.link now.links.now now.id;
+}

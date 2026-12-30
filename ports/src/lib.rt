@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+#![total]
+
+//! Bridge configuration and a separate, ordered STP snapshot.
+
+ghost { from native.List use get_elem? as item_at };
+
+#[derive(Drop)]
+pub struct Config {
+    pub ports: Vec<Port>,
+    pub capacity: usize,
+    pub ttl: u64,
+}
+
+#[derive(Drop)]
+pub struct Port {
+    pub id: u16,
+    pub admin: bool,
+    pub isolated: bool,
+    pub hairpin: bool,
+    pub vlan: vlan::Vlan,
+    pub ingress: policy::Policy,
+    pub egress: policy::Policy,
+}
+
+#[derive(Clone, Copy)]
+pub struct Link {
+    pub id: u16,
+    /// 0 discarding, 1 learning, 2 forwarding.
+    pub mode: u8,
+    pub blocked: bool,
+}
+
+fn valid_port(port: &Port) -> bool
+    ensures { result ≡ specs.valid_port port.now }
+{
+    vlan::valid(&port.vlan)
+        && policy::valid(&port.ingress)
+        && policy::valid(&port.egress)
+}
+
+pub fn valid(cfg: &Config) -> bool
+    ensures { result ≡ specs.valid cfg.now }
+{
+    if cfg.ttl == 0 || cfg.capacity == 0 || cfg.capacity > 65535 {
+        return false;
+    }
+    if cfg.ports.is_empty() || cfg.ports.len() > 255 {
+        return false;
+    }
+    let mut previous = 0;
+    for port in cfg.ports.as_slice() {
+        if port.id <= previous || !valid_port(port) {
+            return false;
+        }
+        previous = port.id;
+    }
+    true
+}
+
+/// Check exact coverage in configuration order. A blocked link retains the
+/// requested state, which the forwarding checks must gate on the role.
+pub fn valid_links(cfg: &Config, links: &[Link]) -> bool
+    ensures { result ≡ specs.valid_links cfg.now links.now }
+{
+    let mut rest = links;
+    for port in cfg.ports.as_slice() {
+        let Some((first, tail)) = rest.split_first() else { return false; };
+        if first.id != port.id || first.mode > 2 {
+            return false;
+        }
+        rest = tail;
+    }
+    rest.is_empty()
+}
+
+/// Return the first matching position even for an unvalidated candidate.
+pub fn index(cfg: &Config, id: u16) -> Option<usize>
+    ensures { result ≡ specs.index cfg.now id }
+    ensures bound { (i : ℕ) → result ≡ Some i → i < length cfg.now.ports }
+    ensures key {
+        (i : ℕ) (p : types.Port) → result ≡ Some i → item_at cfg.now.ports i ≡ Some p → p.id ≡ id
+    }
+{
+    let mut i = 0;
+    for port in cfg.ports.as_slice() {
+        if port.id == id {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn link(links: &[Link], id: u16) -> Option<Link>
+    ensures { result ≡ specs.link links.now id }
+    ensures key { (l : types.Link) → result ≡ Some l → l.id ≡ id }
+{
+    for &entry in links {
+        if entry.id == id {
+            return Some(entry);
+        }
+    }
+    None
+}
+
+/// A role does not promote the explicit forwarding state.
+pub fn from_stp(id: u16, mode: u8, role: stp::Role) -> Link
+    ensures { result ≡ specs.from_stp id mode role }
+{
+    let blocked = match role {
+        stp::Role::Blocked => true,
+        stp::Role::Root => false,
+        stp::Role::Designated => false,
+    };
+    Link { id, mode, blocked }
+}
