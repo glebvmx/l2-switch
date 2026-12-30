@@ -30,6 +30,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 10 | bridge ID 8, list of advertisements | Select a root from stored received information |
 | 11 | bridge ID 8, list of (enabled flag, advertisement) | Select local roles from a full port snapshot |
 | 12 | fields of opcode 11, target port ID 2, list of observations | Check one Proposal round |
+| 13 | bridge ID 8, elapsed seconds 4, list of (enabled flag, advertisement, timers) | Expire messages and select roles |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -51,6 +52,7 @@ The body size limit still applies.
 | Link | ID 2, mode 1 (0 discarding, 1 learning, 2 forwarding), blocked flag |
 | Advertisement | receiving port ID 2, local path cost 4, length 2, RST BPDU bytes (up to 4096) |
 | Observation | local port ID 2, local role code 1, selected flag, updating flag, learning flag, forwarding flag |
+| Timers | nine 4-byte values in order helloWhen, tcWhile, fdWhile, rcvdInfoWhile, rrWhile, rbWhile, mdelayWhile, edgeDelayWhile, txCount |
 
 ## Replies
 
@@ -109,3 +111,18 @@ snapshot or ineligible target gives an ordinary negative header. Success
 appends the [readiness flag](../DESIGN.md#proposal-synchronization) and a
 discard flag per input port in order. A valid request can be pending.
 The command produces no outputs and never changes the bridge.
+
+Opcode 13 accepts up to 256 rows in the envelope. Timer durations use
+1/256 second and txCount counts transmissions. The caller supplies the
+remaining durations, including zero for an absent or expired message.
+A malformed envelope returns byte 2. A payload, timer or election failure
+returns an ordinary negative header. Success appends three sections in
+input order with counts implied by the request.
+
+1. The opcode 11 report (one 24-byte root vector followed by one role per port).
+2. One 4-byte [initial lifetime](../DESIGN.md#port-timers) per input message,
+   zero for an empty input port.
+3. For each port, a flag indicating a surviving message followed by the nine
+   updated values. Keep the original message bytes only where this flag is set.
+
+The command does not advance bridge time, apply links or produce outputs.

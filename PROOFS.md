@@ -109,6 +109,20 @@ The [synchronization proofs](rstp/specs/Sync.antt) cover the [single Proposal pr
 
 `pending` specifies each discard request. `safety` proves that readiness excludes both learning and forwarding on every non-Root port. Conversely `blocked` gives a non-Root witness and its discard request when `quiet` is false. The [Go test](harness/sync_test.go) exercises both Proposal targets for every combination of learning and forwarding on a six-port example. Neither the proof nor this test establishes observation freshness or actual discard completion.
 
+## RSTP timers
+
+The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.
+
+| Property | Checked result |
+|---|---|
+| Received lifetime | `lifetime` characterizes zero lifetime on both sides of the half-second boundary. `interval` gives the exact positive duration and its bounds of 768–196,605 units for a 16-bit Hello Time. |
+| Countdown | `countdown` gives the exact zero threshold and remaining duration. `tick-add`, `elapse-add` and `batch` compose elapsed times across all timers, the transmit counter and message removal. |
+| Expiry | `preserved` maintains the message and timer consistency predicate. `size`, `position` and `expiry` preserve the port metadata and order and retain the message exactly until expiry. |
+| Election | `reelect` and `complete` characterize acceptance and election on the updated snapshot. `two-steps` equates two successful steps to a combined step. The sum must fit the 32-bit interface to call it directly. |
+| Synchronization | `proposal-live` requires any successful check on the resulting snapshot to have a source at the target ID with more received lifetime than the elapsed interval. |
+
+The [driver tests](harness/timers_test.go) feed returned timer values and message presence into later events. The scheduler, real elapsed time, elapsed intervals containing other actions, and state transitions triggered by the other timers remain outside the proof.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

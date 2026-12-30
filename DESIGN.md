@@ -96,6 +96,18 @@ This conservative profile follows the synchronization conditions in [IEEE 802.1D
 
 The controller must invalidate stale events and observations, including after configuration changes. Matching IDs and roles cannot establish freshness. This pure calculation neither transmits Agreement nor enables forwarding. It does not implement general BPDU reception, concurrent handshakes or the full port role transition machine.
 
+## Port timers
+
+The RSTP model uses explicit elapsed time. `rstp::tick` advances eight countdowns and the transmit counter from [IEEE 802.1D-2004 §§17.17 and 17.22](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). Timer durations are unsigned 32-bit values in 1/256 second units. Each elapsed second subtracts 256 units and one from `tx_count`, stopping at zero. The time conversion uses a 64-bit intermediate.
+
+When recording a new or refreshed message, initialize `rcvd_info_while` with `rstp::info_lifetime`. Following §§17.21.13 and 17.21.23, add one second to Message Age, round to the nearest second and compare with Max Age. This profile rounds half seconds up. If the result exceeds Max Age, the lifetime is zero. Otherwise it is three times Hello Time with a one-second minimum applied to Hello Time. The calculation preserves fractional Hello Time. It does not validate the general bridge timing configuration.
+
+`rstp::advance_time(bridge, rows, seconds)` takes a snapshot of up to 255 ports with their remaining timers. A port without a message must have zero received lifetime. Even a message about to expire must be on an enabled port, pass the received row checks and have no more than its initial lifetime remaining. The step clears every message whose timer reaches zero, including zero on entry. It then runs role selection once. Ordering and path cost overflow checks apply to the resulting snapshot, so only surviving eligible paths contribute costs. Any failure returns `None` for the whole step.
+
+Carry the returned timed rows into the next tick. Use `rstp::snapshot` on those rows for a new Proposal check with fresh observations. For example, if two ports have 256 and 257 units left, one second later only the second message participates. A second tick removes that message too.
+
+The caller supplies elapsed whole seconds, drives refresh and schedules other protocol actions. Batch ticks only across intervals with no intervening action. No timer is automatically reloaded, no BPDU is sent and no link is activated. The data path's FDB clock is separate.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

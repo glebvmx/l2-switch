@@ -40,6 +40,7 @@ grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
 grep -Fq 'RSTP local roles checked all five roles, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
 grep -Fq 'RSTP sync checked 8192 Proposal cases, stale roles, reflections and 255 ports' "$out/traces.log"
+grep -Fq 'RSTP timers checked rounding, expiry, reselection, Proposal and 512 generated snapshots' "$out/traces.log"
 for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done

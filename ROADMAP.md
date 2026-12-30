@@ -16,7 +16,8 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 - [Indexed FDB](PROOFS.md#indexed-fdb-research-after-v010) implemented with proved collision handling and ordered snapshots. [Paired measurements](benchmarks/index.md) show the cost of concentrating all keys in one chain.
 - RSTP and topology changes. The [per-port FDB flush](PROOFS.md#port-flush-after-v010) is verified for a controller-selected port and [compared with Linux](integration/EVIDENCE.md#port-flush-comparison). The [version 2 payload codec](PROOFS.md#rst-bpdu-codec-after-v010), [advertised flags and priority comparisons](PROOFS.md#rstp-flags-and-priorities) have checked contracts.
   - [Root port selection](PROOFS.md#rstp-root-choice) is verified on ordered snapshots of current received information. [Local role selection](PROOFS.md#rstp-local-roles) now covers the full port snapshot.
-  - [Proposal synchronization](PROOFS.md#rstp-synchronization) checks observed port states. Next, model timers and expiry before activating roles. Then cover topology change signalling and selection of ports to flush.
+  - [Proposal synchronization](PROOFS.md#rstp-synchronization) checks observed port states. [Port timers](PROOFS.md#rstp-timers) expire stored messages before reelection.
+  - Next, model transitions between discarding, learning and forwarding under role and timer guards. Then cover topology change signalling and selection of ports to flush.
   - Cover LLC framing and reception separately. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
