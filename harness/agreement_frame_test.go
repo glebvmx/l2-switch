@@ -8,6 +8,17 @@ import (
 	"testing"
 )
 
+func agreementFrameRequest(req []byte, mac [6]byte, obs observation, maxAge, hello, delay uint16) []byte {
+	input := encoder{buf: slices.Clone(req)}
+	input.buf[0] = 23
+	input.buf = append(input.buf, mac[:]...)
+	obs.appendTo(&input)
+	input.short(maxAge)
+	input.short(hello)
+	input.short(delay)
+	return input.buf
+}
+
 // Compare the full padded frame and the round left after two attempts.
 // The switch vector in result comes from the independent sorted-path oracle.
 func checkAgreementFrame(t *testing.T, c *Client, state Response, req, result []byte, rows []clockRow, target int, last []observation, mask []byte) {
@@ -22,13 +33,7 @@ func checkAgreementFrame(t *testing.T, c *Client, state Response, req, result []
 	ready := mask != nil && !slices.Contains(mask, 1)
 	run := func(mac [6]byte, obs observation, maxAge, hello, delay uint16, frame []byte) []byte {
 		t.Helper()
-		input := encoder{buf: slices.Clone(req)}
-		input.buf[0] = 23
-		input.buf = append(input.buf, mac[:]...)
-		obs.appendTo(&input)
-		input.short(maxAge)
-		input.short(hello)
-		input.short(delay)
+		input := agreementFrameRequest(req, mac, obs, maxAge, hello, delay)
 		want := rstpHeader(state, true)
 		want.flag(frame != nil)
 		want.buf = append(want.buf, frame...)
@@ -40,8 +45,8 @@ func checkAgreementFrame(t *testing.T, c *Client, state Response, req, result []
 			want.flag(ready)
 			want.buf = append(want.buf, mask...)
 		}
-		checkRSTPReply(t, c, input.buf, want.buf)
-		return input.buf
+		checkRSTPReply(t, c, input, want.buf)
+		return input
 	}
 	const maxAge, hello, delay = 22 * 256, 384, 16 * 256
 	if !ready {

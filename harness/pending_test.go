@@ -183,6 +183,9 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	}
 
 	// A terminal result cannot be polled again, even at zero elapsed time.
+	withTx := func(req []byte) []byte {
+		return agreementFrameRequest(req, [6]byte{2, 10, 20, 30, 40, 50}, quiet[1], 22*256, 384, 16*256)
+	}
 	again := poll{0, quiet}
 	for _, req := range [][]byte{
 		request(rows, 1, 0, frame, quiet, again),
@@ -194,6 +197,7 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 		checkRSTPReply(t, c, req, rstpHeader(state, false).buf)
 		req[0] = 22
 		checkRSTPReply(t, c, req, rstpHeader(state, false).buf)
+		checkRSTPReply(t, c, withTx(req), rstpHeader(state, false).buf)
 	}
 	polls := make([]poll, 257)
 	for i := range polls {
@@ -201,6 +205,7 @@ func checkPending(t *testing.T, c *Client, state Response, packet [36]byte) {
 	}
 	check(rows, 1, []byte{0, 1, 1}, polls[:256]...)
 	overflow := request(rows, 1, 0, frame, busy, polls...)
+	checkRSTPReply(t, c, withTx(overflow), []byte{2})
 	req := request(rows, 1, 0, frame, busy, poll{1, quiet})
 	for _, opcode := range []byte{21, 22} {
 		req[0], overflow[0] = opcode, opcode
