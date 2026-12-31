@@ -109,5 +109,6 @@ func checkFlushMap(t *testing.T, c *Client, state Response, packet [36]byte, fir
 		checkRSTPReply(t, other, request(s.Generation, rows, bad, first), rstpHeader(s, false).buf)
 		checkFlushCommands(t, other, s, plan, reverse)
 	}
+	checkFlushEffect(t, other, check)
 	t.Log("RSTP flush map checked reconfiguration, malformed bindings, replay, live timers and 255 ports")
 }

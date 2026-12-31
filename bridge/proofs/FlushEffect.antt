@@ -1,0 +1,91 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, eqb, length, false, true, refl, ℕ,
+    ◌+◌, ◌≤◌, ◌≡◌, ◌∷◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?
+from Rattle.bridge.types use State, Event, FlushPort
+from Rattle.fdb.types use Entry
+from std.Path use ap, ◌∙◌
+use Rattle.bridge.specs as b
+use Rattle.bridge.crate.proofs.Trace as trace
+use Rattle.bridge.crate.proofs.FlushCommands as commands
+use Rattle.fdb.specs as fdb
+
+-- Look up the entire original entry. Forwarding, VLAN and age are
+-- independent of membership in the list of flush destinations.
+abbrev pub retain : List ℕ → Option Entry → Option Entry
+retain ids None = None
+retain ids (Some e) = cond (b.contains_port ids e.port) None (Some e)
+
+compose : (id : ℕ) (ids : List ℕ) (x : Option Entry) →
+    retain ids (retain [ id ] x) ≡ retain (id ∷ ids) x
+compose id ids None = refl
+compose id ids (Some e) = grind_qf
+
+one : (s : State) (g seq id vid mac : ℕ) → trace.Inv s →
+    b.flush-valid s g seq id ≡ true →
+    fdb.find vid mac (b.step s None (FlushPort g seq id)).0.db.entries
+        ≡ retain [ id ] (fdb.find vid mac s.db.entries)
+one s g seq id vid mac ok valid =
+    trace.split (fdb.find vid mac s.db.entries)
+      (λ miss. rw miss (trace.flush-miss s g seq id vid mac miss))
+      λ e hit. rw hit (grind_qf only (trace.flush-hit s g seq id vid mac e ok valid hit))
+
+effect : (s t : State) (g seq : ℕ) (ids : List ℕ) (vid mac : ℕ) → trace.Inv s →
+    commands.apply s (b.numbered g seq ids) ≡ Some t →
+    fdb.find vid mac t.db.entries ≡ retain ids (fdb.find vid mac s.db.entries)
+effect s t g seq [] vid mac ok done =
+    trace.split (fdb.find vid mac s.db.entries)
+      (λ miss. grind_qf only (miss, done))
+      λ e hit. grind_qf only (hit, done)
+effect s t g seq (id ∷ ids) vid mac ok done =
+    let e = FlushPort g (seq + 1) id in
+    let u = (b.step s None e).0 in
+    let valid : b.flush-valid s g (seq + 1) id ≡ true = grind_qf only done in
+    let rest : commands.apply u (b.numbered g (seq + 1) ids) ≡ Some t =
+        grind_qf only (done, valid) in
+    effect u t g (seq + 1) ids vid mac (trace.preserved s None e ok).0 rest
+        ∙ ap (retain ids) (one s g (seq + 1) id vid mac ok valid)
+        ∙ compose id ids (fdb.find vid mac s.db.entries)
+
+pub lookup : (s t : State) (g : ℕ) (ids : List ℕ) (es : List Event) (vid mac : ℕ) →
+    trace.Inv s → b.flush_commands s g ids ≡ Some es → commands.apply s es ≡ Some t →
+    fdb.find vid mac t.db.entries ≡ retain ids (fdb.find vid mac s.db.entries)
+lookup s t g ids es vid mac ok plan done =
+    effect s t g s.sequence ids vid mac ok (grind_qf only (done, (commands.checked s g ids es plan).4))
+
+preserve : (s t : State) (es : List Event) → trace.Inv s →
+    commands.apply s es ≡ Some t → trace.Inv t
+preserve s t [] ok done =
+    let same : s ≡ t = grind_qf only done in rw (← same) ok
+preserve s t (e ∷ es) ok done =
+    preserve (b.step s None e).0 t es (trace.preserved s None e ok).0 (grind_qf only done)
+
+-- Every position is stale independently, including retries in a different order.
+stale : (s : State) (g seq : ℕ) (ids : List ℕ) (i : ℕ) (e : Event) →
+    (s.generation ≡ g → seq + length ids ≤ s.sequence) →
+    get_elem? (b.numbered g seq ids) i ≡ Some e → b.step s None e ≡ b.silent s false
+stale s g seq [] i e fence at = absurd (grind_qf only at)
+stale s g seq (id ∷ ids) zero e fence at =
+    let valid : b.flush-valid s g (seq + 1) id ≡ false = grind_qf only fence in
+    let same : e ≡ FlushPort g (seq + 1) id = grind_qf only at in
+    rw same (trace.flush-reject s g (seq + 1) id valid)
+stale s g seq (id ∷ ids) (suc i) e fence at =
+    stale s g (seq + 1) ids i e (λ same. omega only (fence same)) at
+
+-- Later inputs may learn the same key again or replace the configuration.
+pub replay : (s t : State) (g : ℕ) (ids : List ℕ) (es : List Event) (later : trace.Inputs)
+    (i : ℕ) (e : Event) → trace.Inv s → b.flush_commands s g ids ≡ Some es →
+    commands.apply s es ≡ Some t → get_elem? es i ≡ Some e →
+    b.step (trace.run t later) None e ≡ b.silent (trace.run t later) false
+replay s t g ids es later i e ok plan done at =
+    let w = commands.checked s g ids es plan in
+    let r = commands.accepted s g ids es plan in
+    let same : r.0 ≡ t = grind_qf only (r.1, done) in
+    let after = trace.trace t later (preserve s t es ok done) in
+    stale (trace.run t later) g s.sequence ids i e
+        (λ current. let eq : t.generation ≡ (trace.run t later).generation =
+            grind_qf only (current, same, r.3, w.0) in
+            grind_qf only (same, r.2, after.3 eq))
+        (grind_qf only (w.4, at))
