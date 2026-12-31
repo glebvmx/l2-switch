@@ -13,7 +13,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 
 ## Standards audit
 
-The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers), [role elections](CONFORMANCE.md#rstp-roles), [Agreement on both link types](CONFORMANCE.md#rstp-handshake) and [Ethernet, VLAN and FDB](CONFORMANCE.md#ethernet-vlan-and-fdb) have replayable traces. Clause review remains open. Next, extend the Linux comparison to endpoint VIDs and full-size frames, then audit STP and MSTP interoperability before extending the LACP profile.
+The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers), [role elections](CONFORMANCE.md#rstp-roles), [Agreement on both link types](CONFORMANCE.md#rstp-handshake) and [Ethernet, VLAN and FDB](CONFORMANCE.md#ethernet-vlan-and-fdb) have replayable traces. Clause review remains open. The [Linux comparison](integration/EVIDENCE.md#endpoint-vlans-and-maximum-payload) includes both endpoint VIDs and full-size frames. Next, audit STP and MSTP interoperability before extending the LACP profile.
 
 ## Later work
 

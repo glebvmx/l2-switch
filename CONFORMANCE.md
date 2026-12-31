@@ -76,12 +76,12 @@ Source review against [802.3-2022][ethernet] and [802.1Q-2022][q] remains open f
 
 | Behavior | Implementation | AnTT proof under the [bridge assumptions](PROOFS.md) | Go comparison |
 |---|---|---|---|
-| Accept a complete Ethernet II header and 0–1500 payload bytes, with at most one C-tag | [parse, serialize](ethernet/src/lib.rt) | [Roundtrip](ethernet/specs/Roundtrip.antt) `parsed-valid`, `wire_roundtrip` | TestEthernetAudit, [TestWire](sim/boundaries_test.go) |
+| Accept a complete Ethernet II header and 0–1500 payload bytes, with at most one C-tag | [parse, serialize](ethernet/src/lib.rt) | [Roundtrip](ethernet/specs/Roundtrip.antt) `parsed-valid`, `frame_roundtrip`, `wire_roundtrip` | TestEthernetAudit, [TestWire](sim/boundaries_test.go) |
 | Reject reserved group destinations before learning | [addresses, admit](bridge/src/lib.rt) | [Pipeline](bridge/proofs/Pipeline.antt) `ingress-iff` requires the model filter for forwarding. [admit and process](bridge/specs/Lib.antt) specify the learning gate | TestEthernetAudit |
-| Apply PVID to untagged and priority-tagged inputs, enforce membership at both ports | [classify, member](vlan/src/lib.rt) | [Lemmas](vlan/specs/Lemmas.antt) `classified-member`, `classified-delivery` | TestVLANAudit |
-| Emit untagged on access, preserve PCP and DEI on trunks | [egress](vlan/src/lib.rt) | [Lemmas](vlan/specs/Lemmas.antt) `tagged-output`, `untagged-output`, [Wire](bridge/proofs/Wire.antt) `wire-constraints` | TestVLANAudit |
+| Apply PVID to untagged and priority-tagged inputs, enforce membership at both ports | [classify, member](vlan/src/lib.rt) | [Lemmas](vlan/specs/Lemmas.antt) `classified-pvid`, `classified-member`, `classified-delivery` | TestVLANAudit |
+| Emit untagged on access, preserve PCP and DEI on trunks | [egress](vlan/src/lib.rt) | [Lemmas](vlan/specs/Lemmas.antt) `egress-member`, `tagged-output`, `untagged-output`, [Wire](bridge/proofs/Wire.antt) `wire-constraints` | TestVLANAudit |
 | Refresh or move an existing key at capacity, leave new keys out, expire at TTL | [learn, age](fdb/src/lib.rt) | [Lemmas](fdb/specs/Lemmas.antt) `replacement`, `full-miss`, `survives`, `expires` | TestFDBAudit, [TestFDBCollisions](sim/boundaries_test.go) |
-| Suppress a blocked hit without flooding, reject stale flushes | [process, manage](bridge/src/lib.rt) | [Pipeline](bridge/proofs/Pipeline.antt) `selection`, `copy-exact`, [Trace](bridge/proofs/Trace.antt) `flush-stale`, `flush-hit` | TestFDBAudit, [TestFlushPort](sim/boundaries_test.go) |
+| Suppress a blocked hit without flooding, reject stale flushes | [process, manage](bridge/src/lib.rt) | [Pipeline](bridge/proofs/Pipeline.antt) `selection`, `copy-exact`, [Trace](bridge/proofs/Trace.antt) `flush-epoch`, `flush-stale`, `flush-hit` | TestFDBAudit, [TestFlushPort](sim/boundaries_test.go) |
 
 [RFC 9542 §3](https://www.rfc-editor.org/rfc/rfc9542.html#section-3) places the EtherType boundary at 1536. The Ethernet II path rejects 1500 through 1535 and admits 1536. RSTP uses a separate LLC codec. [RFC 894, Frame Format](https://www.rfc-editor.org/rfc/rfc894.html) excludes Ethernet padding from IP Total Length. The 59, 60 and 61 byte captures have identical IP lengths and a visible tail. This interface receives bytes without FCS. It preserves the tail and neither enforces a physical minimum nor generates padding or checks an FCS.
 
@@ -95,13 +95,15 @@ The [historical IEEE group listing](https://www.ieee802.org/1/files/public/docs2
 | 05, 06, 09, 0a, 0c, 0f | Reserved in that listing | Drop |
 | 10 | Historical bridge management group outside the filter | Flood only to eligible ports |
 
-The VLAN cases exercise all 16 PCP/DEI combinations on VIDs 0, 1, 2, 4094 and 4095. VID 2 is allowed only downstream. The FDB trace refreshes and moves a source at tick 9, checks the other VLAN at 10 and 11, then probes the moved key at 18 and 19. The controller flushes before and after a configuration change. The [Linux comparison](integration/PROFILE.md) covers a narrower profile.
+The VLAN cases exercise all 16 PCP/DEI combinations on VIDs 0, 1, 2, 4094 and 4095. VID 2 is allowed only downstream. The FDB trace refreshes and moves a source at tick 9, checks the other VLAN at 10 and 11, then probes the moved key at 18 and 19. The controller flushes before and after a configuration change. The [Linux comparison](integration/EVIDENCE.md#endpoint-vlans-and-maximum-payload) checks 31 frames including both endpoint VIDs, priority bits and a full payload. The [shared profile](integration/PROFILE.md) excludes malformed frames, VID 0, ageing and capacity limits.
+
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/a06d2ec65f282f8148200207a3bf7cc7a0a0ae6f/sim/datapath_audit_test.go) at `a06d2ec65f282f8148200207a3bf7cc7a0a0ae6f` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53004467170). The separate stand run has `results.sha256` digest `4b4809f8b37f2721a60bcedf5a554963427b76868e1adca1b4aa006f4e434502`.
 
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
 |---|---|---|
-| Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Extend the Linux comparison to endpoint VIDs and full-size frames. Verify the group filter for the selected bridge type |
+| Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [RST BPDU profile](DESIGN.md#rst-bpdu-profile) | Separate classic interoperability from multiple spanning trees |
 | LACP | [Receive snapshots](PROOFS.md#lacp-expired-recovery-and-defaults) based on a draft | Check [802.1AX-2020][ax] and AXdz, then Defaulted recovery, selection, Mux and link loss |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |

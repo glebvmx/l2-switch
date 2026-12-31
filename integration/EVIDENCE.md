@@ -65,7 +65,7 @@ RATTLER_VM_RESULT commit=4fcc81434e38e15fa365400603d18958d6fc717e test=TestLinux
 
 ## Port flush comparison
 
-The [extended profile](PROFILE.md) passed on the same isolated stand at
+The [extended profile](https://github.com/glebvmx/rattler-switch/blob/6dfe1c55b0bdbbe785fb07474d8ea191a88f5cd6/integration/PROFILE.md) passed on the same isolated stand at
 commit `6dfe1c55b0bdbbe785fb07474d8ea191a88f5cd6`. After 18 frames the
 controller flushed port 3 on both paths. Five of eight dynamic entries
 remained. The next five frames exercised flooding on two VIDs, a moved MAC
@@ -74,10 +74,24 @@ command directly and uses static port states throughout.
 
 The stand retains these development inputs and results in `development/v0.1.2/`.
 Use the same command above with this commit and its corresponding binaries.
-The guest build used the same Go options and the [updated inputs](../ci/guest-inputs.sha256).
+The guest build used the same Go options and the [updated inputs](https://github.com/glebvmx/rattler-switch/blob/6dfe1c55b0bdbbe785fb07474d8ea191a88f5cd6/ci/guest-inputs.sha256).
 
 | File | SHA-256 |
 |---|---|
 | `driver` | `befa4a76bf890b596a14899ebe65c7215a9b0b96ff17437a242c9ccc2eff0ff8` |
 | `bridge.test` | `8796e02fd01e4fe37e46af85d44e2abae7892fe6b79b84ad103646d5c4c2e929` |
 | `guest-check.log` | `e30fcabd0d97049348183cf09a2c8ee967d9c4123bae800a49ce70219389a614` |
+
+## Endpoint VLANs and maximum payload
+
+The [31-frame test](https://github.com/glebvmx/rattler-switch/blob/607e124ea6154d3d540dcfbba09f025ceea712cb/integration/bridge_linux_test.go) passed inside QEMU with `-nic none` on the locked Ryzen stand at
+`607e124ea6154d3d540dcfbba09f025ceea712cb`. The [profile](https://github.com/glebvmx/rattler-switch/blob/607e124ea6154d3d540dcfbba09f025ceea712cb/integration/PROFILE.md) adds VIDs 1 and 4094 to both trunks. The extra eight frames test broadcast, tagged unicast in both directions and suppressed same-port hits. The unicast payloads are 1499 and 1500 bytes. Both retain PCP 7 and DEI 1. TAP, Linux bridge and the driver agreed on every output. Both tables ended with ten dynamic entries after one flush.
+
+The guest test was built once with the Go options above and the [new inputs](https://github.com/glebvmx/rattler-switch/blob/607e124ea6154d3d540dcfbba09f025ceea712cb/ci/guest-inputs.sha256). The driver was reused from [its source revision](https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/driver/src/main.rt). For replay use the command above with this test commit and the following files under `development/`.
+
+| File | SHA-256 |
+|---|---|
+| `v0.1.43/driver` | `b863d60d1c59b844b1c4be3f0f8385f37ad544afd20efa641b5ebb483f021c72` |
+| `v0.1.44/guest-inputs.sha256` | `3f047d5ee733892dd185c3610a8e2766f4f7f61960a18a8b4f866d16fb52bcf9` |
+| `v0.1.44/bridge.test` | `b517582fa7d5a65dd66ffb6477f3d097a8b8de3f9fbea1bb1d217123205ddd5d` |
+| `v0.1.44/guest-check.log` | `12d5799fbbbf617553d0b3e171af081169a9df0ec982d247d96dcf153e2ab416` |

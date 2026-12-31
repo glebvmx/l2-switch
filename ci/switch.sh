@@ -92,9 +92,9 @@ done
 # Restore the exact test image from its registered inputs. A fresh independent
 # checkout can reproduce it once using the command in integration/EVIDENCE.md.
 sha256sum -c --strict ci/guest-inputs.sha256
-printf '%s  %s\n' 8796e02fd01e4fe37e46af85d44e2abae7892fe6b79b84ad103646d5c4c2e929 "${GUEST_TEST:?}" | sha256sum --strict -c -
+printf '%s  %s\n' b517582fa7d5a65dd66ffb6477f3d097a8b8de3f9fbea1bb1d217123205ddd5d "${GUEST_TEST:?}" | sha256sum --strict -c -
 vm/run.sh "${VM_CACHE:?}" vm/debian.lock "$EXPECTED_SHA" "$GUEST_TEST" "$RATTLER_DRIVER" TestLinuxBridge | tee "$out/guest.log"
-grep -Fq 'compared 23 frames, one port flush, 6 dynamic entries' "$out/guest.log"
+grep -Fq 'compared 31 frames, one port flush, 10 dynamic entries' "$out/guest.log"
 grep -Fxq "RATTLER_VM_RESULT commit=$EXPECTED_SHA test=TestLinuxBridge status=PASS exit=0" "$out/guest.log"
 (cd "$bin" && sha256sum --strict --quiet -c "$out/switch.sha256")
 (cd "$out" && sha256sum model.json traces.log guest.log false_range.log false_switch.log proofs.sha256 switch.sha256 > results.sha256)
