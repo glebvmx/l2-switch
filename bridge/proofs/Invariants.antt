@@ -1,6 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.bridge.crate.given use copies-given
+from Rattle.bridge.crate.given use lag_links-given
+from Rattle.bridge.specs use lag_links as gate
 from Rattle.bridge.crate.given use contains_port-given, flush_commands-given
 from Rattle.bridge.specs use contains_port as member, flushable, numbered
 from RattleGenerated.Prelude use length, ◌+◌
@@ -26,4 +28,9 @@ flush_commands = record {
         × (flushable s.state.now.links s.id-iterator ≡ flushable s.state.now.links s.ids.now)
         × (s.commands ++ numbered s.generation s.sequence s.id-iterator
             ≡ numbered s.generation s.state.now.sequence s.ids.now);
+}
+
+abbrev pub lag_links {𝓁} : lag_links-given {𝓁, _}
+lag_links = record {
+    loop-l = λ s. s.out ++ gate s.l-iterator s.id s.up ≡ gate s.links.now s.id s.up;
 }

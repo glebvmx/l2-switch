@@ -248,3 +248,29 @@ pub fn flush_commands(state: &State, generation: u64, ids: &[u16]) -> Option<Vec
     }
     Some(commands)
 }
+
+fn lag_links(links: &[Link], id: u16, up: bool) -> Vec<Link>
+    ensures { result ≡ specs.lag_links links.now id up }
+{
+    let mut out = Vec::new();
+    for &l in links {
+        let mode = if l.id == id && !up { 0 } else { l.mode };
+        out.push(Link { id: l.id, mode, blocked: l.blocked });
+    }
+    out
+}
+
+/// One logical port with the same ID as its aggregator. Only an explicitly
+/// operational LAG may retain the requested STP mode. Invalid member data
+/// closes the port on a fresh update, without erasing the FDB.
+pub fn update_lag(state: State, generation: u64, sequence: u64, links: &[Link],
+    id: u16, enabled: bool, rows: &[lacp::Member]) -> (State, Outcome)
+    ensures { result ≡ specs.update_lag state generation sequence links.now id enabled rows.now }
+{
+    if ports::link(links, id).is_none() || !ports::valid_links(&state.cfg, links) {
+        return silent(state, false);
+    }
+    let up = if let Some(active) = lacp::lag_operational(id, enabled, rows) { active } else { false };
+    let effective = lag_links(links, id, up);
+    manage(state, Event::UpdateSTP(generation, sequence, effective))
+}

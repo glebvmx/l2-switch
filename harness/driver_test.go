@@ -116,4 +116,5 @@ func TestDriverStream(t *testing.T) {
 		t.Fatalf("reset left state %+v", s)
 	}
 	checkPortGraph(t, c)
+	checkLagLink(t, c)
 }

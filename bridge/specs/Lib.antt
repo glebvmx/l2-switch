@@ -4,6 +4,8 @@ from RattleGenerated.Prelude use
     ◌%◌, ◌&&◌, ◌++◌, ◌+◌, ◌||◌, ◌∷◌
 from Rattle.bridge.types use State, Event, ApplyConfig, AdvanceTime, UpdateSTP, FlushPort, Receive, Outcome, Output
 from Rattle.ports.types use Config, Port, Link
+from Rattle.lacp.types use Member
+from Rattle.lacp.specs use lag_operational
 from Rattle.fdb.types use Entry, Expired, Port as ByPort
 from Rattle.fdb.specs use Table as Fdb
 from Rattle.ethernet.types use Frame
@@ -180,3 +182,22 @@ flush_commands s g ids = cond (not (eqb g 0) && eqb g s.generation &&
     leb (length ids) 255 && (not (eqb s.sequence 0) || eqb (length ids) 0) &&
     leb (s.sequence + length ids) 18446744073709551615 && flushable s.links ids)
     (Some (numbered g s.sequence ids)) None
+
+
+abbrev pub lag_up : ℕ → Bool → List Member → Bool
+lag_up id e xs = elim (lag_operational id e xs) [ None ↦ false | Some up ↦ up ]
+
+abbrev pub gated : Link → ℕ → Bool → Link
+gated l id up = record {
+    id = l.id; mode = cond (eqb l.id id && not up) 0 l.mode; blocked = l.blocked;
+}
+
+abbrev pub lag_links : List Link → ℕ → Bool → List Link
+lag_links [] id up = []
+lag_links (l ∷ ls) id up = gated l id up ∷ lag_links ls id up
+
+abbrev pub update_lag : State → ℕ → ℕ → List Link → ℕ → Bool → List Member → State × Outcome
+update_lag s g seq ls id e xs =
+    cond ((elim (ports.link ls id) [ None ↦ false | Some _ ↦ true ]) && ports.valid_links s.cfg ls)
+        (manage s (UpdateSTP g seq (lag_links ls id (lag_up id e xs))))
+        (silent s false)

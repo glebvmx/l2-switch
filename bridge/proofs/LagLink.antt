@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, List, None, Some, [], eqb, false, true, ℕ, ◌≢◌, ◌<◌, ◌≡◌, ◌∷◌
+from Rattle.ports.types use Link
+from Rattle.lacp.types use Member
+from Rattle.lacp.specs use lag_operational
+from Rattle.bridge.types use State
+use Rattle.bridge.specs as b
+use Rattle.ports.specs as ports
+use SwitchLaw as law
+
+-- A projected row retains both its ID and its independent role veto.
+pub position : (ls : List Link) (id key : ℕ) (up : Bool) (l : Link) →
+    ports.link ls key ≡ Some l →
+    ports.link (b.lag_links ls id up) key ≡ Some (b.gated l id up)
+position [] id key up l hit = absurd (grind_qf only hit)
+position (x ∷ ls) id key up l hit =
+    let tail = position ls id key up l in
+    grind_qf only (hit, tail)
+
+pub other : (l : Link) (id : ℕ) (up : Bool) → eqb l.id id ≡ false →
+    b.gated l id up ≡ l
+other l id up away = grind_qf only away
+
+pub retained : (l : Link) (e : Bool) (xs : List Member) →
+    lag_operational l.id e xs ≡ Some true → b.gated l l.id (b.lag_up l.id e xs) ≡ l
+retained l e xs ok = grind_qf only ok
+
+pub closed : (l : Link) (e : Bool) (xs : List Member) →
+    b.lag_up l.id e xs ≡ false →
+    (b.gated l l.id (b.lag_up l.id e xs)).mode ≡ 0
+closed l e xs off = grind_qf only off
+
+pub invalid : (id : ℕ) (e : Bool) (xs : List Member) →
+    lag_operational id e xs ≡ None → b.lag_up id e xs ≡ false
+invalid id e xs bad = grind_qf only bad
+
+pub committed : (s : State) (g seq : ℕ) (ls : List Link) (id : ℕ) (e : Bool) (xs : List Member) →
+    (b.update_lag s g seq ls id e xs).1.accepted ≡ true →
+    (b.update_lag s g seq ls id e xs).0 ≡ b.snapshot s seq (b.lag_links ls id (b.lag_up id e xs))
+committed s g seq ls id e xs ok = grind_qf only ok
+
+pub denied : (l : Link) (admin e : Bool) (xs : List Member) →
+    lag_operational l.id e xs ≢ Some true →
+    let link = b.gated l l.id (b.lag_up l.id e xs) in
+    (law.learns admin link.blocked link.mode ≡ false) ×
+    (law.forwards admin link.blocked link.mode ≡ false)
+denied l admin e xs off = (grind_qf only off, grind_qf only off)
+
+pub fence : (s : State) (g seq : ℕ) (ls : List Link) (id : ℕ) (e : Bool) (xs : List Member) →
+    (b.update_lag s g seq ls id e xs).1.accepted ≡ true →
+    (s.generation ≡ g) × (s.sequence < seq) × ((b.update_lag s g seq ls id e xs).0.db ≡ s.db)
+fence s g seq ls id e xs ok = (grind_qf only ok, grind_qf only ok, grind_qf only ok)

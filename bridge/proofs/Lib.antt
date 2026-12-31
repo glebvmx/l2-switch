@@ -4,6 +4,7 @@ pub mod Pipeline
 pub mod Wire
 pub mod FlushCommands
 pub mod FlushEffect
+pub mod LagLink
 
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from std.List use append-nil, append_assoc

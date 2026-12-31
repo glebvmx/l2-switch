@@ -230,7 +230,7 @@ enum Command<'a> {
     LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
     LacpTransmit(lacp::TxClock, lacp::Lacpdu, bool, bool, bool),
     LacpSelect(lacp::Candidate, Vec<lacp::Aggregator>),
-    LacpAvailability(u16, bool, Vec<lacp::Member>),
+    LacpAvailability(u16, bool, Vec<lacp::Member>, Option<(u64, u64, Vec<Link>)>),
     LacpMux(lacp::Mux, lacp::Assignment, bool, bool, Option<lacp::Attachment>,
         Option<lacp::Restore>, Option<(u8, bool)>),
     InspectRstFrame(&'a [u8]),
@@ -517,7 +517,10 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             } else { None };
             Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore, partner)
         }
-        56 => {
+        56 | 57 => {
+            let update = if opcode == 57 {
+                Some((wide(&mut input)?, wide(&mut input)?, links(&mut input)?))
+            } else { None };
             let id = short(&mut input)?;
             let enabled = flag(&mut input)?;
             let count = short(&mut input)?;
@@ -526,7 +529,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count {
                 rows.push(lacp::Member { port: short(&mut input)?, mux: lacp_mux(&mut input)? });
             }
-            Command::LacpAvailability(id, enabled, rows)
+            Command::LacpAvailability(id, enabled, rows, update)
         }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
@@ -1496,7 +1499,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             }
             return Some((state, out));
         }
-        Command::LacpAvailability(id, enabled, rows) => {
+        Command::LacpAvailability(id, enabled, rows, Some((g, seq, links))) => {
+            bridge::update_lag(state, g, seq, links.as_slice(), id, enabled, rows.as_slice())
+        }
+        Command::LacpAvailability(id, enabled, rows, None) => {
             let result = lacp::lag_operational(id, enabled, rows.as_slice());
             let mut out = header(&state, result.is_some(), 0);
             if let Some(up) = result {

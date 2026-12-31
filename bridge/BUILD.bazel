@@ -8,6 +8,7 @@ rattle_library(
         "//control:control",
         "//ethernet:ethernet",
         "//fdb:fdb",
+        "//lacp:lacp",
         "//policy:policy",
         "//ports:ports",
         "//vlan:vlan",
