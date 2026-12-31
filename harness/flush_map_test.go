@@ -95,6 +95,10 @@ func checkFlushMap(t *testing.T, c *Client, state Response, packet [36]byte, fir
 			t.Fatalf("configuration %+v (%v)", s, err)
 		}
 		check(other, s, reverse)
+		// A coherent subset still omits one configured port.
+		subset := first
+		subset.ports = ports[:254]
+		checkRSTPReply(t, other, request(s.Generation, rows[:254], reverse[:254], subset), rstpHeader(s, false).buf)
 		checkRSTPReply(t, other, request(gen, rows, reverse, first), rstpHeader(s, false).buf)
 		bad := slices.Clone(reverse)
 		bad[254] = bad[253]
