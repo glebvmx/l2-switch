@@ -227,6 +227,7 @@ enum Command<'a> {
     LacpStep(lacp::Receive, Option<lacp::Defaults>, bool, &'a [u8]),
     LacpPort(lacp::Receive, lacp::Defaults, bool, bool),
     LacpResume(lacp::Receive, lacp::Defaults, bool, bool, u8, &'a [u8]),
+    LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -413,6 +414,17 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
         42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
+        50 => {
+            let local = lacp_info(&mut input)?;
+            let previous = lacp_info(&mut input)?;
+            let selection = match byte(&mut input)? {
+                0 => lacp::Selection::Unselected,
+                1 => lacp::Selection::Standby,
+                2 => lacp::Selection::Selected,
+                _ => return None,
+            };
+            Command::LacpEntry(local, previous, selection, flag(&mut input)?, frame(&mut input)?)
+        }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
                 actor: lacp_info(&mut input)?,
@@ -1330,6 +1342,22 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                     out.push(if result.maintained { 1 } else { 0 });
                     out.push(if result.synchronization { 1 } else { 0 });
                 }
+            }
+            return Some((state, out));
+        }
+        Command::LacpEntry(local, previous, selection, pending, bytes) => {
+            let pdu = lacp::decode(bytes);
+            let mut out = header(&state, pdu.is_some(), 0);
+            if let Some(p) = pdu {
+                let entry = lacp::enter_current(local, previous, selection, pending, p);
+                out.push(match entry.selection {
+                    lacp::Selection::Unselected => 0,
+                    lacp::Selection::Standby => 1,
+                    lacp::Selection::Selected => 2,
+                });
+                out.push(if entry.ntt { 1 } else { 0 });
+                report_lacp(&mut out, entry.receive.snapshot);
+                out.push(entry.receive.remaining);
             }
             return Some((state, out));
         }

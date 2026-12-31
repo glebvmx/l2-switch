@@ -121,6 +121,13 @@ pub struct PartnerCheck {
     pub synchronization: bool,
 }
 
+fn matches(a: Info, b: Info) -> bool
+    ensures { result ≡ specs.matches a b }
+{
+    a.system == b.system && a.key == b.key && a.port_priority == b.port_priority
+        && a.port == b.port && read_flags(a.state).aggregation == read_flags(b.state).aggregation
+}
+
 /// Evaluate the synchronization part of recordPDU for a local operational
 /// Actor and one received PDU. The received Partner describes us.
 pub fn check_partner(local: Info, p: Lacpdu) -> PartnerCheck
@@ -129,9 +136,7 @@ pub fn check_partner(local: Info, p: Lacpdu) -> PartnerCheck
     let ours = read_flags(local.state);
     let peer = read_flags(p.actor.state);
     let reported = read_flags(p.partner.state);
-    let matches = local.system == p.partner.system && local.key == p.partner.key
-        && local.port_priority == p.partner.port_priority && local.port == p.partner.port
-        && ours.aggregation == reported.aggregation;
+    let matches = matches(local, p.partner);
     let maintained = peer.active || (ours.active && reported.active);
     PartnerCheck {
         matches,
@@ -177,6 +182,46 @@ pub struct Receive {
     pub snapshot: Recorded,
     /// Seconds left at the sampling instant, after elapsed time.
     pub remaining: u8,
+}
+
+#[derive(Clone, Copy)]
+pub enum Selection { Unselected, Standby, Selected }
+
+#[derive(Clone, Copy)]
+pub struct CurrentEntry {
+    pub selection: Selection,
+    pub ntt: bool,
+    pub receive: Receive,
+}
+
+pub fn update_selected(previous: Info, selection: Selection, p: Lacpdu) -> Selection
+    ensures { result ≡ specs.update_selected previous selection p }
+{
+    if matches(previous, p.actor) { selection } else { Selection::Unselected }
+}
+
+pub fn update_ntt(local: Info, pending: bool, p: Lacpdu) -> bool
+    ensures { result ≡ specs.update_ntt local pending p }
+{
+    let ours = read_flags(local.state);
+    let view = read_flags(p.partner.state);
+    pending || !matches(local, p.partner) || ours.active != view.active
+        || ours.short_timeout != view.short_timeout || ours.synchronization != view.synchronization
+}
+
+/// A decoded arrival already admitted by Receive. Compare both views
+/// before replacing the operational Partner with the sender.
+pub fn enter_current(local: Info, previous: Info, selection: Selection, pending: bool, p: Lacpdu) -> CurrentEntry
+    ensures { result ≡ specs.enter_current local previous selection pending p }
+{
+    let next = update_selected(previous, selection, p);
+    let ntt = update_ntt(local, pending, p);
+    let snapshot = record_pdu(local, p);
+    CurrentEntry {
+        selection: next,
+        ntt,
+        receive: Receive { snapshot, remaining: snapshot.timeout_seconds },
+    }
 }
 
 /// One evaluation on an operational port in Current. A decoded arrival

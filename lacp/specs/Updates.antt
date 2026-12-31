@@ -1,0 +1,41 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, true, false, ◌≡◌
+from Rattle.lacp.types use Info, Lacpdu, Selection, Unselected, Receive
+from Rattle.lacp.specs use read_flags, matches, agrees, update_selected, update_ntt, enter_current, refresh
+from std.Path use refl
+
+pub keep : (old : Info) (sel : Selection) (p : Lacpdu) →
+    matches old p.actor ≡ true → update_selected old sel p ≡ sel
+keep old sel p ok = rw ok refl
+
+pub unselect : (old : Info) (sel : Selection) (p : Lacpdu) →
+    matches old p.actor ≡ false → update_selected old sel p ≡ Unselected
+unselect old sel p bad = rw bad refl
+
+pub pending : (a : Info) (p : Lacpdu) → update_ntt a true p ≡ true
+pending a p = grind_qf
+
+pub quiet : (a : Info) (p : Lacpdu) → update_ntt a false p ≡ false →
+    (matches a p.partner ≡ true) ×
+    ((read_flags a.state).active ≡ (read_flags p.partner.state).active) ×
+    ((read_flags a.state).short_timeout ≡ (read_flags p.partner.state).short_timeout) ×
+    ((read_flags a.state).synchronization ≡ (read_flags p.partner.state).synchronization)
+quiet a p ok = (grind_qf only ok, grind_qf only ok, grind_qf only ok, grind_qf only ok)
+
+pub aligned : (a : Info) (p : Lacpdu) (n : Bool) → matches a p.partner ≡ true →
+    (read_flags a.state).active ≡ (read_flags p.partner.state).active →
+    (read_flags a.state).short_timeout ≡ (read_flags p.partner.state).short_timeout →
+    (read_flags a.state).synchronization ≡ (read_flags p.partner.state).synchronization →
+    update_ntt a n p ≡ n
+aligned a p n ok act short sync = grind_qf only (ok, act, short, sync)
+
+pub request : (a : Info) (p : Lacpdu) (n : Bool) → agrees a p.partner ≡ false →
+    update_ntt a n p ≡ true
+request a p n bad = grind_qf only bad
+
+pub entry : (s : Receive) (sel : Selection) (n : Bool) (p : Lacpdu) →
+    let r = s.snapshot in
+    let e = enter_current r.actor r.partner sel n p in
+    (e.selection ≡ update_selected r.partner sel p) × (e.ntt ≡ update_ntt r.actor n p) ×
+    (e.receive ≡ refresh s p)
+entry s sel n p = (refl, refl, refl)

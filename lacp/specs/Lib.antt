@@ -6,9 +6,11 @@ pub mod RecordPdu
 pub mod Current
 pub mod Expired
 pub mod Port
+pub mod Updates
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
 from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults, Disabled
+from Rattle.lacp.types use Selection, Unselected, CurrentEntry
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -154,6 +156,29 @@ abbrev pub refresh : Receive → Lacpdu → Receive
 refresh s p =
     let r = record_pdu s.snapshot.actor p in
     record { snapshot = r; remaining = r.timeout_seconds; }
+
+abbrev pub update_selected : Info → Selection → Lacpdu → Selection
+update_selected previous sel p = cond (matches previous p.actor) sel Unselected
+
+abbrev pub agrees : Info → Info → Bool
+agrees local view =
+    let a = read_flags local.state in
+    let b = read_flags view.state in
+    matches local view && eqb (bit a.active) (bit b.active) &&
+    eqb (bit a.short_timeout) (bit b.short_timeout) &&
+    eqb (bit a.synchronization) (bit b.synchronization)
+
+abbrev pub update_ntt : Info → Bool → Lacpdu → Bool
+update_ntt local pending p = pending || not (agrees local p.partner)
+
+abbrev pub enter_current : Info → Info → Selection → Bool → Lacpdu → CurrentEntry
+enter_current local previous sel pending p =
+    let r = record_pdu local p in
+    record {
+        selection = update_selected previous sel p;
+        ntt = update_ntt local pending p;
+        receive = record { snapshot = r; remaining = r.timeout_seconds; };
+    }
 
 abbrev advance : Receive → Option Lacpdu → Receive
 advance s None = cond (expires s) (expire s) s
