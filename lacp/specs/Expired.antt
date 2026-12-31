@@ -2,6 +2,7 @@
 from RattleGenerated.Prelude use false, true, None, Some, Option, eqb, ◌≡◌
 from Rattle.lacp.types use Receive, Defaults, Lacpdu
 from Rattle.lacp.specs use read_flags, step_expired, valid_expired, refresh, defaulted, default_actor, checked
+from Rattle.lacp.specs use step_defaulted, valid_defaulted
 from Rattle.lacp.specs.StateBits use flags-roundtrip
 from Rattle.lacp.specs.RecordPdu use SamePort, cleared
 from std.Path use refl
@@ -40,3 +41,24 @@ actor s d = (flags-roundtrip (default_actor (read_flags s.snapshot.actor.state) 
 pub partner : (s : Receive) (d : Defaults) →
     read_flags (defaulted s d).snapshot.partner.state ≡ checked (read_flags d.partner.state) true
 partner s d = (flags-roundtrip (checked (read_flags d.partner.state) true)).1
+
+pub default-reject : (s : Receive) (d : Defaults) (p : Option Lacpdu) →
+    valid_defaulted s d ≡ false → step_defaulted s d p ≡ None
+default-reject s d p bad = rw bad refl
+
+pub default-idle : (s : Receive) (d : Defaults) →
+    valid_defaulted s d ≡ true → step_defaulted s d None ≡ Some s
+default-idle s d ok = rw ok refl
+
+pub default-arrival : (s : Receive) (d : Defaults) (p : Lacpdu) →
+    valid_defaulted s d ≡ true → step_defaulted s d (Some p) ≡ Some (refresh s p)
+default-arrival s d p ok = rw ok refl
+
+-- The administrative result can enter the next step unmodified.
+pub default-ready : (s : Receive) (d : Defaults) →
+    valid_defaulted (defaulted s d) d ≡ true
+default-ready s d = grind_qf only (actor s d)
+
+pub restart : (s : Receive) (d : Defaults) (p : Lacpdu) →
+    step_defaulted (defaulted s d) d (Some p) ≡ Some (refresh (defaulted s d) p)
+restart s d p = default-arrival (defaulted s d) d p (default-ready s d)

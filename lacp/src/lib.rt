@@ -219,8 +219,8 @@ pub struct Defaults {
 pub fn step_expired(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> Option<Receive>
     ensures { result ≡ specs.step_expired s admin arrival }
 {
-    let mut next = s.snapshot;
-    let mut ours = read_flags(next.actor.state);
+    let next = s.snapshot;
+    let ours = read_flags(next.actor.state);
     let peer = read_flags(next.partner.state);
     let local = read_flags(admin.actor_state);
     let timeout = if ours.short_timeout { 3u8 } else { 90u8 };
@@ -237,15 +237,46 @@ pub fn step_expired(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> Opt
     if s.remaining != 0 {
         return Some(s);
     }
+    Some(defaulted(s, admin))
+}
+
+fn defaulted(s: Receive, admin: Defaults) -> Receive
+    ensures { result ≡ specs.defaulted s admin }
+{
+    let mut next = s.snapshot;
+    let mut ours = read_flags(next.actor.state);
+    let local = read_flags(admin.actor_state);
     ours.expired = false;
     ours.defaulted = true;
     ours.active = local.active && admin.point_to_point;
+    ours.aggregation = local.aggregation && admin.point_to_point;
     ours.short_timeout = local.short_timeout;
     next.actor.state = encode_flags(ours);
     next.timeout_seconds = if ours.short_timeout { 3 } else { 90 };
     next.partner = admin.partner;
+    next.partner_version = 1;
     let mut defaults = read_flags(admin.partner.state);
     defaults.synchronization = true;
     next.partner.state = encode_flags(defaults);
-    Some(Receive { snapshot: next, remaining: 0 })
+    Receive { snapshot: next, remaining: 0 }
+}
+
+/// Evaluate Defaulted under unchanged administration. A new packet can
+/// replace the defaults only after validating the supplied sample.
+pub fn step_defaulted(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> Option<Receive>
+    ensures { result ≡ specs.step_defaulted s admin arrival }
+{
+    let expected = defaulted(s, admin).snapshot;
+    let r = s.snapshot;
+    if s.remaining != 0 || r.partner_version != 1 || r.timeout_seconds != expected.timeout_seconds
+        || r.actor.state != expected.actor.state || r.partner.system != expected.partner.system
+        || r.partner.key != expected.partner.key || r.partner.port_priority != expected.partner.port_priority
+        || r.partner.port != expected.partner.port || r.partner.state != expected.partner.state {
+        return None;
+    }
+    if let Some(p) = arrival {
+        let snapshot = record_pdu(r.actor, p);
+        return Some(Receive { snapshot, remaining: snapshot.timeout_seconds });
+    }
+    Some(s)
 }

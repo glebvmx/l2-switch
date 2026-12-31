@@ -203,3 +203,19 @@ advance_expired s d (Some p) = refresh s p
 
 abbrev pub step_expired : Receive → Defaults → Option Lacpdu → Option Receive
 step_expired s d p = cond (valid_expired s d) (Some (advance_expired s d p)) None
+
+abbrev pub valid_defaulted : Receive → Defaults → Bool
+valid_defaulted s d =
+    let r = s.snapshot in
+    let e = (defaulted s d).snapshot in
+    eqb s.remaining 0 && eqb r.partner_version 1 && eqb r.timeout_seconds e.timeout_seconds &&
+    eqb r.actor.state e.actor.state && eqb r.partner.system e.partner.system &&
+    eqb r.partner.key e.partner.key && eqb r.partner.port_priority e.partner.port_priority &&
+    eqb r.partner.port e.partner.port && eqb r.partner.state e.partner.state
+
+abbrev advance_defaulted : Receive → Option Lacpdu → Receive
+advance_defaulted s None = s
+advance_defaulted s (Some p) = refresh s p
+
+abbrev pub step_defaulted : Receive → Defaults → Option Lacpdu → Option Receive
+step_defaulted s d p = cond (valid_defaulted s d) (Some (advance_defaulted s p)) None
