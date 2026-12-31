@@ -491,6 +491,12 @@ The [total codec](lacp/src/lib.rt) has contracts against the [wire model](lacp/s
 
 The [linked driver test](harness/lacp_test.go) compares decoded numbers and canonical output against independent Go expectations. It covers all shorter lengths, two oversized inputs, all 256 values at each of 110 offsets and both extremes of the data fields. This covers payload syntax. It leaves state interpretation, partner selection and link aggregation to later work.
 
+## LACP state bits
+
+The [StateBits proofs](lacp/specs/StateBits.antt) cover the shared [Actor and Partner mapping](DESIGN.md#lacp-state-bits). For every record of eight booleans, `flags-roundtrip` bounds the encoding below 256 and recovers the record. For every octet, `octet-roundtrip` recovers the original value after decoding and encoding.
+
+The [driver test](harness/lacp_test.go) enumerates all 65,536 pairs in version 1 payloads. It independently checks each flag with Go bit masks and compares both re-encoded bytes. It also distinguishes a truncated request from unsupported payload lengths and versions. These checks cover representation only.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

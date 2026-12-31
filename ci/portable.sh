@@ -20,9 +20,11 @@ if git grep -nE '(unproved(_tests)?|axioms?|proved|sliced|proves_on_build)[[:spa
     exit 1
 fi
 sha256sum -c --strict ci/guest-inputs.sha256
-awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 76}' ci/switch.sha256
-grep -Fxq 'pub mod Roundtrip' lacp/specs/Lib.antt
-grep -Eq '^[0-9a-f]{64}  lacp/lacp\.contracts\.cache/Rattle-lacp-specs\.Roundtrip\.oantt$' ci/switch.sha256
+awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 77}' ci/switch.sha256
+for module in Roundtrip StateBits; do
+    grep -Fxq "pub mod $module" lacp/specs/Lib.antt
+    grep -Eq "^[0-9a-f]{64}  lacp/lacp\.contracts\.cache/Rattle-lacp-specs\.$module\.oantt$" ci/switch.sha256
+done
 grep -Fxq 'pub mod Index' fdb/specs/Lib.antt
 grep -Eq '^[0-9a-f]{64}  fdb/fdb\.contracts\.cache/Rattle-fdb-specs\.Index\.oantt$' ci/switch.sha256
 for module in Roundtrip Priority RootChoice Roles Sync Timers Transitions TopologyChange Targets Framing Reception Arrival Fresh Pending Agreement AgreementFrame Transmit Wait ExchangeTrace Receipt AgreementStepProof Confirmation ConfirmedTc ConfirmedTargets Propagation FlushMap Forest; do

@@ -47,6 +47,23 @@ Actor and Partner data begin at offsets 4 and 24. Each contains a 64-bit system 
 
 The decoder reads fixed positions and ignores the TLV type and length octets, including those of the terminator, following the [version 1 receive rule in §6.4.11](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=69). It also ignores reserved octets and padding. The encoder writes type/length pairs 1/20, 2/20, 3/16 and 0/0, zeroes all reserved bytes and appends 50 zero bytes. A decode followed by an encode can therefore change ignored bytes.
 
+## LACP state bits
+
+The Actor and Partner state octets at offsets 18 and 38 share the [bit layout in Figure 6-9 of the IEEE draft](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=56). The Actor reports its own flags and its view of the Partner. The caller passes either octet to `lacp::read_flags` and uses `lacp::encode_flags` for the inverse.
+
+| Mask | Field | Meaning when set |
+|---|---|---|
+| 0x01 | `active` | Active LACP |
+| 0x02 | `short_timeout` | Short timeout requested |
+| 0x04 | `aggregation` | Link eligible for aggregation |
+| 0x08 | `synchronization` | Link assigned to the correct group |
+| 0x10 | `collecting` | Collection enabled |
+| 0x20 | `distributing` | Distribution not definitively disabled |
+| 0x40 | `defaulted` | Using default partner information |
+| 0x80 | `expired` | Receive machine in the Expired state |
+
+The codec preserves every combination. These reported bits alone cannot authorize forwarding or establish local synchronization.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.
