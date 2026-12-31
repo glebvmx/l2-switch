@@ -112,6 +112,7 @@ func checkRSTP(t *testing.T, c *Client, state Response) {
 	checkConfirmedTc(t, c, state, [36]byte(packet))
 	checkTargets(t, c, state, [36]byte(packet))
 	checkFraming(t, c, state, [36]byte(packet))
+	checkCompatibility(t, c, state, [36]byte(packet))
 	checkReception(t, c, state, [36]byte(packet))
 	checkArrival(t, c, state, [36]byte(packet))
 	checkFresh(t, c, state, [36]byte(packet))

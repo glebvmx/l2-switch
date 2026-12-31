@@ -99,12 +99,26 @@ The VLAN cases exercise all 16 PCP/DEI combinations on VIDs 0, 1, 2, 4094 and 40
 
 Verified [test source](https://github.com/glebvmx/rattler-switch/blob/a06d2ec65f282f8148200207a3bf7cc7a0a0ae6f/sim/datapath_audit_test.go) at `a06d2ec65f282f8148200207a3bf7cc7a0a0ae6f` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53004467170). The separate stand run has `results.sha256` digest `4b4809f8b37f2721a60bcedf5a554963427b76868e1adca1b4aa006f4e434502`.
 
+## STP and MSTP interoperability
+
+The strict version 2 interface has no migration state. The [historical IEEE encoding proposal](https://www.ieee802.org/1/files/public/docs2009/aq-seaman-merged-bpdu-encoding-0509.pdf) supplies layouts for probes. It is historical working material. Source review against [802.1Q-2022][q] remains open, including the receive rules for later versions. The baseline identifies the existing implementation and proofs.
+
+| Behavior | Implementation in [rstp][rt] | AnTT proof | Go comparison |
+|---|---|---|---|
+| Reject classic Configuration and TCN on the version 2 interface | `decode_frame`, `decode` | [Framing](rstp/specs/Framing.antt) `checked` requires the model header, length and payload decoder | [checkCompatibility](harness/compatibility_test.go) |
+| Reject a version 3 prefix of the same size as an RST BPDU and a longer MST layout | `decode_frame`, `decode` | [Framing](rstp/specs/Framing.antt) `checked`, `exact` | [checkCompatibility](harness/compatibility_test.go) |
+| An unsupported capture lets stored information age. A subsequent version 2 capture can restore the root | `receive_info`, `receive_frame` | [Reception][rx] `malformed` assumes a usable row and decoder failure. [Arrival][arrival] `once`, `elected` cover the resulting snapshot | [checkCompatibility](harness/compatibility_test.go), [arrivalReport][arrival-test] |
+
+The seven inputs cover 35-byte Configuration, 4-byte TCN and 36-byte version 3 payloads with and without capture padding, plus a 102-byte MST layout with a 64-byte extension. The MST identifier is opaque. Each case starts with two seconds of root information. The first ignored arrival leaves one second. The second expires the root and the control capture restores it. The test also submits each input to the unfiltered forwarding access port and checks rejection, no output and an unchanged FDB.
+
+Interoperation remains open. A classic STP profile needs version dispatch, migration timers and topology change handling. An MSTP profile also needs region matching, CIST and MSTI state, and a VLAN-to-instance mapping. The tests establish the limits of the current API only.
+
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
-| STP and MSTP | [RST BPDU profile](DESIGN.md#rst-bpdu-profile) | Separate classic interoperability from multiple spanning trees |
+| STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
 | LACP | [Receive snapshots](PROOFS.md#lacp-expired-recovery-and-defaults) based on a draft | Check [802.1AX-2020][ax] and AXdz, then Defaulted recovery, selection, Mux and link loss |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Delegated IPv4 ACL](policy/src/lib.rt) | Separate strict length checks, UDP options and Ethernet padding. Check IPv6 transparency |
