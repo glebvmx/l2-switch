@@ -596,6 +596,14 @@ The [opcode 57 trace](harness/lag_link_test.go) crosses six member snapshots, th
 
 The [opcode 58 trace](harness/lag_role_test.go) compares complete timed rows, the root vector and all roles with a Go election. It exercises partial loss, failover, recovery, administrative disable, invalid membership, delayed discard, wrong roles, stale generations and replay. After recovery a [fresh Proposal](#fresh-proposal) still requires the other port to stop forwarding before synchronization succeeds.
 
+## LAG recovery E2E
+
+[TestLAGRecovery](harness/lag_recovery_test.go) keeps one bridge and FDB alive across the entire trace. The Go controller feeds [Mux](#lacp-mux-operation) replies to both the [election](#rstp-election-on-lag-changes) and the [bridge](#logical-lag-link). It compares the complete RSTP responses against the Go oracle and passes the returned rows to the next step. Read-only queries replay a command with additional observations. The controller commits each bridge change once.
+
+One survivor keeps port 7 forwarding. Last loss moves traffic to port 9. Wait-to-restore and collection alone leave it there. After distribution resumes, a new Proposal forces port 9 to discard before port 7 can learn. A stale phase report leaves the command pending. A matching report permits learning, then a separate confirmation permits forwarding. Probes check exact tagged bytes, VLAN 30 exclusion on port 7 and a retained VLAN 20 destination that must never flood to port 9.
+
+AnTT covers the individual transitions linked above. This trace tests their composition with simulated controller observations and fixed port bindings. It does not prove the controller or exercise physical member selection.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

@@ -232,6 +232,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/22195b8408
 
 Source review remains open for IEEE 802.1Q, [802.1AX-2020][ax] and AXdz. The [local profile](DESIGN.md#rstp-election-on-lag-changes) connects [LAG availability](#lag-availability) to role selection in [`lag_election`](https://github.com/glebvmx/rattler-switch/blob/63334ca16a4cb6d1d0412b5c770f5ffb0691f282/rstp/src/lib.rt). [LagElection](https://github.com/glebvmx/rattler-switch/blob/63334ca16a4cb6d1d0412b5c770f5ffb0691f282/rstp/specs/LagElection.antt) covers the resulting timed snapshot and discard request. [checkLagRole](https://github.com/glebvmx/rattler-switch/blob/63334ca16a4cb6d1d0412b5c770f5ffb0691f282/harness/lag_role_test.go) checks failover and confirmation followed by a new Proposal. The controller owns binding freshness, exchange cancellation and application to the bridge.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5fc86a951aa412b9f4a996b714939208e5c5027e/harness/lag_role_test.go) at `5fc86a951aa412b9f4a996b714939208e5c5027e` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53025637389). The separate stand run has `results.sha256` digest `3f3dc0eb3a7fa341c77328567deed13aa1eb491cb6326c8f134425947b9f9fb7`.
+
+## LAG recovery E2E
+
+Source review remains open for [802.1AX-2020][ax], AXdz and IEEE 802.1Q. [TestLAGRecovery](harness/lag_recovery_test.go) connects [Mux operation](#lacp-mux-operation), [RSTP election](#rstp-election-on-lag-changes), phase confirmation and [logical bridge updates](#logical-lag-link) in one driver session. The [trace and proof limits](PROOFS.md#lag-recovery-e2e) distinguish the tested controller sequence from the individual AnTT results.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -259,7 +265,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit), [aggregator selection](#lacp-aggregator-selection), [Mux binding](#lacp-mux-binding), [wait-to-restore](#lacp-wait-to-restore), [Mux operation](#lacp-mux-operation), [LAG availability](#lag-availability), [logical LAG link](#logical-lag-link) and [RSTP election](#rstp-election-on-lag-changes) based on a draft | Check [802.1AX-2020][ax] and AXdz. Exercise end-to-end recovery through the logical bridge |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit), [aggregator selection](#lacp-aggregator-selection), [Mux binding](#lacp-mux-binding), [wait-to-restore](#lacp-wait-to-restore), [Mux operation](#lacp-mux-operation), [LAG availability](#lag-availability), [logical LAG link](#logical-lag-link) and [RSTP election](#rstp-election-on-lag-changes) based on a draft. [LAG recovery E2E](#lag-recovery-e2e) tested | Check [802.1AX-2020][ax] and AXdz |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |

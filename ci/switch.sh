@@ -54,6 +54,7 @@ grep -Fq 'LACP operation checked 262144 samples, direct entry, fallback, WTR and
 grep -Fq 'LACP availability checked 131072 pairs, member loss, last loss, recovery and invalid inventories' "$out/traces.log"
 grep -Fq 'LAG link checked 144 snapshots, VLAN isolation, loss, stale updates, FDB retention and flush' "$out/traces.log"
 grep -Fq 'RSTP LAG checked partial loss, root loss, discard confirmation, stale reports and fresh Proposal' "$out/traces.log"
+grep -Fq 'LAG recovery E2E checked Mux, failover, WTR, Proposal sync, phase confirmation, VLAN and FDB' "$out/traces.log"
 grep -Fq 'RSTP checked all truncations, six byte sweeps and 1024 field vectors' "$out/traces.log"
 grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs' "$out/traces.log"
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
