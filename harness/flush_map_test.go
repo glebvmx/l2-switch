@@ -35,14 +35,18 @@ func checkFlushMap(t *testing.T, c *Client, state Response, packet [36]byte, fir
 		}
 		return e.buf
 	}
-	check := func(c *Client, s Response, ids []uint16) {
+	check := func(c *Client, s Response, ids []uint16) []byte {
 		t.Helper()
 		xs := rows[:len(ids)]
 		a, b := first, replay
 		a.ports, b.ports = ports[:len(ids)], ports[:len(ids)]
-		checkRSTPReply(t, c, request(s.Generation, xs, ids, a, b), oracle(s, ids, xs, 0, 512, a, b))
+		reply := checkRSTPReply(t, c, request(s.Generation, xs, ids, a, b), oracle(s, ids, xs, 0, 512, a, b))
+		// First sample has a confirmed signal, two masks and one excluded source.
+		start := len(rstpHeader(s, true).buf) + 2 + 8 + 2*len(ids)
+		return reply[start : start+8+2+2*(len(ids)-1)]
 	}
-	check(c, state, []uint16{1, 2}) // live FDB entry on port 1 must survive
+	plan := check(c, state, []uint16{1, 2}) // live FDB entry on port 1 must survive
+	checkCommands(t, c, state, plan, []uint16{1}, true)
 	check(c, state, []uint16{2, 1})
 	first.ports, replay.ports = ports[:2], ports[:2]
 	reject := func(body []byte) { t.Helper(); checkRSTPReply(t, c, body, rstpHeader(state, false).buf) }
@@ -94,7 +98,7 @@ func checkFlushMap(t *testing.T, c *Client, state Response, packet [36]byte, fir
 		if err != nil || !s.Accepted || s.Generation != gen+1 {
 			t.Fatalf("configuration %+v (%v)", s, err)
 		}
-		check(other, s, reverse)
+		plan := check(other, s, reverse)
 		// A coherent subset still omits one configured port.
 		subset := first
 		subset.ports = ports[:254]
@@ -103,6 +107,7 @@ func checkFlushMap(t *testing.T, c *Client, state Response, packet [36]byte, fir
 		bad := slices.Clone(reverse)
 		bad[254] = bad[253]
 		checkRSTPReply(t, other, request(s.Generation, rows, bad, first), rstpHeader(s, false).buf)
+		checkFlushCommands(t, other, s, plan, reverse)
 	}
 	t.Log("RSTP flush map checked reconfiguration, malformed bindings, replay, live timers and 255 ports")
 }

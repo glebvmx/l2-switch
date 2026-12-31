@@ -161,3 +161,22 @@ step s (Some _) (AdvanceTime _) = silent s false
 step s (Some _) (ApplyConfig _ _) = silent s false
 step s (Some _) (UpdateSTP _ _ _) = silent s false
 step s (Some _) (FlushPort _ _ _) = silent s false
+
+abbrev pub contains_port : List ℕ → ℕ → Bool
+contains_port [] port = false
+contains_port (id ∷ ids) port = eqb id port || contains_port ids port
+
+abbrev pub flushable : List Link → List ℕ → Bool
+flushable ls [] = true
+flushable ls (id ∷ ids) = not (contains_port ids id) &&
+    (elim (ports.link ls id) [ None ↦ false | Some _ ↦ true ]) && flushable ls ids
+
+abbrev pub numbered : ℕ → ℕ → List ℕ → List Event
+numbered g seq [] = []
+numbered g seq (id ∷ ids) = FlushPort g (seq + 1) id ∷ numbered g (seq + 1) ids
+
+abbrev pub flush_commands : State → ℕ → List ℕ → Option (List Event)
+flush_commands s g ids = cond (not (eqb g 0) && eqb g s.generation &&
+    leb (length ids) 255 && (not (eqb s.sequence 0) || eqb (length ids) 0) &&
+    leb (s.sequence + length ids) 18446744073709551615 && flushable s.links ids)
+    (Some (numbered g s.sequence ids)) None

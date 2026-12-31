@@ -215,3 +215,36 @@ pub fn step(state: State, frame: Option<&[u8]>, event: Event) -> (State, Outcome
         },
     }
 }
+
+fn contains_port(ids: &[u16], port: u16) -> bool
+    ensures { result ≡ specs.contains_port ids.now port }
+{
+    for &id in ids {
+        if id == port { return true; }
+    }
+    false
+}
+
+/// Prepare an entire plan against the current snapshot. Keep the writer
+/// exclusive until the returned commands have been dispatched in order.
+pub fn flush_commands(state: &State, generation: u64, ids: &[u16]) -> Option<Vec<Event>>
+    ensures { result ≡ specs.flush_commands state.now generation ids.now }
+{
+    if generation == 0 || generation != state.generation || ids.len() > 255
+        || (state.sequence == 0 && !ids.is_empty())
+        || ids.len() as u64 > 18446744073709551615 - state.sequence { return None; }
+
+    let mut rest = ids;
+    let mut sequence = state.sequence;
+    let mut commands = Vec::new();
+    for &id in ids {
+        let (_, tail) = rest.split_first()?;
+        if contains_port(tail, id) || ports::link(state.links.as_slice(), id).is_none() {
+            return None;
+        }
+        sequence += 1;
+        commands.push(Event::FlushPort(generation, sequence, id));
+        rest = tail;
+    }
+    Some(commands)
+}

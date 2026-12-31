@@ -1,6 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.bridge.crate.given use copies-given
+from Rattle.bridge.crate.given use contains_port-given, flush_commands-given
+from Rattle.bridge.specs use contains_port as member, flushable, numbered
+from RattleGenerated.Prelude use length, ◌+◌
 from Rattle.bridge.specs use copies as emit
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 
@@ -8,4 +11,19 @@ abbrev pub copies {𝓁} : copies-given {𝓁, _}
 copies = record {
   loop-p = λ s. s.out ++ emit s.input.now s.p-iterator s.links.now s.f.now s.vid s.hit
       ≡ emit s.input.now s.all.now s.links.now s.f.now s.vid s.hit;
+}
+
+abbrev pub contains_port {𝓁} : contains_port-given {𝓁, _}
+contains_port = record {
+    loop-id = λ s. member s.id-iterator s.port ≡ member s.ids.now s.port;
+}
+
+abbrev pub flush_commands {𝓁} : flush_commands-given {𝓁, _}
+flush_commands = record {
+    loop-id = λ s.
+        (s.rest.now ≡ s.id-iterator)
+        × (s.sequence + length s.id-iterator ≡ s.state.now.sequence + length s.ids.now)
+        × (flushable s.state.now.links s.id-iterator ≡ flushable s.state.now.links s.ids.now)
+        × (s.commands ++ numbered s.generation s.sequence s.id-iterator
+            ≡ numbered s.generation s.state.now.sequence s.ids.now);
 }

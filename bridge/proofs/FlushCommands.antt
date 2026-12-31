@@ -1,0 +1,63 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, length, refl, true, ℕ,
+    ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌∷◌
+from Prim.Native.Nat use zero, suc
+from Rattle.bridge.types use State, Event, FlushPort
+from native.List use get_elem?
+use Rattle.bridge.specs as b
+use Rattle.bridge.crate.proofs.Trace as trace
+
+pub stale : (s : State) (g : ℕ) (ids : List ℕ) →
+    g ≢ s.generation → b.flush_commands s g ids ≡ None
+stale s g ids old = grind_qf only old
+
+pub exhausted : (s : State) (g : ℕ) (ids : List ℕ) →
+    18446744073709551615 < s.sequence + length ids → b.flush_commands s g ids ≡ None
+exhausted s g ids full = grind_qf only full
+
+pub empty : (s : State) → s.generation ≢ 0 → s.sequence ≤ 18446744073709551615 →
+    b.flush_commands s s.generation [] ≡ Some []
+empty s live fits = grind_qf only (live, fits)
+
+pub ready : (s : State) (ids : List ℕ) → s.generation ≢ 0 → s.sequence ≢ 0 →
+    length ids ≤ 255 → s.sequence + length ids ≤ 18446744073709551615 →
+    b.flushable s.links ids ≡ true →
+    b.flush_commands s s.generation ids ≡ Some (b.numbered s.generation s.sequence ids)
+ready s ids live snapshot size fits targets = grind_qf only (live, snapshot, size, fits, targets)
+
+pub checked : (s : State) (g : ℕ) (ids : List ℕ) (es : List Event) →
+    b.flush_commands s g ids ≡ Some es →
+    (g ≡ s.generation) × (g ≢ 0) × (s.sequence + length ids ≤ 18446744073709551615)
+    × (b.flushable s.links ids ≡ true) × (es ≡ b.numbered g s.sequence ids)
+checked s g ids es hit = (grind_qf only hit, grind_qf only hit, grind_qf only hit,
+    grind_qf only hit, grind_qf only hit)
+
+pub position : (g seq : ℕ) (ids : List ℕ) (i id : ℕ) →
+    get_elem? ids i ≡ Some id →
+    get_elem? (b.numbered g seq ids) i ≡ Some (FlushPort g (seq + i + 1) id)
+position g seq [] i id at = absurd (grind_qf only at)
+position g seq (p ∷ ps) zero id at = grind_qf only at
+position g seq (p ∷ ps) (suc i) id at =
+    grind_qf only (position g (seq + 1) ps i id at)
+
+-- Stop at the first rejected bridge event. No other writer intervenes.
+abbrev pub apply : State → List Event → Option State
+apply s [] = Some s
+apply s (e ∷ es) = let r = b.step s None e in
+    cond r.1.accepted (apply r.0 es) None
+
+pub accepted : (s : State) (g : ℕ) (ids : List ℕ) (es : List Event) →
+    b.flush_commands s g ids ≡ Some es →
+    (t : State) × (apply s es ≡ Some t) × (t.sequence ≡ s.sequence + length ids)
+    × (t.generation ≡ s.generation) × (t.links ≡ s.links) × (t.now ≡ s.now)
+accepted s g [] es hit = (s, grind_qf only hit, omega, refl, refl, refl)
+accepted s g (id ∷ ids) es hit =
+    let w = checked s g (id ∷ ids) es hit in
+    let valid : b.flush-valid s g (s.sequence + 1) id ≡ true = grind_qf only hit in
+    let next = b.flushed s (s.sequence + 1) id in
+    let rest = b.numbered g (s.sequence + 1) ids in
+    let tail : b.flush_commands next g ids ≡ Some rest = grind_qf only hit in
+    let result = accepted next g ids rest tail in
+    (result.0, rw w.4 (rw (trace.flush-commit s g (s.sequence + 1) id valid) result.1),
+        omega only result.2, result.3, result.4, result.5)
