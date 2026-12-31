@@ -411,6 +411,16 @@ For each cable, check all four pairs of old and new endpoint states. Any invalid
 
 Run `rstp::forwarding_forest` on the result. A pass covers every order in which ports switch atomically between their two supplied states. A cycle means unrestricted ordering is unsafe. A controller with a confirmed blocking phase can check each phase separately. Additional states within a port, recabling, VLAN translation and changes outside the plan require separate checks.
 
+## Staged changes
+
+A change between two forests can close a temporary cycle. For fixed configurations and wiring, use two ordered rounds of STP commands. For example, on a triangle block C–A and wait for confirmation before opening B–C. Reserve two consecutive sequence numbers on every participating bridge. Keep the original and target link lists fixed.
+
+1. Call `topology::barrier` with release clear on every bridge. Check the original generation, sequence and complete ordered link list against live state. The intermediate list retains each mode and blocks every forwarding port that will stop forwarding.
+2. Capture the original, intermediate and target views with increasing observation stamps. Run `topology::staged` with one cable list. Both [phase graphs](#port-graph-transitions) must pass. Send the intermediate lists at the first reserved sequences.
+3. Collect a fresh snapshot of all bridges. Repeat both checks with release set. Only an exact match at the first reserved sequence on every bridge permits the target commands at the second sequence.
+
+[Opcode 38](driver/PROTOCOL.md) buffers a whole phase before returning commands. The controller owns the immutable plan, complete wiring, fresh remote observations and exclusive access through dispatch. Discard outstanding commands on a conflicting update. After an uncertain result reconcile actual bridge states before replanning. The planner is read-only and keeps no replay history. Each check covers one VID. Since STP updates affect entire ports, validate all affected VLANs before dispatch.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

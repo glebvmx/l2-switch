@@ -55,6 +55,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 35 | VID 2, list of (bridge ID 8, bridge ID 8) | Check a fixed VLAN forwarding graph for cycles |
 | 36 | VID 2, stamp 8, local bridge ID 8, expected generation 8, expected sequence 8, list of remote bridges, list of cables | Derive and check the graph from port snapshots |
 | 37 | Opcode 36 fields, target stamp 8, list of target bridges | Check arbitrary endpoint order on the same cables |
+| 38 | Opcode 36 fields, release flag, start 8, checkpoint 8, end 8, list of plans | Prepare one phase of an STP change |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -406,3 +407,23 @@ The reply uses opcode 36 format. Its list includes each cable that can
 forward for any combination of the two endpoint states. A clear flag means
 a cycle is possible. Invalid combinations reject the entire request even
 if both snapshots alone are valid. No changes are applied.
+
+Opcode 38 prepares [staged changes](../DESIGN.md#staged-changes) for one
+VLAN with fixed configurations. Supply the current local counters and
+remote snapshots in opcode 36 format. The three stamps must increase.
+Use the start stamp for the current round with release clear and the
+checkpoint stamp with release set.
+
+Each plan contains bridge ID 8, original generation 8, original sequence 8,
+original link list and target link list. Use opcode 3 link records. Include
+the local bridge first and each remote in snapshot order, up to 4096 plans
+in total. Keep the same plans, stamps, VID and cables across calls.
+
+The positive header with zero outputs precedes a list of bridge ID 8 and
+one opcode 3 request body per plan. With release clear, every bridge must
+match the original snapshot. The reply requests the blocking state at
+sequence + 1. With release set, each bridge must match that exact state,
+generation and sequence before the reply can request the target at
+sequence + 2. Even unchanged bridges participate. Both phases must pass
+the forest check. Any failure returns only the negative header. Malformed
+requests return byte 2. This operation never dispatches commands.

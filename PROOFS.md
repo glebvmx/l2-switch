@@ -429,6 +429,16 @@ The [AnTT transition proof](topology/specs/Transition.antt) connects the [maximu
 
 The [driver tests](harness/port_graph_test.go) enumerate all 4,096 transitions on a triangle and 64 intermediate choices per transition. They also check mixed tagging, parallel cables, stale counters, invalid targets and malformed records.
 
+## Staged changes
+
+The [AnTT proofs](topology/specs/Staged.antt) cover the [two phases](DESIGN.md#staged-changes) under fixed configuration and wiring.
+
+- `intersection` equates intermediate forwarding to forwarding in both supplied link states with the same administrative setting.
+- `confirmed` requires the matching generation and exact ordered links at the original sequence or, for release, at the next sequence. Both command numbers fit in 64 bits.
+- `both` establishes increasing stamps and forest acceptance for every independent choice of endpoint states within each phase.
+
+The [driver tests](harness/port_graph_test.go) check 4,096 triangle plans, including cyclic inputs and targets, premature release, stale and incomplete reports, replay and sequence exhaustion. The driver assembles batches and binds each bridge to its plan. The proofs concern the library checks. The controller must enforce the phase boundary across bridges.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

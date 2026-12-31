@@ -40,6 +40,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Static forwarding graph](PROOFS.md#static-forwarding-graph) checks a supplied one-VLAN snapshot for cycles. Each active wire counts separately, including parallel links.
   - [Port graph projection](PROOFS.md#port-graph-projection) derives active wires from paired bridge ports for one VLAN and observation round. It checks both endpoints and rejects ambiguous wiring and hairpin ports.
   - [Port graph transitions](PROOFS.md#port-graph-transitions) check arbitrary endpoint order on fixed wiring, including cables active only during a change.
-  - Next, split unsafe changes into a blocking phase and an enabling phase. Require current confirmation of the intermediate blocking state before enabling any new forwarding port.
+  - [Staged changes](PROOFS.md#staged-changes) separate blocking and enabling on fixed configurations. Release requires exact intermediate snapshots from every bridge.
+  - Next, check a single staged plan across all affected VLANs before returning any port-wide STP command. Cover a cycle confined to a second VLAN.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
