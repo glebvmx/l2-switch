@@ -536,6 +536,12 @@ The [Port proofs](lacp/specs/Port.antt) separate BEGIN, a changed effective Aggr
 
 The [opcode 48 test](harness/lacp_port_test.go) compares 16 administrative configurations, 256 local flag bytes and all four BEGIN and link combinations. It carries driver responses through loss, a medium change while down, a repeated indication, point-to-point restoration and BEGIN. Five malformed requests exercise all flag positions and the request length.
 
+## LACP link restoration
+
+The [Port proofs](lacp/specs/Port.antt) cover invalid inputs (`reject`), both flag records and the new timer (`restart`), an unchanged waiting interval after accounting for elapsed time (`waiting`), administrative defaults at three seconds (`timeout`) and priority of a decoded packet (`arrival`). The [RecordPdu proofs](#recording-a-received-lacpdu) apply to that packet. The controller supplies the [disabled sample and elapsed time](DESIGN.md#lacp-link-restoration).
+
+The [opcode 49 test](harness/lacp_resume_test.go) takes actual opcode 48 responses after initialization and plain link loss. It crosses 16 administrative configurations, 32 compatible local states, both entry paths, four elapsed values and three packet cases. The 12,288 transitions include restart from zero, short and long retained timers. It also checks 16 rejected inputs with and without a packet and three malformed envelopes.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

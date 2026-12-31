@@ -108,6 +108,14 @@ Evaluate `lacp::port_disabled` before processing a capture. The [draft Receive d
 
 With matching Aggregation and no BEGIN, an inoperable link clears only Partner Synchronization. The previous selection and peer identity survive. The retained timer is inert while disabled. In both cases the caller must discard the pending capture. The controller owns selection, the disabled state and the link indication. An operational link without initialization returns no override. That result alone cannot authorize forwarding or resume a disabled timer. Administrative changes outside the Aggregation comparison require a controller decision about BEGIN.
 
+## LACP link restoration
+
+`lacp::resume` covers the first Expired interval after [PortDisabled](#lacp-initialize-and-portdisabled). Start from the retained disabled sample. Supply whole seconds since restoration, from zero through three. A pending initialization, an inoperable link, a synchronized Partner, a version other than 1, an inconsistent nominal timeout or a later sample returns `None`. The controller must service the deadline before processing any later arrival.
+
+The previous timer is ignored. On restoration the local Actor sets Expired and the Partner requests short timeout. Partner Synchronization remains clear. The Actor retains Defaulted while using administrative Partner data. Both flags can therefore be set during this interval. The [ordinary Expired entry](#lacp-expired-recovery-and-defaults) from Current still requires Defaulted clear.
+
+For each poll use the original disabled sample from this link event. Supply only the first fresh capture after restoration. Without a decoded arrival, three seconds minus elapsed time remain until the administrative defaults take effect. A decoded arrival wins even at the deadline. Commit the terminal Current or Defaulted sample and stop polling this event. The caller owns event identity, freshness and the selection and transmission actions.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

@@ -66,6 +66,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 46 | Fields of opcode 26, point-to-point flag 1 | Run an Agreement exchange with explicit link type |
 | 47 | Same as opcode 45 | Evaluate one receive step from Defaulted |
 | 48 | First 50 bytes of opcode 45, BEGIN flag 1, operational flag 1 | Check global Receive transitions before handling any LACPDU |
+| 49 | Opcode 48 fields, elapsed seconds 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate the first Expired interval after link restoration |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -522,3 +523,11 @@ returns an accepted header followed by 0 for no override, or 1 for
 [PortDisabled](../DESIGN.md#lacp-initialize-and-portdisabled). Only the
 latter carries an Unselected request flag and the resulting 33-byte
 sample. A clear request flag preserves the caller's selection.
+
+Opcode 49 uses the original disabled sample, excluding both response
+flags. Elapsed time starts at link restoration. Supply 0 through 3
+seconds and at most the first fresh packet. The response layout follows
+opcode 44. While waiting, Expired is set and Defaulted may also be set.
+Keep the original input for subsequent polls until Expired clears.
+See [link restoration](../DESIGN.md#lacp-link-restoration) for rejection
+conditions and controller responsibilities.
