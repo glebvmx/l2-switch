@@ -560,6 +560,12 @@ The [loop invariants](lacp/proofs/Invariants.antt) relate the unvisited suffix t
 
 The [opcode 52 test](harness/lacp_selection_test.go) starts with a changed sender from opcode 50. It crosses twelve row classes at three positions, four endpoint Aggregation combinations and sixteen port states. It also checks empty and oversized inventories, the 255-row boundary, ordering, loopback and malformed records. Atomic reservation remains a [controller obligation](DESIGN.md#lacp-aggregator-selection).
 
+## LACP Mux binding
+
+The [MuxBinding proofs](lacp/specs/MuxBinding.antt) cover BEGIN and withdrawal even with a concurrent confirmation. `disabled` shows the detached state, retained counter, cleared Actor Mux flags, zero restoration timer and asserted NTT. `request` requires a committed selection and a new attempt. `receipt` ties completion to an outstanding request, both matching identifiers, a live selection and a quiescent Actor. The [controller](DESIGN.md#lacp-mux-binding) owns port identity, persistence and physical effects.
+
+The [opcode 53 oracle](harness/lacp_mux_test.go) crosses 256 Actor state bytes, three selections and 64 control combinations. It feeds an actual [opcode 52](#lacp-aggregator-selection) choice into delayed attachment, withdrawal, a second attempt at the same ID and confirmation. It checks stale and duplicate reports, changed targets, counter exhaustion, inconsistent samples and ten malformed requests.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

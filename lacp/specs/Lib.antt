@@ -9,6 +9,8 @@ pub mod Port
 pub mod Updates
 pub mod Transmit
 pub mod Aggregation
+pub mod MuxBinding
+from Rattle.lacp.types use Mux, MuxResult, Attachment, Idle, Attach, Detach, Standby
 from RattleGenerated.Prelude use ltb
 from Rattle.lacp.types use Aggregator, Candidate, Assignment, Vacant, Shared, Exclusive, Selected
 from RattleGenerated.Prelude use
@@ -388,3 +390,70 @@ abbrev pub select_aggregator : Candidate → List Aggregator → Option Assignme
 select_aggregator p xs =
     let existing = first_id p true xs in
     cond (admissible p xs) (Some (assign (cond (eqb existing 0) (first_id p false xs) existing))) None
+
+abbrev pub selected : Selection → Bool
+selected Selected = true
+selected Unselected = false
+selected Standby = false
+
+abbrev pub cleared : Flags → Flags
+cleared f = record {
+    active = f.active; short_timeout = f.short_timeout; aggregation = f.aggregation;
+    synchronization = false; collecting = false; distributing = false;
+    defaulted = f.defaulted; expired = f.expired;
+}
+
+abbrev pub detached : Mux → Bool → MuxResult
+detached m revertive = record {
+    next = record {
+        id = 0; attempt = m.attempt; attached = false;
+        actor_state = encode_flags (cleared (read_flags m.actor_state)); ntt = true;
+        wtr_while = 0; wtr_waiting = m.wtr_waiting && not revertive;
+    };
+    ready = false; action = Detach;
+}
+
+abbrev pub starting : Mux → Assignment → MuxResult
+starting m a = record {
+    next = record {
+        id = a.id; attempt = m.attempt + 1; attached = false; actor_state = m.actor_state;
+        ntt = m.ntt; wtr_while = 0; wtr_waiting = false;
+    };
+    ready = true; action = Attach;
+}
+
+abbrev pub confirmed : Mux → MuxResult
+confirmed m = record {
+    next = record {
+        id = m.id; attempt = m.attempt; attached = true; actor_state = m.actor_state;
+        ntt = m.ntt; wtr_while = m.wtr_while; wtr_waiting = m.wtr_waiting;
+    };
+    ready = true; action = Idle;
+}
+
+abbrev pub quiescent : Mux → Bool
+quiescent m =
+    let f = read_flags m.actor_state in
+    not f.synchronization && not f.collecting && not f.distributing && eqb m.wtr_while 0
+
+abbrev pub idle_mux : Mux → Bool → MuxResult
+idle_mux m ready = record { next = m; ready = ready; action = Idle; }
+
+abbrev pub binding_step : Mux → Assignment → Option Attachment → Option MuxResult
+binding_step m a confirmation =
+    cond (eqb m.id 0)
+        (cond (not m.attached && (elim confirmation [ None ↦ true | Some _ ↦ false ]))
+            (cond a.ready
+                (cond (not (eqb a.id 0) && not m.wtr_waiting && not (eqb m.attempt 4294967295))
+                    (Some (starting m a)) None)
+                (Some (idle_mux m false))) None)
+        (cond (a.ready && eqb a.id m.id && not (eqb m.attempt 0) && (m.attached || not m.wtr_waiting))
+            (elim confirmation [
+                None ↦ Some (idle_mux m true)
+              | Some c ↦ cond (not m.attached && eqb c.id m.id && eqb c.attempt m.attempt)
+                    (Some (confirmed m)) None ]) None)
+
+abbrev pub mux_binding : Mux → Assignment → Bool → Bool → Option Attachment → Option MuxResult
+mux_binding m a begin revertive confirmation =
+    cond (begin || (not (selected a.selection) && a.ready)) (Some (detached m revertive))
+        (cond (m.attached || quiescent m) (binding_step m a confirmation) None)

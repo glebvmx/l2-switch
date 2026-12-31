@@ -70,6 +70,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 50 | Operational Actor 15, previous Partner 15, selection 1, NTT 1, length 2, LACPDU bytes (up to 4096) | Apply updateSelected and updateNTT and record the arrival |
 | 51 | Mode 1, remaining seconds 1, NTT 1, BEGIN 1, operational 1, txOpportunity 1, Actor 15, Partner 15, Collector Max Delay 2 | Evaluate one LACP transmit opportunity |
 | 52 | Actor 15, Partner 15, operational 1, attached 1, Ready 1, Wtr_Waiting 1, count 2, aggregator rows | Select an aggregator for an Unselected port |
+| 53 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, receipt present 1, optional receipt 6 | Request, confirm or revoke an LACP attachment |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -565,3 +566,14 @@ ineligible ports and inconsistent inventories, including more than
 outputs precedes the ID 2, selection 1 and Ready 1. No match returns
 three zero values. A match returns a nonzero ID, 2 and 1. The driver
 leaves the bridge and reservations unchanged.
+
+Opcode 53 takes the opcode 52 result body with the current selection
+and Ready. The Mux record contains target ID 2, attempt 4, attached 1,
+Actor state 1, NTT 1, wtrWhile 2 and Wtr_Waiting 1. The receipt gives
+the target ID 2 and attempt 4. Use opcode 50 selection codes and strict
+boolean flags. Invalid codes or framing return byte 2. A rejected
+[binding step](../DESIGN.md#lacp-mux-binding) returns the negative
+header alone. A positive header with zero bridge outputs precedes
+action 1 (0 idle, 1 attach, 2 detach), updated Ready 1 and Mux 12.
+Attach targets the returned ID and attempt. Detach revokes the input
+binding. The driver stores no port state.

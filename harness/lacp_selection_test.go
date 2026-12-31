@@ -45,7 +45,7 @@ func checkLACPSelection(t *testing.T, c *Client, state Response, entry []byte) {
 		}
 		return e.buf
 	}
-	check := func(req []byte, valid bool, id uint16) {
+	check := func(req []byte, valid bool, id uint16) []byte {
 		want := rstpHeader(state, valid)
 		if valid {
 			want.short(id)
@@ -55,10 +55,11 @@ func checkLACPSelection(t *testing.T, c *Client, state Response, entry []byte) {
 				want.buf = append(want.buf, 2, 1)
 			}
 		}
-		checkRSTPReply(t, c, req, want.buf)
+		return checkRSTPReply(t, c, req, want.buf)
 	}
 	free.id, group.id = 7, 23
-	check(request(1, []row{free, group}), true, 7) // solitary at the peer
+	chosen := check(request(1, []row{free, group}), true, 7) // solitary at the peer
+	checkLACPMux(t, c, state, [4]byte(chosen[len(chosen)-4:]))
 	check(request(1, nil), true, 0)
 	// Each class has a fixed expected role. Only 0 is usable free space,
 	// 1 is an existing group and 2 is that same group during teardown.

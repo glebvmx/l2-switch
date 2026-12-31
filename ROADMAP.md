@@ -65,6 +65,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Current entry](PROOFS.md#lacp-current-entry) applies updateSelected and updateNTT before recording the sender.
   - [Periodic transmission](PROOFS.md#lacp-periodic-transmission) uses Partner timeout, pending NTT and a controller grant to emit one LACPDU.
   - [Aggregator selection](PROOFS.md#lacp-aggregator-selection) reuses a matching LAG or selects an enabled vacancy for a detached port.
-  - Next, model Mux attachment and detachment, then Synchronization, Collecting and Distributing.
+  - [Mux binding](PROOFS.md#lacp-mux-binding) separates attachment requests from confirmation and clears forwarding on detachment.
+  - Next, model attached link loss and wait-to-restore, then Synchronization, Collecting and Distributing.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.
