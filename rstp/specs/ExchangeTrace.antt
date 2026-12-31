@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use
     List, None, Option, Some, [], eqb, true, false, ℕ, ◌∷◌, ◌≡◌
 from Prim.Native.Nat use suc
 from Rattle.rstp.types use Exchange, ExchangeConfig, Observed, ProposalRound, TimedPort, RstFrame, Flags
-from Rattle.rstp.specs use begin_exchange, step_exchange, release_exchange, advance_exchange,
+from Rattle.rstp.specs use begin_link_exchange, shared, begin_exchange, step_exchange, release_exchange, advance_exchange,
     begin_round, target_observation, exchange_tx, release_agreement, read_flags, agreement_flags
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from native.List use get_elem?
@@ -118,3 +118,20 @@ release e r z t c os xs f init run hit =
     let fields = frame.fields r.round tx sent.3 f b in
     (m.0, a.0, m.1, m.2, grind_qf only (result.1, w.0), agreement_flags b.0 tx b.1,
         fields.5, refl, refl, refl, result.7)
+
+-- The link gate preserves reception and election, including on a shared LAN.
+pub link-start : (b : ℕ) (ps : List TimedPort) (s t : ℕ) (bs : List ℕ) (os : List Observed)
+    (c : ExchangeConfig) (e : Exchange) →
+    begin_exchange b ps s t bs os c ≡ Some e →
+    (begin_link_exchange b ps s t bs os c true ≡ Some e) ×
+    (begin_link_exchange b ps s t bs os c false ≡ Some (shared e))
+link-start b ps s t bs os c e hit = (rw hit refl, rw hit refl)
+
+pub shared-link : (e : Exchange) →
+    ((shared e).round.state.rows ≡ e.round.state.rows) ×
+    ((shared e).round.state.choice ≡ e.round.state.choice) ×
+    ((shared e).round.state.plan ≡ None) ×
+    (release_exchange (shared e) ≡ (shared e, None)) ×
+    ((x : ℕ × List Observed) (xs : List (ℕ × List Observed)) →
+        trace (shared e) (x ∷ xs) ≡ None)
+shared-link e = (refl, refl, refl, (closed (shared e) refl).0, (closed (shared e) refl).1)

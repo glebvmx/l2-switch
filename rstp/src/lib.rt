@@ -1032,12 +1032,25 @@ fn target_observation(obs: &[Observed], target: u16) -> Option<Observed>
     None
 }
 
+/// Start on a known point-to-point link. For mixed media use begin_link_exchange.
 pub fn begin_exchange(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16,
     bytes: &[u8], obs: &[Observed], config: ExchangeConfig) -> Option<Exchange>
     ensures { result ≡ specs.begin_exchange bridge rows.now seconds target bytes.now obs.now config }
 {
     let round = begin_round(bridge, rows, seconds, target, bytes, obs)?;
     Some(Exchange { round, config, observed: target_observation(obs, target) })
+}
+
+/// Begin a rapid exchange on a link whose type is known to the controller.
+/// On shared media retain the received information and election, but close
+/// the round before it can request discard or release an Agreement.
+pub fn begin_link_exchange(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16,
+    bytes: &[u8], obs: &[Observed], config: ExchangeConfig, point_to_point: bool) -> Option<Exchange>
+    ensures { result ≡ specs.begin_link_exchange bridge rows.now seconds target bytes.now obs.now config point_to_point }
+{
+    let mut e = begin_exchange(bridge, rows, seconds, target, bytes, obs, config)?;
+    if !point_to_point { e.round.state.plan = None; }
+    Some(e)
 }
 
 pub fn exchange_view<'a>(e: &'a Exchange) -> &'a RoundState

@@ -711,6 +711,17 @@ begin_exchange b xs s t bs os c = elim (begin_round b xs s t bs os) [
     None ↦ None | Some q ↦ Some (exchange q c (target_observation os t))
 ]
 
+abbrev pub shared : Exchange → Exchange
+shared e =
+    let q = e.round in
+    exchange (round q.bridge q.target q.state.rows q.state.choice None) e.config e.observed
+
+abbrev pub begin_link_exchange : ℕ → List TimedPort → ℕ → ℕ → List ℕ → List Observed →
+    ExchangeConfig → Bool → Option Exchange
+begin_link_exchange b xs s t bs os c p = elim (begin_exchange b xs s t bs os c) [
+    None ↦ None | Some e ↦ Some (cond p e (shared e))
+]
+
 abbrev pub advance_exchange : Exchange → ℕ → List Observed → Option ProposalRound
 advance_exchange e s os = elim e.round.state.plan [
     None ↦ None

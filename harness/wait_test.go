@@ -217,8 +217,39 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 		mixed(xs, 0, busy, ready, 0x48|bits<<4, 1, now, poll{1, last})
 	}
 	xs[0].values[8] = 1
-	rootReply := mixed(xs, 0, quiet, ready, 0x78, -1)
+	mixed(xs, 0, quiet, ready, 0x78, -1)
+
+	// Start without stored information on the target. Both link types
+	// must record the Proposal, reload its timer and elect the new Root.
+	input := slices.Clone(xs)
+	input[0].stored, input[0].values[3] = false, 0
+	input[0].values[0] = 512
+	link := func(pointToPoint byte, initial []observation, steps ...poll) []byte {
+		req := exchange(input, 0, initial, steps...)
+		req[0] = 46
+		return append(req, pointToPoint)
+	}
+	forwarding := slices.Clone(quiet)
+	forwarding[1].learn, forwarding[1].forward = true, true
+	fresh := slices.Clone(input)
+	fresh[0].stored, fresh[0].values[3] = true, 1536
+	for _, initial := range [][]observation{quiet, forwarding} {
+		expect(link(0, initial), slices.Clone(fresh), 0, 3, 384, nil, 0)
+	}
+	reject(link(0, forwarding, tick))
+	bad := link(2, quiet)
+	checkRSTPReply(t, c, bad, []byte{2})
+	checkRSTPReply(t, c, bad[:len(bad)-1], []byte{2})
+	for _, req := range [][]byte{exchange(input, 0, quiet), link(1, quiet)} {
+		expect(req, slices.Clone(fresh), 0, 3, 384, ready, 0x78)
+	}
+	expect(link(1, forwarding), slices.Clone(fresh), 0, 3, 384, []byte{0, 1, 0}, 0x78)
+	for i, row := range fresh {
+		fresh[i] = row.after(1, nil, ignored)
+	}
+	rootReply := expect(link(1, forwarding, tick), fresh, 0, 3, 384, ready, 0x78)
 	checkReceipt(t, c, state, xs[0].pdu, rootReply, alternateReply)
+	t.Log("RSTP-HANDSHAKE checked shared reception, delayed discard, loss and late replies")
 	mixed(xs, 0, busy, ready, 0x78, -1, now)
 	mixed(xs, 0, busy, nil, 0x78, -1, poll{0, quiet[:2]})
 	mixed(root, 0, quiet[:1], []byte{0}, 0x78, -1)

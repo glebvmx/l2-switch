@@ -25,7 +25,7 @@ func (x proposalPort) appendTo(e *encoder) {
 	e.flag(x.p2p)
 }
 
-// The two replies come from actual opcode 26 exchanges with this Proposal.
+// The two replies come from actual opcode 46 and 26 exchanges with this Proposal.
 func checkReceipt(t *testing.T, c *Client, state Response, offer [36]byte, root, alternate []byte) {
 	t.Helper()
 	be := binary.BigEndian
@@ -67,6 +67,14 @@ func checkReceipt(t *testing.T, c *Client, state Response, offer [36]byte, root,
 	reply := func(b []byte) event { return event{local, local.epoch, b} }
 	ok := reply(root)
 	check(nil)
+	// A missed capture leaves the offer live. A role or medium change
+	// closes it even if the delayed reply arrives after restoration.
+	check([]event{reply(nil), ok, ok}, 0, 1, 1, 0, 0, 0)
+	otherRole, shared := local, local
+	otherRole.obs.role, shared.p2p = 1, false
+	for _, invalid := range []port{otherRole, shared} {
+		check([]event{reply(nil), {invalid, local.epoch, nil}, ok}, 0, 1, 0, 0, 0, 0)
+	}
 	for _, b := range [][]byte{root, alternate, root[:53], alternate[:53]} {
 		check([]event{reply(b), ok}, 1, 0, 0, 0)
 	}
