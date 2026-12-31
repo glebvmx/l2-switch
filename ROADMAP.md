@@ -65,4 +65,4 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Current entry](PROOFS.md#lacp-current-entry) applies updateSelected and updateNTT before recording the sender.
   - Next, model periodic transmission, followed by aggregator selection and Mux.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
-- Evaluate a HOP NOS adapter after establishing an independently usable switch API.
+- Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.
