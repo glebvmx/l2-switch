@@ -296,6 +296,18 @@ The result holds the advanced rows and election, the remaining offer, a receipt 
 
 For example, suppose the Designated port is learning and has 257 ticks of delay left. After one second, a matching reply can request Forwarding. A stale capture leaves the port learning with one tick left. Starting at 256 ticks instead permits the ordinary transition on expiry. A receipt never overrides a discard guard or skips Learning. A vetoed request can still consume a valid reply. The independent Root acceleration rule remains unchanged.
 
+## Port phase confirmation
+
+Use `rstp::request_phase` with the [combined step](#agreement-and-port-transition) inputs and a fresh 64-bit command generation. It returns the same step and an opaque `PhaseRequest` for the full Port ID. The command generation belongs to the actuator. The Proposal epoch belongs to the BPDU exchange. Carry their pending values separately.
+
+After dispatch, call `rstp::confirm_phase(bridge, rows, seconds, pending, sample)` with the returned rows, the interval since the preceding sample and initially `Some(request)`. The controller supplies its current generation, the generation attached to the report at its source and the observed port. Use the same bridge and advance each interval once. Always carry the returned rows and pending command forward.
+
+Every valid sample advances the timers and runs elections before checking the report. Invalid snapshots return outer `None` without a partial result. A different bridge, current generation, missing target or changed elected role cancels the command even if the report is stale. Otherwise a report for another generation or Port ID leaves the command pending. For a matching ID and generation, a different observed role cancels it. Incomplete selection, an update in progress or a phase mismatch leaves it pending. Discarding requires neither bit, Learning requires learning alone and Forwarding requires both learning and forwarding.
+
+Only a matching observation sets `confirmed` and consumes the command. Entering Learning and guarded Discarding reload the target delay at confirmation. Forwarding clears it. A normal hold preserves the live countdown. For example, a Learning hold issued with 512 ticks left and confirmed one second later leaves 256 ticks. A confirmed discard due to a dispute with a 512-tick reload starts at 512. Replays against a closed command only advance time.
+
+The controller must serialize commands, keep generations unique while reports can arrive and invalidate the generation on replacement, reset, intervening role changes or other changes that invalidate a command. This includes leaving and returning to the same role between samples. The model checks reported observations. Hardware actuation, timeout policy and cancellation of in-flight writes remain external.
+
 ## Topology change signals
 
 `rstp::tc_step(bridge, rows, seconds, input)` models rapid signalling for one port. It uses the timer and notification rules in [IEEE 802.1D-2004 §§17.21.7 and 17.31](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). It first expires timers and reselects roles exactly as `advance_time` does. The observation must match the full Port ID and resulting role, have completed selection and have no pending update. Forwarding without learning, Hello Time below 256 units, a missing port or a bad snapshot rejects the calculation.

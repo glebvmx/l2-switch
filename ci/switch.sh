@@ -56,6 +56,7 @@ grep -Fq 'RSTP wait checked periodic Hello, budget, cancellation, retries and 25
 grep -Fq 'RSTP exchange checked mixed samples, final Root flags, cancellation and 256 steps' "$out/traces.log"
 grep -Fq 'RSTP receipt checked Root and Alternate replies, flag sweeps, role changes, stale epochs and 256 events' "$out/traces.log"
 grep -Fq 'RSTP Agreement step checked 1536 guard cases, stale epochs, expiry and reelection' "$out/traces.log"
+grep -Fq 'RSTP confirmation checked 1920 report cases, expiry, cancellation, replay and 256 samples' "$out/traces.log"
 for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done

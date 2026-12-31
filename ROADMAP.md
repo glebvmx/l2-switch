@@ -30,6 +30,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Agreement exchange](PROOFS.md#agreement-exchange) combines discard polls and transmit waits. Release uses the last target observation. Cancellation and successful release close the exchange permanently.
   - [Agreement receipt](PROOFS.md#agreement-receipt) binds a reply to one outstanding Designated Proposal. A role change closes it. Queued replies from earlier exchanges leave a newer Proposal intact.
   - [Agreement and port transition](PROOFS.md#agreement-and-port-transition) use one timer snapshot and election. A stale or cancelled exchange gives the ordinary transition without Agreement.
-  - Next, track confirmation of a requested phase across controller samples. Bind the delay update to the same port and reject stale confirmations after a role or generation change. Study network-wide loop freedom independently.
+  - [Port phase confirmation](PROOFS.md#port-phase-confirmation) tracks one command across samples. Only a matching confirmation can apply the requested delay. A role or generation change closes the command.
+  - Next, feed confirmed transitions into topology change detection. Track the previous confirmed state per port and prevent duplicate events on delayed or repeated reports. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

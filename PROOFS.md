@@ -263,7 +263,20 @@ The [AnTT proofs](rstp/specs/AgreementStepProof.antt) connect [one combined step
 | Acceleration | `accelerated` requires acceptance for either Designated promotion with delay remaining. Entry to Forwarding requires observed learning. `confirmed` binds acceptance to the full port, elected vector, epochs and reply and closes the offer. |
 | Positive case | `promote` proves the requested phase for an accepted Agreement with the remaining guards clear. |
 
-The [Go cases](harness/agreement_step_test.go) compare receipt, residual offer, phase, delay, election and all timed rows. They cover 1,536 combinations at the expiry boundary, election changes, both reply roles and malformed input. The controller still owns observation freshness, epoch changes and confirmation of the requested state. This is a single-step guarantee.
+The [Go cases](harness/agreement_step_test.go) compare receipt, residual offer, phase, delay, election and all timed rows. They cover 1,536 combinations at the expiry boundary, election changes, both reply roles and malformed input. This is a single-step guarantee. The controller owns observation freshness and epoch changes.
+
+## Port phase confirmation
+
+The [AnTT module](rstp/specs/Confirmation.antt) checks the [controller boundary](DESIGN.md#port-phase-confirmation) across successive samples.
+
+| Property | Checked result |
+|---|---|
+| Issuance and election | `issued` ties the command to the combined step, bridge, full port ID, generation and exact change. `tick` reduces each valid poll to resolution on the new timer snapshot and election. |
+| Rejection | `cancelled` closes the command on bridge, generation or elected role change and target removal. `queued` preserves a live command on an unrelated report. `unchanged` preserves all post-tick rows and the election on every unconfirmed result. |
+| Confirmation | `accepted` and `complete` characterize the matching target, both generations, roles, stable selection and exact phase. Success consumes the command. `closed` excludes a second confirmation when carrying the result forward. |
+| Delay | `delay` preserves every row on a hold. Otherwise the existing single-replacement lemma identifies the target index and preserves every other index. The replacement retains all fields except `fd_while`. |
+
+[Opcode 29](harness/confirmation_test.go) exercises 1,920 combinations, expiry during confirmation, role and generation cancellation, replay, holds and a 256-sample trace. It compares the final election and every timed row. Generation uniqueness, accurate reports and physical application remain controller obligations.
 
 ## RSTP timers
 
