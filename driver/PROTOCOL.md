@@ -67,6 +67,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 47 | Same as opcode 45 | Evaluate one receive step from Defaulted |
 | 48 | First 50 bytes of opcode 45, BEGIN flag 1, operational flag 1 | Check global Receive transitions before handling any LACPDU |
 | 49 | Opcode 48 fields, elapsed seconds 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate the first Expired interval after link restoration |
+| 50 | Operational Actor 15, previous Partner 15, selection 1, NTT 1, length 2, LACPDU bytes (up to 4096) | Apply updateSelected and updateNTT and record the arrival |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -531,3 +532,12 @@ opcode 44. While waiting, Expired is set and Defaulted may also be set.
 Keep the original input for subsequent polls until Expired clears.
 See [link restoration](../DESIGN.md#lacp-link-restoration) for rejection
 conditions and controller responsibilities.
+
+Opcode 50 takes two opcode 42 information records before an admitted
+arrival. Selection uses 0 for Unselected, 1 for Standby and 2 for Selected.
+NTT uses 0 or 1. Invalid codes and malformed requests return byte 2.
+An absent or undecodable packet returns only the negative header.
+On success the positive header with zero outputs precedes the updated
+selection and NTT bytes, then the 33-byte opcode 44 sample. The caller
+commits this [Current entry](../DESIGN.md#lacp-current-entry) as a unit.
+The bridge stays unchanged.

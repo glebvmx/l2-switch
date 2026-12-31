@@ -178,6 +178,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/b03de1773c
 
 Source review against [802.1AX-2020][ax] and AXdz remains open. [`resume`](https://github.com/glebvmx/rattler-switch/blob/aa213ed35749b1f6b9cd7be8d7bbe8bd5c2ef51c/lacp/src/lib.rt) takes the retained PortDisabled sample and time since link restoration. [Port](https://github.com/glebvmx/rattler-switch/blob/aa213ed35749b1f6b9cd7be8d7bbe8bd5c2ef51c/lacp/specs/Port.antt) covers restart, rejection, waiting, timeout and receipt. [checkLACPResume](https://github.com/glebvmx/rattler-switch/blob/aa213ed35749b1f6b9cd7be8d7bbe8bd5c2ef51c/harness/lacp_resume_test.go) exercises both entry paths and the three-second boundary. The caller must fence pre-restoration captures and retire the event after a terminal result.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/d57ad15f0b78d9c54af8bf921257924ce8fd7d5e/harness/lacp_resume_test.go) at `d57ad15f0b78d9c54af8bf921257924ce8fd7d5e` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53010569441). The separate stand run has `results.sha256` digest `df78fea93a8a510f3e5239028cb25fc247e14422030f59d89f05d1b8fa92c8b6`.
+
+### LACP Current entry
+
+Source review remains open for [802.1AX-2020][ax] and AXdz. The [draft §6.4.11](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=70) defines two comparisons before recordPDU. [`enter_current`](https://github.com/glebvmx/rattler-switch/blob/c9f3466a48234fec63deefa7484f3166bd9ca1f9/lacp/src/lib.rt) uses the previous Partner for `update_selected` and the local Actor for `update_ntt`. The [Updates proofs](https://github.com/glebvmx/rattler-switch/blob/c9f3466a48234fec63deefa7484f3166bd9ca1f9/lacp/specs/Updates.antt) cover preservation and reset of selection, pending NTT and agreement with the receive sample. [checkLACPUpdates](https://github.com/glebvmx/rattler-switch/blob/c9f3466a48234fec63deefa7484f3166bd9ca1f9/harness/lacp_updates_test.go) checks both directions, invalid input and chained arrivals. The caller must supply an admitted packet and the operational records from before that arrival.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -205,7 +211,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions) and [link restoration](#lacp-link-restoration) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model selection updates, transmission and Mux |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration) and [Current entry](#lacp-current-entry) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model periodic transmission, aggregator selection and Mux |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |

@@ -62,6 +62,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Defaulted recovery](PROOFS.md#lacp-defaulted-recovery) closes the Current → Expired → Defaulted → Current sequence.
   - [Initialize and PortDisabled](PROOFS.md#lacp-initialize-and-portdisabled) distinguish BEGIN and effective Aggregation changes from physical link loss.
   - [Link restoration](PROOFS.md#lacp-link-restoration) starts a fresh Expired interval on the operational edge.
-  - Next, model updateSelected and updateNTT, followed by periodic transmission, aggregator selection and Mux.
+  - [Current entry](PROOFS.md#lacp-current-entry) applies updateSelected and updateNTT before recording the sender.
+  - Next, model periodic transmission, followed by aggregator selection and Mux.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

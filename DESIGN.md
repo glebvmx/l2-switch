@@ -116,6 +116,17 @@ The previous timer is ignored. On restoration the local Actor sets Expired and t
 
 For each poll use the original disabled sample from this link event. Supply only the first fresh capture after restoration. Without a decoded arrival, three seconds minus elapsed time remain until the administrative defaults take effect. A decoded arrival wins even at the deadline. Commit the terminal Current or Defaulted sample and stop polling this event. The caller owns event identity, freshness and the selection and transmission actions.
 
+## LACP Current entry
+
+Use `lacp::enter_current` once for an admitted version 1 arrival. Supply the operational Actor and Partner **before** recording the packet, the current selection and any pending need to transmit (NTT). The caller checks [global transitions](#lacp-initialize-and-portdisabled), state eligibility and packet freshness first. The existing timer operations return only the receive sample. Keep the prior inputs until the controller commits the combined result.
+
+The two [draft §6.4.11 comparisons](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=70) use the system address and priority, key, port number and priority, and Aggregation.
+
+* `update_selected` compares the previous Partner with the received Actor. A difference sets Unselected. A match preserves Unselected, Standby or Selected.
+* `update_ntt` compares the local Actor with the received Partner and also checks Activity, Short_Timeout and Synchronization. A difference sets NTT. A match preserves the pending value.
+
+Both actions precede [recordPDU](#recording-a-received-lacpdu) and timer reload. The solitary link exception affects only the synchronization check during recording. Selection Logic chooses an aggregator. The transmit machine owns sending and clearing NTT.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

@@ -542,6 +542,12 @@ The [Port proofs](lacp/specs/Port.antt) cover invalid inputs (`reject`), both fl
 
 The [opcode 49 test](harness/lacp_resume_test.go) takes actual opcode 48 responses after initialization and plain link loss. It crosses 16 administrative configurations, 32 compatible local states, both entry paths, four elapsed values and three packet cases. The 12,288 transitions include restart from zero, short and long retained timers. It also checks 16 rejected inputs with and without a packet and three malformed envelopes.
 
+## LACP Current entry
+
+The [Updates proofs](lacp/specs/Updates.antt) use the [Partner identity comparison](lacp/specs/Partner.antt) for both directions. `keep` and `unselect` cover every prior selection. `pending`, `quiet`, `aligned` and `request` establish that a pending request survives and an idle port stays quiet exactly when the peer has the required local fields. For any prior receive sample, `entry` ties both decisions to its original records and the resulting sample to the same `refresh` used by Receive. The [controller](DESIGN.md#lacp-current-entry) admits the arrival.
+
+The [opcode 50 oracle](harness/lacp_updates_test.go) compares all received flag pairs for three selection values and both initial NTT values (393,216 combinations), including the recorded fields and timer. It flips each of the 112 identity bits in each direction, carries one response into a corrected arrival and checks six invalid requests.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
