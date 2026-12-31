@@ -63,6 +63,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 43 | Same as opcode 42 | Compute the operational snapshot after recording a received LACPDU |
 | 44 | Opcode 43 result body, seconds remaining 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Current |
 | 45 | Opcode 44 result body, administrative Actor state 1, administrative Partner 15, point-to-point flag 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Expired |
+| 46 | Fields of opcode 26, point-to-point flag 1 | Run an Agreement exchange with explicit link type |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -275,7 +276,8 @@ snapshot without a frame. After the samples the same two release attempts
 as in opcode 24 run, using the supplied transmit observation. Zero samples
 skip the wait checks. Envelope errors still return byte 2.
 
-Opcode 26 runs an [Agreement exchange](../DESIGN.md#agreement-exchange).
+Opcode 26 runs an [Agreement exchange](../DESIGN.md#agreement-exchange)
+on a known point-to-point link.
 The 0–256 samples use the opcode 21 layout. A pending plan polls for
 discard completion and a ready plan applies the opcode 25 wait guard.
 The fixed configuration follows the samples. Times are in 1/256 second.
@@ -284,6 +286,12 @@ target state, or the initial sample if the list is empty. Both release
 attempts and the response layout follow opcode 24. A step after cancellation
 or an invalid wait returns the negative header. A malformed envelope
 returns byte 2.
+
+Opcode 46 adds one flag after TxHoldCount. Value 1 is equivalent to opcode
+26. Value 0 selects a shared link. A successful arrival returns the updated
+rows and election with neither a plan nor a frame. A subsequent poll in
+that request returns the negative header. A missing or invalid flag returns
+byte 2. The medium must remain fixed throughout the exchange.
 
 Opcode 27 checks [Agreement receipt](../DESIGN.md#agreement-receipt).
 Each proposing port contains epoch (8), bridge ID (8), root ID (8),

@@ -234,10 +234,13 @@ The [AnTT proofs](rstp/specs/ExchangeTrace.antt) follow the [exchange API](DESIG
 | Property | Checked result |
 |---|---|
 | Sample binding | `start` binds the original target and configuration to the initial sample. `sequence` preserves both across any number of accepted steps and identifies the final lookup, including an empty trace. |
+| Link type | `link-start` recovers the original point-to-point result. On shared media `shared-link` preserves the received rows and election, removes the plan and rules out both release and further steps. |
 | Wire state | `release` locates the transmitting port in that sample and ties the decoded Agreement, Learning and Forwarding bits and the full Port ID to a successful release. Its successor has no plan. |
 | Cancellation | `closed` makes release an identity with no frame and rejects every nonempty suffix from a planless exchange, including after issue. |
 
 [Opcode 26 tests](harness/wait_test.go) compare both release attempts, the complete wire frame and residual snapshot. They include renewed discard while waiting, timer service, changing Root flags, cancellation, invalid continuation and the 256-sample limit. The proof covers one threaded exchange. It assumes the controller supplies current observations and cannot prevent replay of the original input as a separate exchange.
+
+The same harness uses opcode 46 to compare both media on a newly recorded Proposal. It checks shared reception with quiet and forwarding neighbors, rejects an extra poll on a closed round and compares the point-to-point result with opcode 26. After delayed discard the actual reply bytes drive the [receipt tests](harness/receipt_test.go), including a missing capture followed by a role or medium change and late delivery. The controller supplies the medium and terminates the exchange on link changes.
 
 ## Agreement receipt
 

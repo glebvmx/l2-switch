@@ -62,6 +62,7 @@ grep -Fq 'RSTP Agreement frame checked Root, Alternate, self, age rounding, TC a
 grep -Fq 'RSTP transmit checked hold limits, Hello expiry, target accounting and deferred plans' "$out/traces.log"
 grep -Fq 'RSTP wait checked periodic Hello, budget, cancellation, retries and 256 steps' "$out/traces.log"
 grep -Fq 'RSTP exchange checked mixed samples, final Root flags, cancellation and 256 steps' "$out/traces.log"
+grep -Fq 'RSTP-HANDSHAKE checked shared reception, delayed discard, loss and late replies' "$out/traces.log"
 grep -Fq 'RSTP receipt checked Root and Alternate replies, flag sweeps, role changes, stale epochs and 256 events' "$out/traces.log"
 grep -Fq 'RSTP Agreement step checked 1536 guard cases, stale epochs, expiry and reelection' "$out/traces.log"
 grep -Fq 'RSTP confirmation checked 1920 report cases, expiry, cancellation, replay and 256 samples' "$out/traces.log"

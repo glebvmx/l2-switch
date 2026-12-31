@@ -13,7 +13,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 
 ## Standards audit
 
-The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers) and [role elections](CONFORMANCE.md#rstp-roles) have replayable traces. Next, exercise delayed and missing Agreement on point-to-point and shared links. Audit Ethernet, VLAN and FDB before extending the LACP profile.
+The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers), [role elections](CONFORMANCE.md#rstp-roles) and [Agreement on both link types](CONFORMANCE.md#rstp-handshake) have replayable traces. Clause review remains open. Next, audit Ethernet framing, VLAN and FDB, then STP and MSTP interoperability before extending the LACP profile.
 
 ## Later work
 

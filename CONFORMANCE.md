@@ -53,11 +53,25 @@ Source review against [802.1Q-2022][q] remains open. The [historical role rules]
 
 [checkRoleAudit](harness/role_audit_test.go) delivers two advertisements for one root in both orders. Port numbers stay sorted throughout. The six pairs of runs vary path costs in both directions, then hold costs equal to test sender Bridge ID, sender Port ID and local port priority. The test compares both final snapshots byte for byte, rejects disabling the winner with stale information and checks failover after its record is removed. Phase probes after each event supply the previous roles with forwarding set. They check controller requests only. The test does not apply them to a bridge.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/278c69e3576010b682dc82da77f83d3472b5cf48/harness/role_audit_test.go) at `278c69e3576010b682dc82da77f83d3472b5cf48` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53002837821). The separate stand run has `results.sha256` digest `e945cd6ac7eaf65af98e68a63ee59ae18b5acea86e94e0543082be8d87a954ba`.
+
+## RSTP-HANDSHAKE
+
+Source review against [802.1Q-2022][q] remains open. The [point-to-point profile](DESIGN.md#agreement-exchange) now has an explicit link check. The following links use the [driver source revision][link-source] `e0e0a0ef581911824323c64d18606836e0448989`.
+
+| Behavior | Implementation in [rstp][link-rt] | AnTT proof | Go comparison |
+|---|---|---|---|
+| Keep reception and election but suppress Agreement on shared links | `begin_link_exchange` | [ExchangeTrace][exchange] `link-start`, `shared-link` | [checkWait][link-test] |
+| Wait for discard, issue once from the final sample | `step_exchange`, `release_exchange` | [ExchangeTrace][exchange] `sequence`, `release`, `closed` | [checkWait][link-test] |
+| Preserve a matching offer on loss, cancel it on role change and reject stale captures | `receive_agreement` | [Receipt][receipt] `survivor`, `changed`, `stale`, `once` | [checkReceipt][receipt-test] |
+| Gate rapid transition on the current election and link mode | `agreement_step` | [AgreementStepProof][step] `cancelled`, `accelerated` | [checkAgreementStep][step-test] |
+
+The responder receives a Proposal while a second port is learning and forwarding. The harness checks the discard mask and absence of an early frame, then supplies the quiet observation one second later. It passes the resulting 60-byte reply to the proposer. A missing capture followed by a role or medium change closes the offer even if the old reply arrives after restoration. The shared-link run uses the same initial BPDU and checks both release attempts. The controller owns observations, link changes and capture epochs.
+
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
 |---|---|---|
-| RSTP-HANDSHAKE | [Point-to-point exchange](PROOFS.md#agreement-exchange) | Delay discard, lose a reply and recheck role, epoch and link type |
 | Ethernet, VLAN and FDB | [Ethernet II without FCS](DESIGN.md#data-path), one tag, dynamic learning | Check [802.3-2022][ethernet], [802.1Q-2022][q], RFC 894 and 9542 against the capture point, tag policy, filtering and ageing |
 | STP and MSTP | [RST BPDU profile](DESIGN.md#rst-bpdu-profile) | Separate classic interoperability from multiple spanning trees |
 | LACP | [Receive snapshots](PROOFS.md#lacp-expired-recovery-and-defaults) based on a draft | Check [802.1AX-2020][ax] and AXdz, then Defaulted recovery, selection, Mux and link loss |
@@ -98,3 +112,11 @@ For a discrepancy record the source and clause, smallest input trace, expected a
 [root-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/root_test.go
 [roles-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/roles_test.go
 [transition-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/transitions_test.go
+[link-source]: https://github.com/glebvmx/rattler-switch/tree/e0e0a0ef581911824323c64d18606836e0448989
+[link-rt]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/rstp/src/lib.rt
+[exchange]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/rstp/specs/ExchangeTrace.antt
+[receipt]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/rstp/specs/Receipt.antt
+[step]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/rstp/specs/AgreementStepProof.antt
+[link-test]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/harness/wait_test.go
+[receipt-test]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/harness/receipt_test.go
+[step-test]: https://github.com/glebvmx/rattler-switch/blob/e0e0a0ef581911824323c64d18606836e0448989/harness/agreement_step_test.go

@@ -296,7 +296,9 @@ This local periodic action serves an existing Agreement only. It neither schedul
 
 ## Agreement exchange
 
-Start with `rstp::begin_exchange` on one capture and one complete sample. The opaque `Exchange` stores the round, the target observation and a fixed `ExchangeConfig` (source MAC, Max Age, Hello Time, Forward Delay and TxHoldCount). Inspect the plan with `exchange_view`. Pass each successor to the next call.
+Use `rstp::begin_link_exchange` on one capture and one complete sample. Supply the operational point-to-point flag for the receiving port. A shared link still processes the capture, advances time and selects roles. The returned exchange has no discard plan and cannot emit Agreement. A point-to-point link follows the existing `begin_exchange` path. Use that older entry point only when the controller already guarantees point-to-point operation.
+
+The opaque `Exchange` stores the round, the target observation and a fixed `ExchangeConfig` (source MAC, Max Age, Hello Time, Forward Delay and TxHoldCount). Inspect the plan with `exchange_view`. Pass each successor to the next call. A change of medium ends the exchange just like a configuration change.
 
 | Current plan | `step_exchange` | `release_exchange` |
 |---|---|---|
