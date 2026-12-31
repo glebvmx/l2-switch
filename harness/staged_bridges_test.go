@@ -18,7 +18,6 @@ func readStagedBridge(t *testing.T, c *Client, want peerView, stamp uint64) (Res
 	live := peerView{id: want.id, stamp: stamp, ports: want.ports}
 	for i, p := range want.ports {
 		link := Link{ID: p.ID, Mode: Forward}
-		other := want.links[1-i]
 		for _, vid := range p.VLAN.Allowed {
 			frame := []byte{255, 255, 255, 255, 255, 255, 2, 0, 0, 0, 0, byte(p.ID),
 				0x81, 0, byte(vid >> 8), byte(vid), 8, 0}
@@ -27,12 +26,19 @@ func readStagedBridge(t *testing.T, c *Client, want peerView, stamp uint64) (Res
 			if err != nil || link.Blocked != want.links[i].Blocked {
 				t.Fatalf("bridge %d port %d VID %d ingress %+v (%v)", want.id, p.ID, vid, r, err)
 			}
-			if r.Accepted && !other.Blocked {
-				if len(r.Outputs) != 1 || r.Outputs[0].Port != other.ID || !bytes.Equal(r.Outputs[0].Bytes, frame) {
-					t.Fatalf("bridge %d VID %d egress %+v", want.id, vid, r.Outputs)
+			// Check all eligible egress ports, including the host trunk.
+			left := r.Outputs
+			for _, dst := range want.links {
+				if !r.Accepted || dst.ID == p.ID || dst.Blocked {
+					continue
 				}
-			} else if len(r.Outputs) != 0 {
-				t.Fatalf("bridge %d VID %d crossed a blocked port", want.id, vid)
+				if len(left) == 0 || left[0].Port != dst.ID || !bytes.Equal(left[0].Bytes, frame) {
+					t.Fatalf("bridge %d VID %d expected egress %d, got %+v", want.id, vid, dst.ID, r.Outputs)
+				}
+				left = left[1:]
+			}
+			if len(left) != 0 {
+				t.Fatalf("bridge %d VID %d unexpected copies %+v", want.id, vid, left)
 			}
 		}
 		live.links = append(live.links, link)
@@ -54,7 +60,12 @@ func TestStagedBridges(t *testing.T) {
 	ids := []uint64{a, b, d}
 	cables := []cable{{a, b, 7, 53}, {b, d, 7, 53}, {d, a, 7, 53}}
 	trunk := VLAN{Trunk: true, Allowed: []uint16{10, 4094}}
-	cfg := Config{Capacity: 32, TTL: 300, Ports: []Port{{ID: 7, Admin: true, VLAN: trunk}, {ID: 53, Admin: true, VLAN: trunk}}}
+	cfg := Config{Capacity: 32, TTL: 300, Ports: []Port{
+		{ID: 7, Admin: true, VLAN: trunk},
+		{ID: 53, Admin: true, VLAN: trunk},
+		{ID: stagedHost, Admin: true, VLAN: trunk},
+	}}
+	peers := stagedWiring(t, ids, cables)
 	var clients [3]*Client
 	var generations [3]uint64
 	for i := range clients {
@@ -82,6 +93,7 @@ func TestStagedBridges(t *testing.T) {
 	orders := [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}
 	round := uint64(1 << 56)
 	completed, partial := 0, 0
+	sent, delivered := 0, 0
 	for _, block := range orders {
 		for _, enable := range orders {
 			round += 3
@@ -92,7 +104,11 @@ func TestStagedBridges(t *testing.T) {
 						seq := round + uint64(i)*1000 + phase
 						stop := (id == d && phase < 2) || (id == b && phase > 0)
 						result = append(result, peerView{id: id, stamp: round + phase, generation: generations[i], sequence: seq, ports: cfg.Ports,
-							links: []Link{{ID: 7, Mode: Forward, Blocked: stop}, {ID: 53, Mode: Forward}}})
+							links: []Link{
+								{ID: 7, Mode: Forward, Blocked: stop},
+								{ID: 53, Mode: Forward},
+								{ID: stagedHost, Mode: Forward},
+							}})
 					}
 					return result
 				}
@@ -116,6 +132,13 @@ func TestStagedBridges(t *testing.T) {
 							local = s
 						}
 						live = append(live, v)
+					}
+					paths := stagedPaths(t, current)
+					for source := range clients {
+						for _, vid := range trunk.Allowed {
+							delivered += relayBroadcast(t, clients, peers, source, vid, paths[source])
+							sent++
+						}
 					}
 					op := byte(38)
 					if phase == 2 {
@@ -154,5 +177,6 @@ func TestStagedBridges(t *testing.T) {
 			})
 		}
 	}
+	t.Logf("Staged relay checked %d tagged broadcasts and %d host deliveries on VLANs 10 and 4094", sent, delivered)
 	t.Logf("Staged E2E checked %d bridge processes, %d dispatch orders and %d partial rounds", len(clients), completed, partial)
 }

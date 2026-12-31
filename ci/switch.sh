@@ -64,6 +64,7 @@ grep -Fq 'RSTP flush map checked reconfiguration, malformed bindings, replay, li
 grep -Fq 'RSTP flush commands checked 255 ports, exact fit, exhaustion, stale generations and replay' "$out/traces.log"
 grep -Fq 'RSTP flush effect checked two VLANs, MAC moves, relearning and replay across generations' "$out/traces.log"
 grep -Fq 'RSTP static forest checked 1024 simple graphs, 729 multigraphs, reordered links and 4096 wires' "$out/traces.log"
+grep -Fq 'Staged relay checked 1512 tagged broadcasts and 2160 host deliveries on VLANs 10 and 4094' "$out/traces.log"
 grep -Fq 'Staged E2E checked 3 bridge processes, 36 dispatch orders and 144 partial rounds' "$out/traces.log"
 grep -Fq 'Completion checked 128 plans, full target reports, stale counters and final sequence' "$out/traces.log"
 grep -Fq 'All VLANs checked 128 triangle plans, remote-only VID 4094, parallel cables and mixed tagging' "$out/traces.log"

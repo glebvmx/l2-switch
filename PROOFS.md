@@ -461,9 +461,15 @@ The [AnTT completion proof](topology/specs/Completion.antt) covers the final obs
 
 [The Go harness](harness/staged_bridges_test.go) starts three independent copies of the pinned driver with distinct generations and sequences. On a triangle A–B–D–A, B must block B–D before D opens D–A. A keeps both ports forwarding and must still confirm both phases.
 
-The harness checks each opcode 38 batch byte for byte and dispatches the returned opcode 3 bodies to the corresponding processes. It tries all six orders in each phase, giving 36 complete changes. After each command it reads counters from every process and probes both ports with tagged broadcasts on VLANs 10 and 4094. Both trunks stay in forwarding mode, so ingress acceptance identifies the blocked bit in this fixture. Egress must also match the other port's state.
+The harness checks each opcode 38 batch byte for byte and dispatches the returned opcode 3 bodies to the corresponding processes. It tries all six orders in each phase, giving 36 complete changes. After each command it reads counters from every process and probes both cable ports and a host port with tagged broadcasts on VLANs 10 and 4094. All three trunks stay in forwarding mode, so ingress acceptance identifies the blocked bit in this fixture. Each accepted frame must leave exactly once on every other unblocked port.
 
-All 144 partial rounds must reject release or completion. Each complete blocking round must release the target batch, and each final round must pass opcode 39. The probes exercise individual bridges. The harness supplies the cable map to the planner and does not relay frames between processes in this test.
+All 144 partial rounds must reject release or completion. Each complete blocking round must release the target batch, and each final round must pass opcode 39.
+
+## Tagged broadcast relay
+
+The [relay test](harness/staged_relay_test.go) uses the planner's cable map to pass the exact bytes emitted by one driver to the peer port in another process. Each host broadcasts on both VLANs before the first command and after each of the six commands. The harness models the cables in user space.
+
+An independent table specifies the expected ingress ports for each source along A–B–D, then A–B with D isolated, then B–A–D. A blocked ingress may receive a copy but must emit nothing. Each reachable remote host must receive one unchanged copy. Repeated acceptance, duplicate outputs and delivery back to the source fail the test. Across 36 order pairs, the harness checks 1,512 broadcasts and 2,160 host deliveries. These counts cover this triangle and command schedule.
 
 ## Trusted base and limits
 
