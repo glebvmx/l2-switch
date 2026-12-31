@@ -1,0 +1,80 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub mod Projection
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, not, true, ℕ,
+    ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.topology.types use Endpoint, Cable, Status, View
+from Rattle.rstp.types use Wire
+from Rattle.ports.types use Config, Port, Link
+use Rattle.ports.specs as ports
+use Rattle.vlan.specs as vlan
+use SwitchLaw as law
+
+abbrev pub observe : ℕ → Port → Link → Status
+observe vid p l = record {
+    id = p.id; trunk = p.vlan.trunk; hairpin = p.hairpin;
+    active = law.forwards p.admin l.blocked l.mode && vlan.member p.vlan vid;
+}
+
+abbrev pub rows : ℕ → List Port → List Link → List Status
+rows vid [] _ = []
+rows vid (_ ∷ _) [] = []
+rows vid (p ∷ ps) (l ∷ ls) = observe vid p l ∷ rows vid ps ls
+
+abbrev pub capture : ℕ → ℕ → ℕ → ℕ → ℕ → Config → List Link → Option View
+capture id stamp vid g seq cfg ls = cond (ltb 0 g && ltb 0 seq && ports.valid cfg && ports.valid_links cfg ls)
+    (Some record { id = id; stamp = stamp; vid = vid; ports = rows vid cfg.ports ls; }) None
+
+abbrev pub has_bridge : List View → ℕ → Bool
+has_bridge [] id = false
+has_bridge (v ∷ vs) id = eqb v.id id || has_bridge vs id
+
+abbrev pub coherent : List View → ℕ → ℕ → Bool
+coherent [] stamp vid = true
+coherent (v ∷ vs) stamp vid = eqb v.stamp stamp && eqb v.vid vid &&
+    not (has_bridge vs v.id) && coherent vs stamp vid
+
+abbrev pub status : List Status → ℕ → Option Status
+status [] id = None
+status (p ∷ ps) id = cond (eqb p.id id) (Some p) (status ps id)
+
+abbrev pub resolve : List View → Endpoint → Option Status
+resolve [] e = None
+resolve (v ∷ vs) e = cond (eqb v.id e.bridge) (status v.ports e.port) (resolve vs e)
+
+abbrev pub same : Endpoint → Endpoint → Bool
+same a b = eqb a.bridge b.bridge && eqb a.port b.port
+
+abbrev pub used : List Cable → Endpoint → Bool
+used [] e = false
+used (c ∷ cs) e = same c.a e || same c.b e || used cs e
+
+abbrev pub pair : Status → Status → Option Bool
+pair a b = cond (a.hairpin || b.hairpin) None
+    (cond (a.active && b.active)
+        (cond (cond a.trunk b.trunk (not b.trunk)) (Some true) None) (Some false))
+
+abbrev pub active : List View → Cable → Option Bool
+active vs c = elim (resolve vs c.a) [
+    None ↦ None | Some a ↦ elim (resolve vs c.b) [ None ↦ None | Some b ↦ pair a b ]
+]
+
+abbrev pub valid : List View → List Cable → Bool
+valid vs [] = true
+valid vs (c ∷ cs) = not (same c.a c.b || used cs c.a || used cs c.b) &&
+    (elim (active vs c) [ None ↦ false | Some _ ↦ true ]) && valid vs cs
+
+abbrev pub wire : Cable → Wire
+wire c = record { a = c.a.bridge; b = c.b.bridge; }
+
+abbrev pub selected : List View → Cable → Bool
+selected vs c = elim (active vs c) [ None ↦ false | Some on ↦ on ]
+
+abbrev pub edges : List View → List Cable → List Wire
+edges vs [] = []
+edges vs (c ∷ cs) = let tail = edges vs cs in
+    cond (selected vs c) (wire c ∷ tail) tail
+
+abbrev pub project : ℕ → ℕ → List View → List Cable → Option (List Wire)
+project stamp vid vs cs = cond (ltb 0 vid && ltb vid 4095 && coherent vs stamp vid && valid vs cs)
+    (Some (edges vs cs)) None

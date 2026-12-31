@@ -114,4 +114,5 @@ func TestDriverStream(t *testing.T) {
 	if s := accepted(c.Snapshot()); s.Generation != 0 || s.Now != 0 || len(s.FDB) != 0 {
 		t.Fatalf("reset left state %+v", s)
 	}
+	checkPortGraph(t, c)
 }

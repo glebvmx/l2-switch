@@ -1,0 +1,93 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, cond, eqb, Option, None, Some, [], true, false, ℕ, ◌∷◌, ◌≡◌, ◌<◌
+from Prim.Native.Nat use zero, suc
+from Rattle.topology.types use Cable, Status, View
+from Rattle.topology.specs use capture, observe, rows, status, project, coherent, valid,
+    resolve, selected, wire, edges
+from Rattle.ports.types use Port, Link, Config
+from Rattle.rstp.types use Wire
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.ports.specs as ports
+use Rattle.vlan.specs as vlan
+
+-- Every captured port comes from the matching position in both input lists.
+origin : (vid : ℕ) (ps : List Port) (ls : List Link) (id : ℕ) (x : Status) →
+    ports.aligned ps ls ≡ true → status (rows vid ps ls) id ≡ Some x →
+    (i : ℕ) × (p : Port) × (l : Link) × (get_elem? ps i ≡ Some p)
+    × (get_elem? ls i ≡ Some l) × (p.id ≡ id) × (l.id ≡ id) × (x ≡ observe vid p l)
+origin vid [] ls id x ok hit = absurd (grind_qf only hit)
+origin vid (_ ∷ _) [] id x ok hit = absurd (grind_qf only hit)
+origin vid (p ∷ ps) (l ∷ ls) id x ok hit =
+    by_bool (eqb p.id id)
+      (λ yes. (0, p, l, refl, refl, grind_qf only yes, grind_qf only (ok, yes), grind_qf only (hit, yes)))
+      λ no. let r = origin vid ps ls id x (grind_qf only ok) (grind_qf only (hit, no)) in
+        (suc r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7)
+
+pub forwarding : (bridge stamp vid g seq : ℕ) (cfg : Config) (ls : List Link)
+    (v : View) (id : ℕ) (x : Status) →
+    capture bridge stamp vid g seq cfg ls ≡ Some v →
+    status v.ports id ≡ Some x → x.active ≡ true →
+    (i : ℕ) × (p : Port) × (l : Link) × (get_elem? cfg.ports i ≡ Some p)
+    × (get_elem? ls i ≡ Some l) × (p.id ≡ id) × (l.id ≡ id)
+    × (p.admin ≡ true) × (l.blocked ≡ false) × (l.mode ≡ 2) × (vlan.member p.vlan vid ≡ true)
+    × (x.hairpin ≡ p.hairpin) × (x.trunk ≡ p.vlan.trunk)
+forwarding bridge stamp vid g seq cfg ls v id x ok hit on =
+    let r = origin vid cfg.ports ls id x (grind_qf only ok) (grind_qf only (ok, hit)) in
+    (r.0, r.1, r.2, r.3, r.4, r.5, r.6, grind_qf only (r.7, on), grind_qf only (r.7, on),
+        grind_qf only (r.7, on), grind_qf only (r.7, on), grind_qf only r.7, grind_qf only r.7)
+
+pub checked : (stamp vid : ℕ) (vs : List View) (cs : List Cable) (ws : List Wire) →
+    project stamp vid vs cs ≡ Some ws →
+    (0 < vid) × (vid < 4095) × (coherent vs stamp vid ≡ true)
+    × (valid vs cs ≡ true) × (ws ≡ edges vs cs)
+checked stamp vid vs cs ws hit = (grind_qf only hit, grind_qf only hit, grind_qf only hit,
+    grind_qf only hit, grind_qf only hit)
+
+split : {P : Type 0} (v : Option Status) → (v ≡ None → P) → ((x : Status) → v ≡ Some x → P) → P
+split None empty _ = empty refl
+split (Some x) _ found = found x refl
+
+pub both : (vs : List View) (c : Cable) → selected vs c ≡ true →
+    (a : Status) × (b : Status) × (resolve vs c.a ≡ Some a) × (resolve vs c.b ≡ Some b)
+    × (a.active ≡ true) × (b.active ≡ true) × (a.hairpin ≡ false) × (b.hairpin ≡ false)
+    × (a.trunk ≡ b.trunk)
+both vs c hit = split (resolve vs c.a)
+    (λ missing. absurd (grind_qf only (hit, missing)))
+    λ a left. split (resolve vs c.b)
+        (λ missing. absurd (grind_qf only (hit, missing)))
+        λ b right. (a, b, left, right, grind_qf only (hit, left, right),
+            grind_qf only (hit, left, right), grind_qf only (hit, left, right),
+            grind_qf only (hit, left, right), grind_qf only (hit, left, right))
+
+-- Wire positions survive independently, even for equal bridge pairs.
+pub sound : (vs : List View) (cs : List Cable) (n : ℕ) (w : Wire) →
+    get_elem? (edges vs cs) n ≡ Some w →
+    (k : ℕ) × (c : Cable) × (get_elem? cs k ≡ Some c) × (selected vs c ≡ true) × (w ≡ wire c)
+sound vs [] n w at = absurd (grind_qf only at)
+sound vs (c ∷ cs) zero w at =
+    by_bool (selected vs c) (λ ok. (0, c, refl, ok, grind_qf only (ok, at)))
+      λ skip. let r = sound vs cs 0 w (grind_qf only (skip, at)) in
+          (suc r.0, r.1, r.2, r.3, r.4)
+sound vs (c ∷ cs) (suc n) w at =
+    let k = cond (selected vs c) n (suc n) in
+    let r = sound vs cs k w (grind_qf only at) in
+    (suc r.0, r.1, r.2, r.3, r.4)
+
+pub complete : (vs : List View) (cs : List Cable) (k : ℕ) (c : Cable) →
+    get_elem? cs k ≡ Some c → selected vs c ≡ true →
+    (n : ℕ) × (get_elem? (edges vs cs) n ≡ Some (wire c))
+complete vs [] k c at ok = absurd (grind_qf only at)
+complete vs (a ∷ cs) zero c at ok = (0, grind_qf only (at, ok))
+complete vs (a ∷ cs) (suc k) c at ok =
+    let r = complete vs cs k c at ok in
+    (cond (selected vs a) (suc r.0) r.0, grind_qf only r.1)
+
+pub eligible : (vs : List View) (c : Cable) (a b : Status) →
+    resolve vs c.a ≡ Some a → resolve vs c.b ≡ Some b →
+    a.active ≡ true → b.active ≡ true → a.hairpin ≡ false → b.hairpin ≡ false →
+    a.trunk ≡ b.trunk → selected vs c ≡ true
+eligible vs c a b left right fwd_a fwd_b safe_a safe_b tags =
+    grind_qf only (left, right, fwd_a, fwd_b, safe_a, safe_b, tags)

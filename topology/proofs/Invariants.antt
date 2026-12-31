@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.topology.crate.given use capture-given, has_bridge-given, coherent-given,
+    status-given, resolve-given, used-given, project-given
+from Rattle.topology.specs use rows, has_bridge as present, coherent as current, status as find,
+    resolve as lookup, used as occupied, valid, edges
+from Rattle.ports.specs use aligned
+
+abbrev pub capture {𝓁} : capture-given {𝓁, _}
+capture = record {
+    loop-p = λ s.
+        (aligned s.p-iterator s.rest.now ≡ aligned s.cfg.now.ports s.links.now)
+        × (s.ports ++ rows s.vid s.p-iterator s.rest.now ≡ rows s.vid s.cfg.now.ports s.links.now);
+}
+
+abbrev pub has_bridge {𝓁} : has_bridge-given {𝓁, _}
+has_bridge = record {
+    loop-v = λ s. present s.v-iterator s.id ≡ present s.views.now s.id;
+}
+
+abbrev pub coherent {𝓁} : coherent-given {𝓁, _}
+coherent = record {
+    loop-v = λ s. (s.rest.now ≡ s.v-iterator)
+        × (current s.v-iterator s.stamp s.vid ≡ current s.views.now s.stamp s.vid);
+}
+
+abbrev pub status {𝓁} : status-given {𝓁, _}
+status = record {
+    loop-p = λ s. find s.p-iterator s.id ≡ find s.ports.now s.id;
+}
+
+abbrev pub resolve {𝓁} : resolve-given {𝓁, _}
+resolve = record {
+    loop-v = λ s. lookup s.v-iterator s.e ≡ lookup s.views.now s.e;
+}
+
+abbrev pub used {𝓁} : used-given {𝓁, _}
+used = record {
+    loop-c = λ s. occupied s.c-iterator s.e ≡ occupied s.cables.now s.e;
+}
+
+abbrev pub project {𝓁} : project-given {𝓁, _}
+project = record {
+    loop-c = λ s.
+        (s.rest.now ≡ s.c-iterator)
+        × (valid s.views.now s.c-iterator ≡ valid s.views.now s.cables.now)
+        × (s.wires ++ edges s.views.now s.c-iterator ≡ edges s.views.now s.cables.now);
+}

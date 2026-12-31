@@ -10,6 +10,7 @@ rattle_binary(
         "//policy:policy",
         "//ports:ports",
         "//rstp:rstp",
+        "//topology:topology",
         "//vlan:vlan",
         "@rattle//library/std",
         "@rattle_net_acl//:rattle_net_acl",

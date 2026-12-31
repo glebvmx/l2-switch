@@ -178,11 +178,33 @@ enum TimerQuery<'a> {
 }
 
 #[derive(Drop)]
+struct Remote {
+    id: u64,
+    stamp: u64,
+    generation: u64,
+    sequence: u64,
+    cfg: Config,
+    links: Vec<Link>,
+}
+
+#[derive(Drop)]
+struct Graph {
+    vid: u16,
+    stamp: u64,
+    local: u64,
+    generation: u64,
+    sequence: u64,
+    remotes: Vec<Remote>,
+    cables: Vec<topology::Cable>,
+}
+
+#[derive(Drop)]
 enum Command<'a> {
     Reset,
     Control(Event),
     FlushCommands(u64, Vec<u16>),
     Forest(u16, Vec<rstp::Wire>),
+    Project(Graph),
     Receive(u16, &'a [u8]),
     Snapshot,
     Replay(u32, u16, &'a [u8]),
@@ -279,6 +301,34 @@ fn timers(input: &mut &[u8]) -> Option<rstp::Timers> {
     })
 }
 
+fn endpoint(input: &mut &[u8]) -> Option<topology::Endpoint> {
+    Some(topology::Endpoint { bridge: wide(input)?, port: short(input)? })
+}
+
+fn graph(input: &mut &[u8]) -> Option<Graph> {
+    let vid = short(input)?;
+    let stamp = wide(input)?;
+    let local = wide(input)?;
+    let generation = wide(input)?;
+    let sequence = wide(input)?;
+    let count = short(input)?;
+    if count > MAX_LIST { return None; }
+    let mut remotes = Vec::new();
+    for _i in 0..count {
+        remotes.push(Remote {
+            id: wide(input)?, stamp: wide(input)?, generation: wide(input)?, sequence: wide(input)?,
+            cfg: config(input)?, links: links(input)?,
+        });
+    }
+    let n = short(input)?;
+    if n > MAX_LIST { return None; }
+    let mut cables = Vec::new();
+    for _i in 0..n {
+        cables.push(topology::Cable { a: endpoint(input)?, b: endpoint(input)? });
+    }
+    Some(Graph { vid, stamp, local, generation, sequence, remotes, cables })
+}
+
 // Parse the full command before transferring ownership of the current state.
 fn request(mut input: &[u8]) -> Option<Command<'_>> {
     let opcode = byte(&mut input)?;
@@ -303,6 +353,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count { ids.push(short(&mut input)?); }
             Command::FlushCommands(generation, ids)
         }
+        36 => Command::Project(graph(&mut input)?),
         35 => {
             let vid = short(&mut input)?;
             let count = short(&mut input)?;
@@ -970,6 +1021,27 @@ fn tick_rstp(state: &State, bridge: u64, seconds: u32,
     out
 }
 
+fn project_graph(state: &State, g: &Graph) -> Option<Vec<u8>> {
+    if state.generation != g.generation || state.sequence != g.sequence { return None; }
+    let mut views = Vec::new();
+    views.push(topology::capture(g.local, g.stamp, g.vid, state.generation, state.sequence,
+        &state.cfg, state.links.as_slice())?);
+    for r in g.remotes.as_slice() {
+        views.push(topology::capture(r.id, r.stamp, g.vid, r.generation, r.sequence,
+            &r.cfg, r.links.as_slice())?);
+    }
+    let wires = topology::project(g.stamp, g.vid, views.as_slice(), g.cables.as_slice())?;
+    if wires.len() > MAX_LIST as usize { return None; }
+    let mut out = header(state, true, 0);
+    out.push(if rstp::forwarding_forest(g.vid, wires.as_slice()) { 1 } else { 0 });
+    out.extend_from_bytes(&(wires.len() as u16).to_be_bytes());
+    for w in wires.as_slice() {
+        out.extend_from_bytes(&w.a.to_be_bytes());
+        out.extend_from_bytes(&w.b.to_be_bytes());
+    }
+    Some(out)
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -991,6 +1063,13 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                     out.extend_from_bytes(&port.to_be_bytes());
                 }
             }
+            return Some((state, out));
+        }
+        Command::Project(g) => {
+            let out = match project_graph(&state, &g) {
+                Some(bytes) => bytes,
+                None => header(&state, false, 0),
+            };
             return Some((state, out));
         }
         Command::Forest(vid, wires) => {

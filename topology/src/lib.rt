@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Project validated configuration and STP snapshots onto one VLAN.
+#![targets("x86_64-linux")]
+#![total]
+
+use ports::{Config, Link};
+use rstp::Wire;
+
+#[derive(Clone, Copy)]
+pub struct Endpoint {
+    pub bridge: u64,
+    pub port: u16,
+}
+
+#[derive(Clone, Copy)]
+pub struct Cable {
+    pub a: Endpoint,
+    pub b: Endpoint,
+}
+
+#[derive(Clone, Copy)]
+struct Status {
+    id: u16,
+    active: bool,
+    trunk: bool,
+    hairpin: bool,
+}
+
+#[derive(Drop)]
+pub struct View {
+    id: u64,
+    stamp: u64,
+    vid: u16,
+    ports: Vec<Status>,
+}
+
+/// Capture each bridge once. The stamp is shared across bridges, while
+/// generation and sequence are local to the supplied configuration.
+pub fn capture(id: u64, stamp: u64, vid: u16, generation: u64, sequence: u64,
+    cfg: &Config, links: &[Link]) -> Option<View>
+    ensures { result ≡ specs.capture id stamp vid generation sequence cfg.now links.now }
+{
+    if generation == 0 || sequence == 0 || !ports::valid(cfg) { return None; }
+    let mut rest = links;
+    let mut ports = Vec::new();
+    for p in cfg.ports.as_slice() {
+        let (l, tail) = rest.split_first()?;
+        if l.id != p.id || l.mode > 2 { return None; }
+        ports.push(Status {
+            id: p.id, trunk: p.vlan.trunk, hairpin: p.hairpin,
+            active: control::forwards(p.admin, l.blocked, l.mode) && vlan::member(&p.vlan, vid),
+        });
+        rest = tail;
+    }
+    if !rest.is_empty() { return None; }
+    Some(View { id, stamp, vid, ports })
+}
+
+fn has_bridge(views: &[View], id: u64) -> bool
+    ensures { result ≡ specs.has_bridge views.now id }
+{
+    for v in views {
+        if v.id == id { return true; }
+    }
+    false
+}
+
+fn coherent(views: &[View], stamp: u64, vid: u16) -> bool
+    ensures { result ≡ specs.coherent views.now stamp vid }
+{
+    let mut rest = views;
+    for v in views {
+        let Some((_, tail)) = rest.split_first() else { return false; };
+        if v.stamp != stamp || v.vid != vid || has_bridge(tail, v.id) { return false; }
+        rest = tail;
+    }
+    true
+}
+
+fn status(ports: &[Status], id: u16) -> Option<Status>
+    ensures { result ≡ specs.status ports.now id }
+{
+    for &p in ports {
+        if p.id == id { return Some(p); }
+    }
+    None
+}
+
+fn resolve(views: &[View], e: Endpoint) -> Option<Status>
+    ensures { result ≡ specs.resolve views.now e }
+{
+    for v in views {
+        if v.id == e.bridge { return status(v.ports.as_slice(), e.port); }
+    }
+    None
+}
+
+fn same(a: Endpoint, b: Endpoint) -> bool
+    ensures { result ≡ specs.same a b }
+{
+    a.bridge == b.bridge && a.port == b.port
+}
+
+fn used(cables: &[Cable], e: Endpoint) -> bool
+    ensures { result ≡ specs.used cables.now e }
+{
+    for &c in cables {
+        if same(c.a, e) || same(c.b, e) { return true; }
+    }
+    false
+}
+
+fn active(views: &[View], c: Cable) -> Option<bool>
+    ensures { result ≡ specs.active views.now c }
+{
+    let a = resolve(views, c.a)?;
+    let b = resolve(views, c.b)?;
+    if a.hairpin || b.hairpin { return None; }
+    if !a.active || !b.active { return Some(false); }
+    if a.trunk != b.trunk { return None; }
+    Some(true)
+}
+
+/// Unknown, reused or unsupported endpoints invalidate the entire graph,
+/// even on inactive cables. Preserve distinct parallel links in wire order.
+pub fn project(stamp: u64, vid: u16, views: &[View], cables: &[Cable]) -> Option<Vec<Wire>>
+    ensures { result ≡ specs.project stamp vid views.now cables.now }
+{
+    if vid == 0 || vid >= 4095 || !coherent(views, stamp, vid) { return None; }
+    let mut rest = cables;
+    let mut wires = Vec::new();
+    for &c in cables {
+        let (_, tail) = rest.split_first()?;
+        if same(c.a, c.b) || used(tail, c.a) || used(tail, c.b) { return None; }
+        if active(views, c)? { wires.push(Wire { a: c.a.bridge, b: c.b.bridge }); }
+        rest = tail;
+    }
+    Some(wires)
+}

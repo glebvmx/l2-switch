@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "topology",
+    logic = "//model:logic",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//control:control",
+        "//ports:ports",
+        "//rstp:rstp",
+        "//vlan:vlan",
+        "@rattle//library/std",
+    ],
+)
