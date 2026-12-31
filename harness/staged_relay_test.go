@@ -50,10 +50,13 @@ func stagedPaths(t *testing.T, current []peerView) [3][3]uint16 {
 	}
 }
 
-func relayBroadcast(t *testing.T, clients [3]*Client, peers map[stagedEnd]stagedEnd, source int, vid uint16, want [3]uint16) int {
-	t.Helper()
-	frame := []byte{255, 255, 255, 255, 255, 255, 2, 1, 0, 0, 0, byte(source + 1),
+func stagedFrame(source int, vid uint16) []byte {
+	return []byte{255, 255, 255, 255, 255, 255, 2, 1, 0, 0, 0, byte(source + 1),
 		0x81, 0, byte(vid >> 8), byte(vid), 0x88, 0xb5, byte(source)}
+}
+
+func relayFlood(t *testing.T, clients [3]*Client, peers map[stagedEnd]stagedEnd, source int, vid uint16, frame []byte, want [3]uint16) int {
+	t.Helper()
 	type hop struct {
 		to    stagedEnd
 		frame []byte

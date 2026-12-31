@@ -471,6 +471,12 @@ The [relay test](harness/staged_relay_test.go) uses the planner's cable map to p
 
 An independent table specifies the expected ingress ports for each source along A–B–D, then A–B with D isolated, then B–A–D. A blocked ingress may receive a copy but must emit nothing. Each reachable remote host must receive one unchanged copy. Repeated acceptance, duplicate outputs and delivery back to the source fail the test. Across 36 order pairs, the harness checks 1,512 broadcasts and 2,160 host deliveries. These counts cover this triangle and command schedule.
 
+## Learned unicast during a staged change
+
+The [unicast test](harness/staged_unicast_test.go) uses the initial broadcasts to teach the same host addresses on VLANs 10 and 4094. Later broadcast probes use different sources so they cannot refresh these entries. Before the change and after every command, A sends to D. Across all 36 order pairs, 144 frames follow A–B–D. The other 360 reach B and stop without flooding because B still knows D on blocked port 7. Opening D–A alone does not repair the stale path.
+
+After final confirmation, the harness selects port 7 on A and B and issues one flush per bridge. It compares the ordered FDB snapshots across both VLANs and checks the shared sequence counters. A now floods an unknown unicast to B and D. On D, A moves from port 53 to port 7 only in the VLAN that received the frame. D's reply teaches A the new path. All 72 recoveries require unchanged frames and a single output per hop in both directions on A–D. This test supplies the flush choices and assumes uninterrupted dispatch.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

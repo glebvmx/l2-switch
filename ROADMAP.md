@@ -45,6 +45,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Final STP confirmation](PROOFS.md#final-stp-confirmation) checks the complete target round against both phases and the exact state of every bridge.
   - [Staged change E2E](PROOFS.md#staged-change-e2e) dispatches the returned commands to three bridge processes. Partial application blocks release and completion in every delivery order.
   - [Tagged broadcast relay](PROOFS.md#tagged-broadcast-relay) checks forwarding paths and unique host delivery across all three processes on both VLANs after every command.
-  - Next, check learned unicast across the same staged change. Exercise stale FDB entries, port flush and relearning on both VLANs.
+  - [Learned unicast during a staged change](PROOFS.md#learned-unicast-during-a-staged-change) checks stale FDB hits, port flushes and independent relearning on both VLANs.
+  - Next, interrupt flush dispatch after final STP confirmation. Check recovery from a missing reply and rejection of replay after relearning.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

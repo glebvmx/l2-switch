@@ -94,9 +94,10 @@ func TestStagedBridges(t *testing.T) {
 	round := uint64(1 << 56)
 	completed, partial := 0, 0
 	sent, delivered := 0, 0
+	viaB, stopped, recovered := 0, 0, 0
 	for _, block := range orders {
 		for _, enable := range orders {
-			round += 3
+			round += 4 // Two link updates and a flush follow initialization.
 			t.Run(fmt.Sprintf("block%v_enable%v", block, enable), func(t *testing.T) {
 				makePhase := func(phase uint64) []peerView {
 					var result []peerView
@@ -136,8 +137,23 @@ func TestStagedBridges(t *testing.T) {
 					paths := stagedPaths(t, current)
 					for source := range clients {
 						for _, vid := range trunk.Allowed {
-							delivered += relayBroadcast(t, clients, peers, source, vid, paths[source])
+							frame := stagedFrame(source, vid)
+							if phase != 0 {
+								// Only the initial broadcasts teach the unicast MACs.
+								frame[7] = 2
+							}
+							delivered += relayFlood(t, clients, peers, source, vid, frame, paths[source])
 							sent++
+						}
+					}
+					for _, vid := range trunk.Allowed {
+						if current[1].links[0].Blocked {
+							// B retains the hit on blocked port 7 and must not flood.
+							checkLearned(t, clients, peers, vid, 0, stagedEnd{0, 7}, stagedEnd{1, 0})
+							stopped++
+						} else {
+							checkLearned(t, clients, peers, vid, 0, stagedEnd{0, 7}, stagedEnd{1, 7}, stagedEnd{2, stagedHost})
+							viaB++
 						}
 					}
 					op := byte(38)
@@ -171,12 +187,14 @@ func TestStagedBridges(t *testing.T) {
 						commands = checkStageBatch(t, clients[0], s, req, mid, goal)
 					} else {
 						checkRSTPReply(t, clients[0], req, rstpHeader(s, true).buf)
+						recovered += recoverUnicast(t, clients, peers, goal, trunk.Allowed)
 						completed++
 					}
 				}
 			})
 		}
 	}
+	t.Logf("Staged unicast checked %d paths via B, %d stale stops and %d bidirectional recoveries", viaB, stopped, recovered)
 	t.Logf("Staged relay checked %d tagged broadcasts and %d host deliveries on VLANs 10 and 4094", sent, delivered)
 	t.Logf("Staged E2E checked %d bridge processes, %d dispatch orders and %d partial rounds", len(clients), completed, partial)
 }
