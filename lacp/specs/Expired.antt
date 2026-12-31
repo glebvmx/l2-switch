@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use false, true, None, Some, Option, eqb, ◌≡◌
+from Rattle.lacp.types use Receive, Defaults, Lacpdu
+from Rattle.lacp.specs use read_flags, step_expired, valid_expired, refresh, defaulted, default_actor, checked
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from Rattle.lacp.specs.RecordPdu use SamePort, cleared
+from std.Path use refl
+
+pub rejected : (s : Receive) (d : Defaults) (p : Option Lacpdu) →
+    valid_expired s d ≡ false → step_expired s d p ≡ None
+rejected s d p bad = rw bad refl
+
+pub arrival : (s : Receive) (d : Defaults) (p : Lacpdu) →
+    valid_expired s d ≡ true → step_expired s d (Some p) ≡ Some (refresh s p)
+arrival s d p ok = rw ok refl
+
+pub recovered : (s : Receive) (p : Lacpdu) →
+    ((read_flags (refresh s p).snapshot.actor.state).defaulted ≡ false) ×
+    ((read_flags (refresh s p).snapshot.actor.state).expired ≡ false) ×
+    ((refresh s p).remaining ≡ (refresh s p).snapshot.timeout_seconds)
+recovered s p = ((cleared s.snapshot.actor p).0, (cleared s.snapshot.actor p).1, refl)
+
+pub timeout : (s : Receive) (d : Defaults) → valid_expired s d ≡ true →
+    s.remaining ≡ 0 → step_expired s d None ≡ Some (defaulted s d)
+timeout s d ok due = rw (ok, due) refl
+
+pub pending : (s : Receive) (d : Defaults) → valid_expired s d ≡ true →
+    eqb s.remaining 0 ≡ false → step_expired s d None ≡ Some s
+pending s d ok wait = rw (ok, wait) refl
+
+pub identities : (s : Receive) (d : Defaults) →
+    SamePort (defaulted s d).snapshot.actor s.snapshot.actor × SamePort (defaulted s d).snapshot.partner d.partner ×
+    ((defaulted s d).snapshot.partner_version ≡ 1) × ((defaulted s d).remaining ≡ 0)
+identities s d = ((refl, refl, refl, refl), (refl, refl, refl, refl), refl, refl)
+
+pub actor : (s : Receive) (d : Defaults) →
+    read_flags (defaulted s d).snapshot.actor.state ≡ default_actor (read_flags s.snapshot.actor.state) d
+actor s d = (flags-roundtrip (default_actor (read_flags s.snapshot.actor.state) d)).1
+
+pub partner : (s : Receive) (d : Defaults) →
+    read_flags (defaulted s d).snapshot.partner.state ≡ checked (read_flags d.partner.state) true
+partner s d = (flags-roundtrip (checked (read_flags d.partner.state) true)).1

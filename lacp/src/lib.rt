@@ -206,3 +206,46 @@ pub fn step_current(s: Receive, arrival: Option<Lacpdu>) -> Option<Receive>
     }
     Some(s)
 }
+
+#[derive(Clone, Copy)]
+pub struct Defaults {
+    pub actor_state: u8,
+    pub partner: Info,
+    pub point_to_point: bool,
+}
+
+/// Evaluate the receive snapshot in Expired. A change requiring
+/// reinitialization is outside this step. The caller owns selection.
+pub fn step_expired(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> Option<Receive>
+    ensures { result ≡ specs.step_expired s admin arrival }
+{
+    let mut next = s.snapshot;
+    let mut ours = read_flags(next.actor.state);
+    let peer = read_flags(next.partner.state);
+    let local = read_flags(admin.actor_state);
+    let timeout = if ours.short_timeout { 3u8 } else { 90u8 };
+    if next.partner_version != 1 || !ours.expired || ours.defaulted
+        || peer.synchronization || !peer.short_timeout || s.remaining > 3
+        || next.timeout_seconds != timeout
+        || ours.aggregation != (local.aggregation && admin.point_to_point) {
+        return None;
+    }
+    if let Some(p) = arrival {
+        let snapshot = record_pdu(next.actor, p);
+        return Some(Receive { snapshot, remaining: snapshot.timeout_seconds });
+    }
+    if s.remaining != 0 {
+        return Some(s);
+    }
+    ours.expired = false;
+    ours.defaulted = true;
+    ours.active = local.active && admin.point_to_point;
+    ours.short_timeout = local.short_timeout;
+    next.actor.state = encode_flags(ours);
+    next.timeout_seconds = if ours.short_timeout { 3 } else { 90 };
+    next.partner = admin.partner;
+    let mut defaults = read_flags(admin.partner.state);
+    defaults.synchronization = true;
+    next.partner.state = encode_flags(defaults);
+    Some(Receive { snapshot: next, remaining: 0 })
+}

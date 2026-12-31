@@ -4,9 +4,10 @@ pub mod StateBits
 pub mod Partner
 pub mod RecordPdu
 pub mod Current
+pub mod Expired
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
-from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive
+from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -159,3 +160,46 @@ advance s (Some p) = refresh s p
 
 abbrev pub step_current : Receive → Option Lacpdu → Option Receive
 step_current s p = cond (valid_current s) (Some (advance s p)) None
+
+abbrev pub valid_expired : Receive → Defaults → Bool
+valid_expired s d =
+    let r = s.snapshot in
+    let a = read_flags r.actor.state in
+    let b = read_flags r.partner.state in
+    let local = read_flags d.actor_state in
+    eqb r.partner_version 1 && a.expired && not a.defaulted &&
+    not b.synchronization && b.short_timeout && leb s.remaining 3 &&
+    eqb r.timeout_seconds (cond a.short_timeout 3 90) &&
+    eqb (bit a.aggregation) (bit (local.aggregation && d.point_to_point))
+
+abbrev pub default_actor : Flags → Defaults → Flags
+default_actor f d =
+    let local = read_flags d.actor_state in
+    record {
+        active = local.active && d.point_to_point;
+        short_timeout = local.short_timeout;
+        aggregation = local.aggregation && d.point_to_point;
+        synchronization = f.synchronization; collecting = f.collecting; distributing = f.distributing;
+        defaulted = true; expired = false;
+    }
+
+abbrev pub defaulted : Receive → Defaults → Receive
+defaulted s d =
+    let a = s.snapshot.actor in
+    let f = default_actor (read_flags a.state) d in
+    record {
+        snapshot = record {
+            actor = with_flags a f;
+            partner = with_flags d.partner (checked (read_flags d.partner.state) true);
+            partner_version = 1;
+            timeout_seconds = cond f.short_timeout 3 90;
+        };
+        remaining = 0;
+    }
+
+abbrev advance_expired : Receive → Defaults → Option Lacpdu → Receive
+advance_expired s d None = cond (eqb s.remaining 0) (defaulted s d) s
+advance_expired s d (Some p) = refresh s p
+
+abbrev pub step_expired : Receive → Defaults → Option Lacpdu → Option Receive
+step_expired s d p = cond (valid_expired s d) (Some (advance_expired s d p)) None

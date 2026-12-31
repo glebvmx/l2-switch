@@ -224,7 +224,7 @@ enum Command<'a> {
     InspectRstp(&'a [u8]),
     InspectLacp(&'a [u8], bool),
     LacpReceive(lacp::Info, &'a [u8], bool),
-    LacpCurrent(lacp::Receive, &'a [u8]),
+    LacpStep(lacp::Receive, Option<lacp::Defaults>, &'a [u8]),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -411,7 +411,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
         42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
-        44 => {
+        44 | 45 => {
             let snapshot = lacp::Recorded {
                 actor: lacp_info(&mut input)?,
                 partner: lacp_info(&mut input)?,
@@ -419,7 +419,14 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 timeout_seconds: byte(&mut input)?,
             };
             let s = lacp::Receive { snapshot, remaining: byte(&mut input)? };
-            Command::LacpCurrent(s, frame(&mut input)?)
+            let defaults = if opcode == 45 {
+                Some(lacp::Defaults {
+                    actor_state: byte(&mut input)?,
+                    partner: lacp_info(&mut input)?,
+                    point_to_point: flag(&mut input)?,
+                })
+            } else { None };
+            Command::LacpStep(s, defaults, frame(&mut input)?)
         }
         35 => {
             let vid = short(&mut input)?;
@@ -1306,8 +1313,12 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             }
             return Some((state, out));
         }
-        Command::LacpCurrent(s, bytes) => {
-            let result = lacp::step_current(s, lacp::decode(bytes));
+        Command::LacpStep(s, defaults, bytes) => {
+            let arrival = lacp::decode(bytes);
+            let result = match defaults {
+                Some(d) => lacp::step_expired(s, d, arrival),
+                None => lacp::step_current(s, arrival),
+            };
             let mut out = header(&state, result.is_some(), 0);
             if let Some(next) = result {
                 report_lacp(&mut out, next.snapshot);
