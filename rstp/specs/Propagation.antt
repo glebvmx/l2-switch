@@ -1,0 +1,101 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], true, false, length, ℕ,
+    ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use TcHistory, TcConfirmation, TcPropagation, TcInput, PhaseRequest,
+    PhaseSample, TargetPort, TimedPort
+from Rattle.rstp.specs use confirm_targets, target_rows, propagate_tc, propagated, propagated_rows,
+    propagated_row, recipient_info, start_tc, with_tc, tc_active, tc_signal
+from native.List use get_elem?
+from std.Path use refl, ap
+use Rattle.rstp.specs.ConfirmedTargets as targets
+
+-- Every valid plan can be applied. No second clock step or election.
+pub complete : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello stamp : ℕ) (ps : List TargetPort) (r : TcConfirmation) (m : List Bool) →
+    confirm_targets h xs s q a hello stamp ps ≡ Some (r, m) →
+    propagate_tc h xs s q a hello stamp ps ≡ Some (propagated r m
+        (propagated_rows r.phase.rows m hello) (recipient_info r.phase.rows m))
+complete h xs s q a hello stamp ps r m plan =
+    let w = targets.checked h xs s q a hello stamp ps r m plan in
+    let size = targets.width r a.observed (target_rows ps hello) m w.3 in
+    grind_qf only (plan, size)
+
+pub checked : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello stamp : ℕ) (ps : List TargetPort) (d : TcPropagation) →
+    propagate_tc h xs s q a hello stamp ps ≡ Some d →
+    (r : TcConfirmation) × (confirm_targets h xs s q a hello stamp ps ≡ Some (r, d.targets))
+    × (d.confirmation.history ≡ r.history) × (d.confirmation.signal ≡ r.signal)
+    × (d.confirmation.phase.choice ≡ r.phase.choice)
+    × (d.confirmation.phase.pending ≡ r.phase.pending)
+    × (d.confirmation.phase.confirmed ≡ r.phase.confirmed)
+    × (d.confirmation.phase.rows ≡ propagated_rows r.phase.rows d.targets hello)
+    × (d.new_info ≡ recipient_info r.phase.rows d.targets)
+checked h xs s q a hello stamp ps d hit = cases (confirm_targets h xs s q a hello stamp ps) refl
+  where
+    cases : (v : Option (TcConfirmation × List Bool)) → confirm_targets h xs s q a hello stamp ps ≡ v →
+        (r : TcConfirmation) × (confirm_targets h xs s q a hello stamp ps ≡ Some (r, d.targets))
+        × (d.confirmation.history ≡ r.history) × (d.confirmation.signal ≡ r.signal)
+        × (d.confirmation.phase.choice ≡ r.phase.choice)
+        × (d.confirmation.phase.pending ≡ r.phase.pending)
+        × (d.confirmation.phase.confirmed ≡ r.phase.confirmed)
+        × (d.confirmation.phase.rows ≡ propagated_rows r.phase.rows d.targets hello)
+        × (d.new_info ≡ recipient_info r.phase.rows d.targets)
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some (r, m)) plan =
+        let out = complete h xs s q a hello stamp ps r m plan in
+        let eq : d ≡ propagated r m (propagated_rows r.phase.rows m hello)
+                (recipient_info r.phase.rows m) = grind_qf only (out, hit) in
+        (r, grind_qf only (plan, eq), grind_qf only eq, grind_qf only eq,
+            grind_qf only eq, grind_qf only eq, grind_qf only eq, grind_qf only eq, grind_qf only eq)
+
+pub width : (xs : List TimedPort) (m : List Bool) (hello : ℕ) → length m ≡ length xs →
+    (length (propagated_rows xs m hello) ≡ length xs) × (length (recipient_info xs m) ≡ length xs)
+width [] [] hello size = (refl, refl)
+width [] (_ ∷ _) hello size = absurd (grind_qf only size)
+width (_ ∷ _) [] hello size = absurd (grind_qf only size)
+width (x ∷ xs) (t ∷ ts) hello size =
+    let w = width xs ts hello (grind_qf only size) in (ap suc w.0, ap suc w.1)
+
+pub position : (xs : List TimedPort) (m : List Bool) (hello i : ℕ) (x : TimedPort) (t : Bool) →
+    get_elem? xs i ≡ Some x → get_elem? m i ≡ Some t →
+    (get_elem? (propagated_rows xs m hello) i ≡ Some (propagated_row x t hello))
+    × (get_elem? (recipient_info xs m) i ≡ Some (start_tc x t))
+position [] m hello i x t at bit = absurd (grind_qf only at)
+position (_ ∷ _) [] hello i x t at bit = absurd (grind_qf only bit)
+position (y ∷ ys) (b ∷ bs) hello zero x t at bit =
+    (grind_qf only (at, bit), grind_qf only (at, bit))
+position (y ∷ ys) (b ∷ bs) hello (suc i) x t at bit = position ys bs hello i x t at bit
+
+pub timer : (x : TimedPort) (hello : ℕ) →
+    (propagated_row x false hello ≡ x) × (start_tc x false ≡ false)
+    × (0 < x.timers.tc_while → (propagated_row x true hello ≡ x) × (start_tc x true ≡ false))
+    × (x.timers.tc_while ≡ 0 → (propagated_row x true hello ≡ with_tc x (hello + 256))
+        × (start_tc x true ≡ true))
+timer x hello = (refl, refl, λ live. (grind_qf, grind_qf), λ idle. (grind_qf, grind_qf))
+
+-- A recipient processes only a propagation event on an active port.
+-- No local detection or peer receipt is implied by this timer update.
+abbrev pub recipient : TargetPort → ℕ → TcInput
+recipient p hello = record {
+    observed = p.observed; edge = p.edge; hello = hello;
+    was_active = true; received = false; propagated = true;
+}
+
+pub no_echo : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello stamp : ℕ) (ps : List TargetPort) (r : TcConfirmation)
+    (m : List Bool) (i : ℕ) (x : TimedPort) →
+    confirm_targets h xs s q a hello stamp ps ≡ Some (r, m) →
+    get_elem? m i ≡ Some true → get_elem? r.phase.rows i ≡ Some x →
+    (p : TargetPort) × (get_elem? ps i ≡ Some p) × (p.observed.local ≢ a.observed.local)
+    × (let d = tc_signal (recipient p hello) x.timers.tc_while in
+        (d.detected ≡ false) × (d.propagate ≡ false)
+        × (get_elem? (recipient_info r.phase.rows m) i ≡ Some d.new_info)
+        × (get_elem? (propagated_rows r.phase.rows m hello) i ≡ Some (with_tc x d.tc_while)))
+no_echo h xs s q a hello stamp ps r m i x plan bit at =
+    let safe = targets.safety h xs s q a hello stamp ps r m i plan bit in
+    let active : tc_active (recipient safe.3 hello) ≡ true = grind_qf only (safe.7, safe.9, safe.10) in
+    let w = position r.phase.rows m hello i x true at bit in
+    (safe.3, safe.4, safe.6, (grind_qf, grind_qf, grind_qf only (active, w.1),
+        grind_qf only (active, w.0)))

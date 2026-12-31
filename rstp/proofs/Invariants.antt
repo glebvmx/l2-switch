@@ -2,6 +2,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use apply_propagation-given
+from Rattle.rstp.specs use propagated_rows, recipient_info
+from RattleGenerated.Prelude use eqb, length
 from Rattle.rstp.crate.given use target_inputs-given
 from Rattle.rstp.specs use current_targets, target_rows
 from Rattle.rstp.crate.given use was_active-given, remember-given
@@ -145,4 +148,13 @@ target_inputs = record {
     loop-p = λ s.
         (current_targets s.p-iterator s.stamp ≡ current_targets s.ports.now s.stamp)
         × (s.inputs ++ target_rows s.p-iterator s.hello ≡ target_rows s.ports.now s.hello);
+}
+
+abbrev pub apply_propagation {𝓁} : apply_propagation-given {𝓁, _}
+apply_propagation = record {
+    loop-row = λ s.
+        (eqb (length s.row-iterator) (length s.rest.now) ≡ eqb (length s.rows.now) (length s.targets.now))
+        × (s.next ++ propagated_rows s.row-iterator s.rest.now s.hello
+            ≡ propagated_rows s.rows.now s.targets.now s.hello)
+        × (s.requests ++ recipient_info s.row-iterator s.rest.now ≡ recipient_info s.rows.now s.targets.now);
 }

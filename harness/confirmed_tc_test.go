@@ -16,6 +16,7 @@ type tcEvent struct {
 	pending, confirmed        bool
 	stamp                     uint64
 	ports                     []targetPort
+	propagate                 bool
 }
 
 func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) {
@@ -58,6 +59,9 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			p.report.appendTo(&e)
 			if p.ports != nil {
 				e.buf[0] = 31
+				if p.propagate {
+					e.buf[0] = 32
+				}
 				e.wide(p.stamp)
 				e.short(uint16(len(p.ports)))
 				for _, port := range p.ports {
@@ -86,8 +90,9 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			want.flag(p.pending)
 			want.flag(p.confirmed)
 			if !p.confirmed {
-				for range p.ports {
-					want.flag(false)
+				want.buf = append(want.buf, make([]byte, len(p.ports))...)
+				if p.propagate {
+					want.buf = append(want.buf, make([]byte, len(p.ports))...)
 				}
 				continue
 			}
@@ -111,10 +116,21 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			want.flag(entry)
 			want.flag(entry)
 			want.word(timers[1])
+			var starts []byte
 			for j, port := range p.ports {
 				eligible := (port.role == 1 || port.role == 2) && !port.edge && port.forward
-				want.flag(entry && i != j && eligible)
+				selected := entry && i != j && eligible
+				want.flag(selected)
+				if p.propagate {
+					var request byte
+					if selected && next[j].values[1] == 0 {
+						next[j].values[1] = uint32(hello) + 256
+						request = 1
+					}
+					starts = append(starts, request)
+				}
 			}
+			want.buf = append(want.buf, starts...)
 		}
 		ports := make([]rolePort, len(next))
 		for i, x := range next {

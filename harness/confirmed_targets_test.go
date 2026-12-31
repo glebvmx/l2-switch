@@ -15,8 +15,22 @@ type targetPort struct {
 }
 
 func checkConfirmedTargets(t *testing.T, c *Client, state Response, packet [36]byte, first tcEvent,
-	check func([]clockRow, uint16, ...tcEvent), encode func([]clockRow, uint32, uint16, []tcEvent) []byte) {
+	compare func([]clockRow, uint16, ...tcEvent), encode func([]clockRow, uint32, uint16, []tcEvent) []byte) {
 	t.Helper()
+	// The same traces must work with selection alone and with propagation.
+	// The latter additionally checks the recipient requests and updated rows.
+	apply := func(events []tcEvent) []tcEvent {
+		out := slices.Clone(events)
+		for i := range out {
+			out[i].propagate = true
+		}
+		return out
+	}
+	check := func(xs []clockRow, hello uint16, events ...tcEvent) {
+		t.Helper()
+		compare(xs, hello, events...)
+		compare(xs, hello, apply(events)...)
+	}
 	const stamp = 1<<56 + 8
 	rows := make([]clockRow, 6)
 	ports := make([]targetPort, len(rows))
@@ -88,6 +102,7 @@ func checkConfirmedTargets(t *testing.T, c *Client, state Response, packet [36]b
 	reject := func(xs []clockRow, events ...tcEvent) {
 		t.Helper()
 		checkRSTPReply(t, c, encode(xs, 0, 512, events), rstpHeader(state, false).buf)
+		checkRSTPReply(t, c, encode(xs, 0, 512, apply(events)), rstpHeader(state, false).buf)
 	}
 	// Validate all rows even for a closed command. A stale report cannot
 	// supply the role or forwarding state of a current recipient.
@@ -146,10 +161,46 @@ func checkConfirmedTargets(t *testing.T, c *Client, state Response, packet [36]b
 	}
 	check(many[:255], 512, sample(all[:255], 254, 0))
 	reject(many[:255], sample(all, 0, 0))
-	req := encode(rows, 0, 512, []tcEvent{entry})
-	for i := range req {
-		checkRSTPReply(t, c, req[:i], []byte{2})
+	for _, opcode := range []byte{31, 32} {
+		req := encode(rows, 0, 512, []tcEvent{entry})
+		req[0] = opcode
+		for i := range req {
+			checkRSTPReply(t, c, req[:i], []byte{2})
+		}
+		checkRSTPReply(t, c, append(req, 0), []byte{2})
 	}
-	checkRSTPReply(t, c, append(req, 0), []byte{2})
+
+	// On each possible source vary all three eligible timers around the
+	// tick boundary, including maximum width. Non-target timers only tick.
+	for _, source := range []int{0, 2, 5} {
+		for bits := range 64 {
+			timers := slices.Clone(rows)
+			for i := range timers {
+				timers[i].values[1] = uint32(700 + i)
+				timers[i].values[0] = 511
+				timers[i].values[2] = 256
+				timers[i].values[8] = 3
+			}
+			timers[source].values[2] = 0
+			for k, i := range []int{0, 2, 5} {
+				timers[i].values[1] = [4]uint32{0, 256, 257, 0xffffffff}[(bits>>(2*k))&3]
+			}
+			e := sample(ports, source, 0)
+			e.elapsed, e.propagate = 1, true
+			compare(timers, 65535, e)
+		}
+	}
+	// A recipient's subsequent independent confirmation still detects local
+	// entry. Propagation alone did not update history or restart a live timer.
+	second := sample(ports, 5, 1)
+	second.elapsed = 1
+	third := sample(ports, 0, 2)
+	third.elapsed = 2
+	check(rows, 512, entry, second, third)
+	// After all timers expire a late duplicate cannot send anything back.
+	late := replay
+	late.elapsed = 3
+	check(rows, 512, entry, late)
+	t.Log("RSTP propagation checked 3072 masks, 192 timer cases, no echo and 255 ports")
 	t.Log("RSTP confirmed targets checked 3072 masks, mixed stamps, replay, expiry and 255 ports")
 }

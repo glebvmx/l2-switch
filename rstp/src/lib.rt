@@ -1407,3 +1407,47 @@ pub fn confirm_targets(history: TcHistory, rows: &[TimedPort], seconds: u32,
     } else { false };
     Some((next, target_mask(cs, o.local, send)))
 }
+
+/// The target mask also identifies flush candidates. new_info contains only
+/// recipient timer starts. The source signal stays in the confirmation.
+#[derive(Drop)]
+pub struct TcPropagation {
+    pub confirmation: TcConfirmation,
+    pub targets: Vec<bool>,
+    pub new_info: Vec<bool>,
+}
+
+fn apply_propagation(rows: &[TimedPort], targets: &[bool], hello: u16)
+    -> Option<(Vec<TimedPort>, Vec<bool>)>
+    ensures { result ≡ specs.apply_propagation rows.now targets.now hello }
+{
+    let mut rest = targets;
+    let mut next = Vec::new();
+    let mut requests = Vec::new();
+    for &row in rows {
+        let (target, tail) = rest.split_first()?;
+        let start = *target && row.timers.tc_while == 0;
+        let mut x = row;
+        if start { x.timers.tc_while = (hello as u32) + 256; }
+        next.push(x);
+        requests.push(start);
+        rest = tail;
+    }
+    if !rest.is_empty() { return None; }
+    Some((next, requests))
+}
+
+/// One local detection and one hop of propagation. Only the freshly
+/// selected mask can start timers. Never feed recipients back as sources.
+pub fn propagate_tc(history: TcHistory, rows: &[TimedPort], seconds: u32,
+    pending: Option<PhaseRequest>, sample: PhaseSample, hello: u16, stamp: u64,
+    ports: &[TargetPort]) -> Option<TcPropagation>
+    ensures { result ≡ specs.propagate_tc history rows.now seconds pending sample hello stamp ports.now }
+{
+    let (mut confirmation, targets) = confirm_targets(history, rows, seconds, pending,
+        sample, hello, stamp, ports)?;
+    let (next, new_info) = apply_propagation(confirmation.phase.rows.as_slice(),
+        targets.as_slice(), hello)?;
+    confirmation.phase.rows = next;
+    Some(TcPropagation { confirmation, targets, new_info })
+}

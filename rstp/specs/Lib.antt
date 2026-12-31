@@ -23,6 +23,7 @@ pub mod AgreementStepProof
 pub mod Confirmation
 pub mod ConfirmedTc
 pub mod ConfirmedTargets
+pub mod Propagation
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -39,7 +40,7 @@ from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.rstp.types use AgreementInput, AgreementStep
 from Rattle.rstp.types use PhaseRequest, PhaseSample, PhaseResult
-from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort
+from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort, TcPropagation
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -967,5 +968,43 @@ confirm_targets h xs s q a hello stamp ps = elim (target_inputs ps stamp hello) 
       | Some r ↦ elim (local_mask r a.observed cs) [
             None ↦ None | Some mask ↦ Some (r, mask)
         ]
+    ]
+]
+
+abbrev pub start_tc : TimedPort → Bool → Bool
+start_tc x target = target && eqb x.timers.tc_while 0
+
+abbrev pub propagated_row : TimedPort → Bool → ℕ → TimedPort
+propagated_row x target hello = cond (start_tc x target) (with_tc x (hello + 256)) x
+
+abbrev pub propagated_rows : List TimedPort → List Bool → ℕ → List TimedPort
+propagated_rows [] _ hello = []
+propagated_rows (_ ∷ _) [] hello = []
+propagated_rows (x ∷ xs) (t ∷ ts) hello = propagated_row x t hello ∷ propagated_rows xs ts hello
+
+abbrev pub recipient_info : List TimedPort → List Bool → List Bool
+recipient_info [] _ = []
+recipient_info (_ ∷ _) [] = []
+recipient_info (x ∷ xs) (t ∷ ts) = start_tc x t ∷ recipient_info xs ts
+
+abbrev pub apply_propagation : List TimedPort → List Bool → ℕ → Option (List TimedPort × List Bool)
+apply_propagation xs ts hello = cond (eqb (length xs) (length ts))
+    (Some (propagated_rows xs ts hello, recipient_info xs ts)) None
+
+abbrev pub propagated : TcConfirmation → List Bool → List TimedPort → List Bool → TcPropagation
+propagated r ts ys info = record {
+    confirmation = record {
+        phase = phase_result ys r.phase.choice r.phase.pending r.phase.confirmed;
+        history = r.history; signal = r.signal;
+    };
+    targets = ts; new_info = info;
+}
+
+abbrev pub propagate_tc : TcHistory → List TimedPort → ℕ → Option PhaseRequest →
+    PhaseSample → ℕ → ℕ → List TargetPort → Option TcPropagation
+propagate_tc h xs s q a hello stamp ps = elim (confirm_targets h xs s q a hello stamp ps) [
+    None ↦ None
+  | Some plan ↦ elim (apply_propagation plan.0.phase.rows plan.1 hello) [
+        None ↦ None | Some result ↦ Some (propagated plan.0 plan.1 result.0 result.1)
     ]
 ]
