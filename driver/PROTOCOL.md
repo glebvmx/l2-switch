@@ -77,6 +77,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 57 | Generation 8, sequence 8, list of links, opcode 56 body | Commit a full STP snapshot with one logical LAG |
 | 58 | Opcode 13 body, full Port ID 2, logical port ID 2, port admin 1, aggregator enabled 1, delay 2, command generation 8, list of opcode 56 member rows, list of opcode 29 samples | Re-elect RSTP roles on a LAG change and poll discard |
 | 59 | Payload length 2, LLDPDU | Inspect mandatory LLDP TLVs with MAC identifiers |
+| 60 | Elapsed seconds 4, list of neighbors, optional (local port 2, payload length 2, LLDPDU) | Age a snapshot and apply one optional arrival |
 
 Opcodes 3, 7 and 57 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -634,3 +635,12 @@ A positive header precedes the Chassis ID MAC (6), Port ID MAC (6), TTL
 in seconds widened to 8 bytes and the re-encoded LLDPDU (24). An unsupported
 or malformed payload returns only the negative header. Invalid framing,
 including a declared length above 4096, returns byte 2. Bridge state is unchanged.
+
+Opcode 60 uses [neighbor rows](../DESIGN.md#lldp-neighbor-lifetime) containing
+local port (2), Chassis ID MAC (6), Port ID MAC (6) and remaining seconds (2).
+An arrival uses the opcode 59 payload. An absent arrival only advances time.
+A positive header precedes the complete new list including its two-byte count.
+When a new key cannot fit, the list contains only the aged survivors.
+Invalid snapshots, zero arrival ports and rejected LLDPDUs return only the
+negative header. Framing errors, including more than 256 input rows, return
+byte 2. The controller retains the list. Bridge time and state are unchanged.

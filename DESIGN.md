@@ -235,6 +235,14 @@ The [codec](lldp/src/lib.rt) accepts a 24-byte LLDPDU with four consecutive TLVs
 
 This local profile preserves identifier octets without checking address policy or uniqueness. It rejects other subtypes, optional TLVs, duplicates, reordered fields and trailing bytes. A caller must isolate the LLDPDU from the Ethernet envelope, padding and FCS. Inspection neither admits frames to the bridge nor maintains neighbor state.
 
+## LLDP neighbor lifetime
+
+The controller owns one ordered snapshot of up to 256 neighbors across all receiving ports. [`lldp::update`](lldp/src/lib.rt) keys each row by the positive local port ID, Chassis ID MAC and Port ID MAC. A stored TTL is the remaining lifetime in whole seconds. Duplicate keys, zero lifetimes and zero local IDs invalidate the input even if those rows would expire in this step.
+
+Supply elapsed seconds and optionally one [decoded LLDPDU](#lldp-mandatory-tlvs) at the end of that interval. Remove every row whose lifetime has elapsed and subtract the interval from all other lifetimes. An arrival replaces any old row for its key. A zero TTL withdraws that key, including when already absent. A positive TTL appends a fresh row with its entire advertised lifetime, even at the expiry boundary. Other survivors retain their order.
+
+The local capacity policy ignores a new key when all slots remain occupied. Aging still takes effect. Refreshes free their own slot. On success retain the returned snapshot and advance the controller clock. On rejection retain the old snapshot and account for the interval on the next valid call. The controller must serialize updates and maintain stable port bindings.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

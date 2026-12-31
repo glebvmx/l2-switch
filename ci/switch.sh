@@ -37,6 +37,7 @@ go test -trimpath -mod=readonly -count=1 -v ./harness ./harness/bench ./sim | te
 ! grep -Eq '^[[:space:]]*--- SKIP:' "$out/traces.log" || exit 1
 grep -Fq 'first seed 1, 1000 traces, 51000 individual transitions and snapshots' "$out/traces.log"
 grep -Fq 'LLDP checked mandatory MAC TLVs, 24 truncations, 6144 byte cases, TTL and framing' "$out/traces.log"
+grep -Fq 'LLDP neighbors checked expiry, refresh, withdrawal, 112 key bits, capacity and invalid snapshots' "$out/traces.log"
 grep -Fq 'LACP v1 checked 110 truncations, two oversized payloads and 28160 single-byte cases' "$out/traces.log"
 grep -Fq 'LACP flags checked 65536 Actor and Partner state pairs and three invalid requests' "$out/traces.log"
 grep -Fq 'LACP partner checked 4096 combinations, 112 identity bits, 512 flag variations and four invalid requests' "$out/traces.log"

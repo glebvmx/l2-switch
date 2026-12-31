@@ -610,6 +610,12 @@ The [total codec](lldp/src/lib.rt) implements the [wire model](lldp/specs/Lib.an
 
 The [Go oracle](harness/lldp_test.go) walks declared TLV lengths and compares acceptance, both identifiers, the widened TTL and exact encoded bytes. It checks every truncation, every single-byte substitution, shutdown and maximum TTL, swapped identifiers, duplicates, optional TLVs, padding and bad stream framing. The surrounding driver test checks that inspection preserves the bridge snapshot.
 
+## LLDP neighbor lifetime
+
+[Loop invariants](lldp/proofs/Invariants.antt) connect duplicate detection, snapshot validation and aging to the [list model](lldp/specs/Lib.antt). [Lifetime](lldp/specs/Lifetime.antt) proves expiry at or after the deadline, aging of unrelated live rows, removal of all old copies of the arriving key, zero-TTL withdrawal, insertion with space and the 256-row output bound. A matching key guarantees space for refresh. The full-table rule retains the aged rows.
+
+[checkNeighbors](harness/lldp_neighbor_test.go) compares full snapshots against a Go map of deadlines with separate insertion order. The next request reuses the actual rows from the driver. Cases cover all 112 key bits, replacement at expiry, shorter TTL, repeated withdrawal, large elapsed intervals, saturation, invalid rows and malformed requests. These checks assume a [controller-owned clock and port mapping](DESIGN.md#lldp-neighbor-lifetime).
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

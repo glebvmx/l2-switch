@@ -73,6 +73,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [RSTP election on LAG changes](PROOFS.md#rstp-election-on-lag-changes) retires stale paths and requests confirmed discard on loss and recovery.
   - [LAG recovery E2E](PROOFS.md#lag-recovery-e2e) follows Mux replies through RSTP failover, synchronization and phase confirmation to tagged traffic on the logical bridge.
 - LLDP. The [mandatory TLV codec](PROOFS.md#lldp-mandatory-tlvs) checks MAC identifiers, TTL and End in a minimal LLDPDU.
-  - Next, model neighbor refresh, expiry and zero-TTL withdrawal per receiving port.
+  - [Neighbor lifetime](PROOFS.md#lldp-neighbor-lifetime) handles refresh, expiry and zero-TTL withdrawal per receiving port.
+  - Next, check Ethernet framing and padding for the minimal LLDPDU before updating neighbors.
 - IGMP snooping and QinQ, each with its own packet and state model.
 - Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.

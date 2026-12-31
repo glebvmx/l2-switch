@@ -244,6 +244,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/6aebc6df64
 
 Source review remains open for IEEE 802.1AB and applicable amendments. The IEEE working group contributions on [single-frame LLDP](https://www.ieee802.org/1/files/public/docs2025/new-bottorff-lldp-for-lsvr-0425-v00.pdf#page=3) and [MAC identifier subtypes](https://www.ieee802.org/1/files/public/docs2022/60802-Dorr-LLDP-0322-v01.pdf#page=3) inform the [local profile](DESIGN.md#lldp-mandatory-tlvs). [`decode` and `encode`](https://github.com/glebvmx/rattler-switch/blob/d84a008fae2244d77cb8ec47bd8d61c40a6397eb/lldp/src/lib.rt) handle only the mandatory sequence with MAC identifiers. [Roundtrip](https://github.com/glebvmx/rattler-switch/blob/d84a008fae2244d77cb8ec47bd8d61c40a6397eb/lldp/specs/Roundtrip.antt) covers size, field recovery and rejection. [checkLLDP](https://github.com/glebvmx/rattler-switch/blob/d84a008fae2244d77cb8ec47bd8d61c40a6397eb/harness/lldp_test.go) compares a separate TLV parser with the executable.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/1f7e51e9e3f2f745126ec2f60b0e0e201041a84c/harness/lldp_test.go) at `1f7e51e9e3f2f745126ec2f60b0e0e201041a84c` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53028872722). The separate stand run has `results.sha256` digest `1d5b3c5ea73f5d4d3caf79f66d1c42099ee698c3af31810a465915babfaa64cb`.
+
+## LLDP neighbor lifetime
+
+Source review remains open for IEEE 802.1AB and applicable amendments. The [local table policy](DESIGN.md#lldp-neighbor-lifetime) uses [`update`](https://github.com/glebvmx/rattler-switch/blob/00910844099c764f13a6f009a95744364f8d1c3a/lldp/src/lib.rt) with a bounded controller snapshot. [Lifetime](https://github.com/glebvmx/rattler-switch/blob/00910844099c764f13a6f009a95744364f8d1c3a/lldp/specs/Lifetime.antt) covers aging, replacement and capacity. [checkNeighbors](https://github.com/glebvmx/rattler-switch/blob/00910844099c764f13a6f009a95744364f8d1c3a/harness/lldp_neighbor_test.go) checks complete driver responses against a separate deadline model.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -272,7 +278,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
 | LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit), [aggregator selection](#lacp-aggregator-selection), [Mux binding](#lacp-mux-binding), [wait-to-restore](#lacp-wait-to-restore), [Mux operation](#lacp-mux-operation), [LAG availability](#lag-availability), [logical LAG link](#logical-lag-link) and [RSTP election](#rstp-election-on-lag-changes) based on a draft. [LAG recovery E2E](#lag-recovery-e2e) tested | Check [802.1AX-2020][ax] and AXdz |
-| LLDP | [Mandatory TLVs](#lldp-mandatory-tlvs) with MAC identifiers | Neighbor lifetime, optional TLVs and Ethernet framing |
+| LLDP | [Mandatory TLVs](#lldp-mandatory-tlvs) with MAC identifiers and [neighbor lifetime](#lldp-neighbor-lifetime) | Ethernet framing and optional TLVs |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |
