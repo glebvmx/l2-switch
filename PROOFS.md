@@ -457,6 +457,14 @@ The [AnTT completion proof](topology/specs/Completion.antt) covers the final obs
 
 [Driver tests](harness/port_graph_test.go) cover 128 multi-VLAN plans, premature checks, stale and missing reports, changed port states, reordered bridges, sequence exhaustion and repeat observations. The controller supplies the original plan and current remote observations. This check establishes agreement with the target at the supplied round. It cannot authenticate remote data or reconstruct execution history.
 
+## Staged change E2E
+
+[The Go harness](harness/staged_bridges_test.go) starts three independent copies of the pinned driver with distinct generations and sequences. On a triangle A–B–D–A, B must block B–D before D opens D–A. A keeps both ports forwarding and must still confirm both phases.
+
+The harness checks each opcode 38 batch byte for byte and dispatches the returned opcode 3 bodies to the corresponding processes. It tries all six orders in each phase, giving 36 complete changes. After each command it reads counters from every process and probes both ports with tagged broadcasts on VLANs 10 and 4094. Both trunks stay in forwarding mode, so ingress acceptance identifies the blocked bit in this fixture. Egress must also match the other port's state.
+
+All 144 partial rounds must reject release or completion. Each complete blocking round must release the target batch, and each final round must pass opcode 39. The probes exercise individual bridges. The harness supplies the cable map to the planner and does not relay frames between processes in this test.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

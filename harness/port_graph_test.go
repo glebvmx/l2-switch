@@ -18,53 +18,100 @@ type cable struct {
 	p, q uint16
 }
 
+func encodeGraphLinks(e *encoder, links []Link) {
+	e.short(uint16(len(links)))
+	for _, l := range links {
+		e.short(l.ID)
+		e.octet(l.Mode)
+		e.flag(l.Blocked)
+	}
+}
+
+func encodeGraphSnapshots(e *encoder, peers []peerView) {
+	e.short(uint16(len(peers)))
+	for _, v := range peers {
+		e.wide(v.id)
+		e.wide(v.stamp)
+		e.wide(v.generation)
+		e.wide(v.sequence)
+		e.word(32)
+		e.wide(300)
+		e.short(uint16(len(v.ports)))
+		for _, p := range v.ports {
+			e.port(p)
+		}
+		encodeGraphLinks(e, v.links)
+	}
+}
+
+func graphRequest(s Response, vid uint16, local, stamp uint64, peers []peerView, cs ...cable) []byte {
+	var e encoder
+	e.octet(36)
+	e.short(vid)
+	e.wide(stamp)
+	e.wide(local)
+	e.wide(s.Generation)
+	e.wide(s.Sequence)
+	encodeGraphSnapshots(&e, peers)
+	e.short(uint16(len(cs)))
+	for _, x := range cs {
+		e.wide(x.a)
+		e.short(x.p)
+		e.wide(x.b)
+		e.short(x.q)
+	}
+	return e.buf
+}
+
+func stagedRequest(s Response, op byte, release bool, vid uint16, round uint64, live, old, goal []peerView, cs ...cable) []byte {
+	e := encoder{buf: graphRequest(s, vid, live[0].id, live[0].stamp, live[1:], cs...)}
+	e.buf[0] = op
+	if op == 38 {
+		e.flag(release)
+	}
+	e.wide(round)
+	e.wide(round + 1)
+	e.wide(round + 2)
+	e.short(uint16(len(old)))
+	for i, v := range old {
+		e.wide(v.id)
+		e.wide(v.generation)
+		e.wide(v.sequence)
+		encodeGraphLinks(&e, v.links)
+		encodeGraphLinks(&e, goal[i].links)
+	}
+	return e.buf
+}
+
+// Compare the entire batch before returning the driver's actual command bodies.
+func checkStageBatch(t *testing.T, c *Client, s Response, req []byte, live, want []peerView) [][]byte {
+	t.Helper()
+	e := rstpHeader(s, true)
+	e.short(uint16(len(live)))
+	type span struct{ start, end int }
+	spans := make([]span, len(live))
+	for i, v := range live {
+		e.wide(v.id)
+		spans[i].start = len(e.buf)
+		e.octet(updateSTP)
+		e.wide(v.generation)
+		e.wide(v.sequence + 1)
+		encodeGraphLinks(&e, want[i].links)
+		spans[i].end = len(e.buf)
+	}
+	got := checkRSTPReply(t, c, req, e.buf)
+	commands := make([][]byte, len(live))
+	for i, b := range spans {
+		commands[i] = got[b.start:b.end]
+	}
+	return commands
+}
+
 func checkPortGraph(t *testing.T, c *Client) {
 	t.Helper()
 	const local, b, d, round = 1, 1<<48 + 1, 1<<63 + 1, 1<<56 + 7
-	encodeLinks := func(e *encoder, links []Link) {
-		e.short(uint16(len(links)))
-		for _, l := range links {
-			e.short(l.ID)
-			e.octet(l.Mode)
-			e.flag(l.Blocked)
-		}
-	}
-	snapshots := func(e *encoder, peers []peerView) {
-		e.short(uint16(len(peers)))
-		for _, v := range peers {
-			e.wide(v.id)
-			e.wide(v.stamp)
-			e.wide(v.generation)
-			e.wide(v.sequence)
-			e.word(32)
-			e.wide(300)
-			e.short(uint16(len(v.ports)))
-			for _, p := range v.ports {
-				e.port(p)
-			}
-			encodeLinks(e, v.links)
-		}
-	}
-	requestAt := func(s Response, vid uint16, stamp uint64, peers []peerView, cs ...cable) []byte {
-		var e encoder
-		e.octet(36)
-		e.short(vid)
-		e.wide(stamp)
-		e.wide(local)
-		e.wide(s.Generation)
-		e.wide(s.Sequence)
-		snapshots(&e, peers)
-		e.short(uint16(len(cs)))
-		for _, x := range cs {
-			e.wide(x.a)
-			e.short(x.p)
-			e.wide(x.b)
-			e.short(x.q)
-		}
-		return e.buf
-	}
 	request := func(s Response, vid uint16, peers []peerView, cs ...cable) []byte {
-		return requestAt(s, vid, round, peers, cs...)
+		return graphRequest(s, vid, local, round, peers, cs...)
 	}
 	var s Response // TestDriverStream has just reset this bridge.
 	reject := func(req []byte) { t.Helper(); checkRSTPReply(t, c, req, rstpHeader(s, false).buf) }
@@ -180,7 +227,7 @@ func checkPortGraph(t *testing.T, c *Client) {
 		e := encoder{buf: request(s, 10, old, cs...)}
 		e.buf[0] = 37
 		e.wide(end)
-		snapshots(&e, next)
+		encodeGraphSnapshots(&e, next)
 		return e.buf
 	}
 	triangle := func(bits int, stamp uint64) []peerView {
@@ -246,46 +293,18 @@ func checkPortGraph(t *testing.T, c *Client) {
 	reject(transition(start, next, end, ab))
 	apply(view(local, 16))
 	reject(req)
-	plan := func(e encoder, old, goal []peerView) []byte {
-		e.wide(round)
-		e.wide(round + 1)
-		e.wide(round + 2)
-		e.short(uint16(len(old)))
-		for i, v := range old {
-			e.wide(v.id)
-			e.wide(v.generation)
-			e.wide(v.sequence)
-			encodeLinks(&e, v.links)
-			encodeLinks(&e, goal[i].links)
-		}
-		return e.buf
-	}
 	stageOn := func(vid uint16, release bool, live, old, goal []peerView, cs ...cable) []byte {
-		e := encoder{buf: requestAt(s, vid, live[0].stamp, live[1:], cs...)}
-		e.buf[0] = 38
-		e.flag(release)
-		return plan(e, old, goal)
+		return stagedRequest(s, 38, release, vid, round, live, old, goal, cs...)
 	}
 	finish := func(live, old, goal []peerView) []byte {
-		e := encoder{buf: requestAt(s, 10, live[0].stamp, live[1:], ab, bc, ca)}
-		e.buf[0] = 39
-		return plan(e, old, goal)
+		return stagedRequest(s, 39, false, 10, round, live, old, goal, ab, bc, ca)
 	}
 	stage := func(release bool, live, old, goal []peerView) []byte {
 		return stageOn(10, release, live, old, goal, ab, bc, ca)
 	}
 	batch := func(req []byte, live, want []peerView) {
 		t.Helper()
-		e := rstpHeader(s, true)
-		e.short(uint16(len(live)))
-		for i, v := range live {
-			e.wide(v.id)
-			e.octet(3)
-			e.wide(v.generation)
-			e.wide(v.sequence + 1)
-			encodeLinks(&e, want[i].links)
-		}
-		checkRSTPReply(t, c, req, e.buf)
+		checkStageBatch(t, c, s, req, live, want)
 	}
 	// An independently numbered UpdateSTP is required even on bridges
 	// with no changes. Only the intersection survives the blocking phase.

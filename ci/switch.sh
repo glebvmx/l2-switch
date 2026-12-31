@@ -64,12 +64,13 @@ grep -Fq 'RSTP flush map checked reconfiguration, malformed bindings, replay, li
 grep -Fq 'RSTP flush commands checked 255 ports, exact fit, exhaustion, stale generations and replay' "$out/traces.log"
 grep -Fq 'RSTP flush effect checked two VLANs, MAC moves, relearning and replay across generations' "$out/traces.log"
 grep -Fq 'RSTP static forest checked 1024 simple graphs, 729 multigraphs, reordered links and 4096 wires' "$out/traces.log"
+grep -Fq 'Staged E2E checked 3 bridge processes, 36 dispatch orders and 144 partial rounds' "$out/traces.log"
 grep -Fq 'Completion checked 128 plans, full target reports, stale counters and final sequence' "$out/traces.log"
 grep -Fq 'All VLANs checked 128 triangle plans, remote-only VID 4094, parallel cables and mixed tagging' "$out/traces.log"
 grep -Fq 'Staged changes checked 4096 triangle plans, exact blocking confirmations, stale reports and sequence exhaustion' "$out/traces.log"
 grep -Fq 'Port transition checked 4096 pairs of snapshots and 64 endpoint choices each' "$out/traces.log"
 grep -Fq 'Port graph checked 576 endpoint pairs, VLANs, parallel links, stale snapshots and ambiguous wiring' "$out/traces.log"
-for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
+for name in BenchmarkKeys DriverStream StagedBridges Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
 

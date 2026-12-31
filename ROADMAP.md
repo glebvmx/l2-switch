@@ -43,6 +43,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Staged changes](PROOFS.md#staged-changes) separate blocking and enabling on fixed configurations. Release requires exact intermediate snapshots from every bridge.
   - [VLAN coverage](PROOFS.md#vlan-coverage) checks both phases of the same plan across all configured VLANs before returning port-wide commands.
   - [Final STP confirmation](PROOFS.md#final-stp-confirmation) checks the complete target round against both phases and the exact state of every bridge.
-  - Next, exercise the full staged change on independent bridge processes. Dispatch the returned commands, read back each bridge and verify that partial application prevents release or completion.
+  - [Staged change E2E](PROOFS.md#staged-change-e2e) dispatches the returned commands to three bridge processes. Partial application blocks release and completion in every delivery order.
+  - Next, relay tagged broadcasts between the three processes along the actual cable map. Check for duplicate delivery and verify the final forwarding paths on both VLANs.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
