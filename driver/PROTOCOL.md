@@ -69,6 +69,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 49 | Opcode 48 fields, elapsed seconds 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate the first Expired interval after link restoration |
 | 50 | Operational Actor 15, previous Partner 15, selection 1, NTT 1, length 2, LACPDU bytes (up to 4096) | Apply updateSelected and updateNTT and record the arrival |
 | 51 | Mode 1, remaining seconds 1, NTT 1, BEGIN 1, operational 1, txOpportunity 1, Actor 15, Partner 15, Collector Max Delay 2 | Evaluate one LACP transmit opportunity |
+| 52 | Actor 15, Partner 15, operational 1, attached 1, Ready 1, Wtr_Waiting 1, count 2, aggregator rows | Select an aggregator for an Unselected port |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -552,3 +553,15 @@ precedes the new mode, remaining seconds, NTT and packet-present flag
 (one byte each). If present, one canonical 110-byte payload follows.
 The driver returns it to the caller without storing the clock or
 transmitting on a physical interface.
+
+Opcode 52 takes two operational records in opcode 42 order and four
+strict flags. Each row carries ID 2, System ID 8, Key 2, enabled flag 1
+and occupancy 1. Use 0 for vacant, 1 for exclusive or 2 for shared.
+Only shared rows append Partner System ID 8 and Partner Key 2.
+Unknown codes, malformed records and counts above 4096 return byte 2.
+The [selection rules](../DESIGN.md#lacp-aggregator-selection) reject
+ineligible ports and inconsistent inventories, including more than
+255 rows, with only the negative header. A positive header with zero
+outputs precedes the ID 2, selection 1 and Ready 1. No match returns
+three zero values. A match returns a nonzero ID, 2 and 1. The driver
+leaves the bridge and reservations unchanged.

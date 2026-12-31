@@ -554,6 +554,12 @@ The [Transmit proofs](lacp/specs/Transmit.antt) cover invalid timers, reset prec
 
 The [opcode 51 oracle](harness/lacp_transmit_test.go) crosses 34 valid clock samples and six out-of-range samples with 4,096 flag combinations each. It checks the clock and every output octet. Nine linked steps start with the outstanding NTT from [Current entry](#lacp-current-entry) and cover denied grants, release, rate changes, expiry and link loss. Seven invalid requests exercise framing and strict field codes.
 
+## LACP aggregator selection
+
+The [loop invariants](lacp/proofs/Invariants.antt) relate the unvisited suffix to the full inventory during validation and lookup. In [Aggregation](lacp/specs/Aggregation.antt), `authorized` identifies an enabled input row with the returned ID, matching local system and key, and either matching group or vacant capacity. It proves the port was operational, detached, outside restoration wait and initially without Ready. `shareable` requires Aggregation on both ends. `reuse`, `fallback` and `reject` distinguish an existing match, a vacancy search and an invalid snapshot.
+
+The [opcode 52 test](harness/lacp_selection_test.go) starts with a changed sender from opcode 50. It crosses twelve row classes at three positions, four endpoint Aggregation combinations and sixteen port states. It also checks empty and oversized inventories, the 255-row boundary, ordering, loopback and malformed records. Atomic reservation remains a [controller obligation](DESIGN.md#lacp-aggregator-selection).
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

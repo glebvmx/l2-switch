@@ -143,6 +143,18 @@ A due transmission with [txOpportunity](https://1.ieee802.org/wp-content/uploads
 
 The caller owns the clock, resource and rate limits. Grant permission only when it can accept one packet. Commit the returned clock with that handoff and consume the grant once. The model does not schedule wall time or perform network I/O.
 
+## LACP aggregator selection
+
+`lacp::select_aggregator` evaluates one Unselected port after the controller has released its previous claim. Use the operational Actor and Partner from [Receive](#lacp-current-entry). This profile requires a live, detached port with Ready and Wtr_Waiting clear. It rejects same-system links. The [draft selection rules](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=75) also discuss loopback, standby and reassignment. Those cases remain outside the profile.
+
+Supply a complete inventory of up to 255 aggregators in strictly increasing nonzero ID order. Include reservations awaiting attachment. Each row gives the local System ID including priority, operational Key, administrative enablement and occupancy. A vacant row has no claims. An exclusive row serves one solitary link. A shared row stores the Partner System ID and Key common to all its members.
+
+1. Match the local System ID and Key. If both ends permit aggregation, prefer an existing shared row with the same Partner System ID and Key. Reject duplicate matches or a matching group still held on a disabled row. Wait for teardown before retrying.
+2. Otherwise use the first enabled matching vacant row. Lowest aggregator ID is the local tie-break rule. The [draft default](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=76) assumes additional port associations. A solitary link always requires its own vacant row.
+3. With no suitable row, return Unselected with Ready clear. A match returns Selected and Ready for Mux. Selection alone cannot enable forwarding.
+
+The controller serializes decisions on fresh snapshots. Reserve the returned row and commit the port state together before selecting another port. Record an exclusive claim if either Aggregation bit is clear, otherwise a shared claim for the operational Partner. Discard stale results and wait for detachment and Ready clearance after a change. The function cannot verify completeness of the inventory or perform an attachment.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

@@ -190,6 +190,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/09534848a9
 
 Source review remains open for [802.1AX-2020][ax] and AXdz. [Draft §6.4.14 and Figure 6-17](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=81) guide [`transmit`](https://github.com/glebvmx/rattler-switch/blob/4686df3cdf8ab491d82da8fa5646f185ba487bda/lacp/src/lib.rt). The [Transmit proofs](https://github.com/glebvmx/rattler-switch/blob/4686df3cdf8ab491d82da8fa5646f185ba487bda/lacp/specs/Transmit.antt) cover the clock, NTT and grant conditions. [checkLACPTransmit](https://github.com/glebvmx/rattler-switch/blob/4686df3cdf8ab491d82da8fa5646f185ba487bda/harness/lacp_transmit_test.go) checks emitted bytes and carries a pending NTT from the receive machine into transmission. Timing accuracy, rate enforcement and delivery belong to the controller.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/36756337a81a7576916607a4f4331b497c72b29c/harness/lacp_transmit_test.go) at `36756337a81a7576916607a4f4331b497c72b29c` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53013666531). The separate stand run has `results.sha256` digest `5ef57e653388d985279fcaff5eda37aaddf8999580736a0b1f8534c0860efddd`.
+
+## LACP aggregator selection
+
+Source review remains open for [802.1AX-2020][ax] and AXdz. [Draft §6.4.12.1](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=75) guides the detached port profile in [`select_aggregator`](https://github.com/glebvmx/rattler-switch/blob/a0f5d9348143499faecb29830fcb987e23adc190/lacp/src/lib.rt). The [Aggregation proofs](https://github.com/glebvmx/rattler-switch/blob/a0f5d9348143499faecb29830fcb987e23adc190/lacp/specs/Aggregation.antt) trace Ready to an enabled compatible row. [checkLACPSelection](https://github.com/glebvmx/rattler-switch/blob/a0f5d9348143499faecb29830fcb987e23adc190/harness/lacp_selection_test.go) covers reuse, solitary links, allocation and rejection. The controller supplies a complete snapshot and reserves the choice atomically. Loopback, standby allocation and Mux are outside this result.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -217,7 +223,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry) and [Transmit](#lacp-transmit) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model aggregator selection and Mux |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit) and [aggregator selection](#lacp-aggregator-selection) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model Mux |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |
