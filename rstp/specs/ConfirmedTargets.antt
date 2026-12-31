@@ -1,0 +1,113 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], true, false, length, eqb, not, ℕ,
+    ◌&&◌, ◌⊎◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use TcHistory, TcConfirmation, TcInput, TcSignal, PhaseRequest, PhaseSample,
+    TargetPort, TimedPort, Observed, RootPort, DesignatedPort
+from Rattle.rstp.specs use confirm_targets, confirm_tc, was_active, target_rows, target_input,
+    current_targets, local_mask, tc_mask, tc_origin, tc_coherent, same_source
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.rstp.specs.Targets as targets
+use Rattle.rstp.specs.ConfirmedTc as local
+
+-- Recover the exact confirmation and its complete post-tick observation set.
+pub checked : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello stamp : ℕ) (ps : List TargetPort) (r : TcConfirmation) (m : List Bool) →
+    confirm_targets h xs s q a hello stamp ps ≡ Some (r, m) →
+    let cs = target_rows ps hello in
+    (confirm_tc h xs s q a hello ≡ Some r) × (current_targets ps stamp ≡ true)
+    × (tc_coherent r.phase.rows r.phase.choice.roles cs ≡ true)
+    × (local_mask r a.observed cs ≡ Some m)
+checked h xs s q a hello stamp ps r m hit =
+    let step : confirm_tc h xs s q a hello ≡ Some r = grind_qf only hit in
+    let plan : local_mask r a.observed (target_rows ps hello) ≡ Some m =
+        grind_qf only (hit, step) in
+    (step, grind_qf only hit, grind_qf only plan, plan)
+
+pub complete : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello stamp : ℕ) (ps : List TargetPort) (r : TcConfirmation) (m : List Bool) →
+    confirm_tc h xs s q a hello ≡ Some r → length ps ≤ 255 → current_targets ps stamp ≡ true →
+    local_mask r a.observed (target_rows ps hello) ≡ Some m →
+    confirm_targets h xs s q a hello stamp ps ≡ Some (r, m)
+complete h xs s q a hello stamp ps r m step size fresh plan =
+    grind_qf only (step, size, fresh, plan)
+
+-- Neither a pending/closed report nor a steady confirmation issues targets.
+pub quiet : (r : TcConfirmation) (o : Observed) (cs : List TcInput) (m : List Bool) →
+    local_mask r o cs ≡ Some m →
+    (r.signal ≡ None → m ≡ tc_mask cs o.local false)
+    × ((d : TcSignal) → r.signal ≡ Some d → d.detected ≡ false → m ≡ tc_mask cs o.local false)
+quiet r o cs m plan = (λ absent. grind_qf only (plan, absent),
+    λ d sig steady. grind_qf only (plan, sig, steady))
+
+pub entry : (r : TcConfirmation) (o : Observed) (cs : List TcInput) (c : TcInput) (d : TcSignal) →
+    tc_coherent r.phase.rows r.phase.choice.roles cs ≡ true → r.signal ≡ Some d →
+    tc_origin cs o.local ≡ Some c → same_source c o ≡ true →
+    local_mask r o cs ≡ Some (tc_mask cs o.local d.detected)
+entry r o cs c d aligned sig at same = grind_qf only (aligned, sig, at, same)
+
+-- Each mask bit corresponds to one actual stamped input in the same position.
+stamped : (ps : List TargetPort) (stamp hello i : ℕ) (c : TcInput) →
+    current_targets ps stamp ≡ true → get_elem? (target_rows ps hello) i ≡ Some c →
+    (p : TargetPort) × (get_elem? ps i ≡ Some p) × (p.stamp ≡ stamp) × (c ≡ target_input p hello)
+stamped [] stamp hello i c fresh at = absurd (grind_qf only at)
+stamped (p ∷ ps) stamp hello zero c fresh at =
+    (p, refl, grind_qf only fresh, grind_qf only at)
+stamped (p ∷ ps) stamp hello (suc i) c fresh at =
+    stamped ps stamp hello i c (grind_qf only fresh) at
+
+abbrev pub Detection : TcConfirmation → Observed → List TcInput → List Bool → Type 0
+Detection r o cs m =
+    (d : TcSignal) × (r.signal ≡ Some d) × (d.detected ≡ true)
+    × (src : TcInput) × (tc_origin cs o.local ≡ Some src) × (same_source src o ≡ true)
+    × (m ≡ tc_mask cs o.local true)
+
+pub detected : (r : TcConfirmation) (o : Observed) (cs : List TcInput) (m : List Bool) (i : ℕ) →
+    local_mask r o cs ≡ Some m → get_elem? m i ≡ Some true → Detection r o cs m
+detected r o cs m i plan bit = cases r.signal refl (tc_origin cs o.local) refl
+  where
+    cases : (v : Option TcSignal) → r.signal ≡ v → (u : Option TcInput) →
+        tc_origin cs o.local ≡ u → Detection r o cs m
+    cases None off u src =
+        let out = (quiet r o cs m plan).0 off in
+        let w = targets.recipient cs o.local false i (grind_qf only (out, bit)) in
+        absurd (grind_qf only w.2)
+    cases (Some d) sig None miss = absurd (grind_qf only (plan, sig, miss))
+    cases (Some d) sig (Some c) at =
+        let out : m ≡ tc_mask cs o.local d.detected = grind_qf only (plan, sig, at) in
+        let w = targets.recipient cs o.local d.detected i (grind_qf only (out, bit)) in
+        (d, sig, w.2, c, at, grind_qf only (plan, sig, at), grind_qf only (out, w.2))
+
+pub safety : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello stamp : ℕ) (ps : List TargetPort) (r : TcConfirmation)
+    (m : List Bool) (i : ℕ) → confirm_targets h xs s q a hello stamp ps ≡ Some (r, m) →
+    get_elem? m i ≡ Some true →
+    Detection r a.observed (target_rows ps hello) m × (r.phase.confirmed ≡ true)
+    × (was_active h.active a.observed.local ≡ false)
+    × (p : TargetPort) × (get_elem? ps i ≡ Some p) × (p.stamp ≡ stamp)
+    × (p.observed.local ≢ a.observed.local) × (p.edge ≡ false)
+    × (p.observed.learning ≡ true) × (p.observed.forwarding ≡ true)
+    × ((p.observed.role ≡ RootPort) ⊎ (p.observed.role ≡ DesignatedPort))
+safety h xs s q a hello stamp ps r m i hit bit =
+    let w = checked h xs s q a hello stamp ps r m hit in
+    let cs = target_rows ps hello in
+    let d = detected r a.observed cs m i w.3 bit in
+    let src = local.source h xs s q a hello r w.0 (grind_qf only d.1) in
+    let y = targets.recipient cs a.observed.local true i (grind_qf only (d.6, bit)) in
+    let ok = targets.aligned r.phase.rows r.phase.choice.roles cs i y.0 w.2 y.1 in
+    let row = stamped ps stamp hello i y.0 w.1 y.1 in
+    (d, grind_qf only (src.2, src.5), grind_qf only (src.5, d.1, d.2),
+        row.0, row.1, row.2, grind_qf only (row.3, y.3),
+        grind_qf only (row.3, y.4), grind_qf only (row.3, y.4, ok.4),
+        grind_qf only (row.3, y.4), grind_qf only (row.3, y.4))
+
+pub width : (r : TcConfirmation) (o : Observed) (cs : List TcInput) (m : List Bool) →
+    local_mask r o cs ≡ Some m → length m ≡ length r.phase.rows
+width r o cs m plan =
+    let ok : tc_coherent r.phase.rows r.phase.choice.roles cs ≡ true = grind_qf only plan in
+    let n = targets.coverage r.phase.rows r.phase.choice.roles cs ok in
+    let send : Bool = elim r.signal [ None ↦ false | Some d ↦ d.detected ] in
+    let out : m ≡ tc_mask cs o.local send = grind_qf only plan in
+    grind_qf only (n, out, targets.width cs o.local send)

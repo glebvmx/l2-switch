@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use target_inputs-given
+from Rattle.rstp.specs use current_targets, target_rows
 from Rattle.rstp.crate.given use was_active-given, remember-given
 from Rattle.rstp.specs use was_active as seen, remember as updated, forget
 from Rattle.rstp.crate.given use replace_timed-given
@@ -12,7 +14,7 @@ from Rattle.rstp.crate.given use target_observation-given
 from Rattle.rstp.specs use target_observation as find_sample
 from Rattle.rstp.crate.given use find_timed-given, advance_others-given
 from Rattle.rstp.specs use find_timed as lookup, after_frame
-from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, tc_targets-given
+from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, target_mask-given
 from Rattle.rstp.specs use tc_coherent as coherent, tc_origin as origin, tc_mask
 from Rattle.rstp.crate.given use select_root-given, project-given, select_roles-given, confirmed-given,
     sync_plan-given, snapshot-given, advance_time-given, retired-given, at_port-given, tc_at-given
@@ -92,10 +94,10 @@ tc_origin = record {
     loop-c = λ s. origin s.c-iterator s.source ≡ origin s.inputs.now s.source;
 }
 
-abbrev pub tc_targets {𝓁} : tc_targets-given {𝓁, _}
-tc_targets = record {
-    loop-c = λ s. s.mask ++ tc_mask s.c-iterator s.source s.signal.propagate
-        ≡ tc_mask s.inputs.now s.source s.signal.propagate;
+abbrev pub target_mask {𝓁} : target_mask-given {𝓁, _}
+target_mask = record {
+    loop-c = λ s. s.mask ++ tc_mask s.c-iterator s.source s.send
+        ≡ tc_mask s.inputs.now s.source s.send;
 }
 
 abbrev pub find_timed {𝓁} : find_timed-given {𝓁, _}
@@ -136,4 +138,11 @@ was_active = record {
 abbrev pub remember {𝓁} : remember-given {𝓁, _}
 remember = record {
     loop-id = λ s. s.next ++ forget s.id-iterator s.local ≡ updated s.active.now s.local s.args.on;
+}
+
+abbrev pub target_inputs {𝓁} : target_inputs-given {𝓁, _}
+target_inputs = record {
+    loop-p = λ s.
+        (current_targets s.p-iterator s.stamp ≡ current_targets s.ports.now s.stamp)
+        × (s.inputs ++ target_rows s.p-iterator s.hello ≡ target_rows s.ports.now s.hello);
 }

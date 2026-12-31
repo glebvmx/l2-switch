@@ -615,11 +615,17 @@ pub fn tc_targets(bridge: u64, rows: &[TimedPort], seconds: u32, source: u16, in
     if !tc_coherent(next.as_slice(), choice.roles.as_slice(), inputs) { return None; }
     let origin = tc_origin(inputs, source)?;
     let signal = tc_at(next.as_slice(), choice.roles.as_slice(), origin)?;
+    Some(target_mask(inputs, source, signal.propagate))
+}
+
+fn target_mask(inputs: &[TcInput], source: u16, send: bool) -> Vec<bool>
+    ensures { result ≡ specs.tc_mask inputs.now source send }
+{
     let mut mask = Vec::new();
     for &c in inputs {
-        mask.push(signal.propagate && c.observed.local != source && tc_active(c));
+        mask.push(send && c.observed.local != source && tc_active(c));
     }
-    Some(mask)
+    mask
 }
 
 /// Untagged IEEE 802.3 and LLC envelope without FCS. Preserve either a
@@ -1350,4 +1356,54 @@ pub fn confirm_tc(history: TcHistory, rows: &[TimedPort], seconds: u32,
     let active = remember(history.active.as_slice(), local, signal.active);
     let history = TcHistory { bridge: history.bridge, active };
     Some(TcConfirmation { phase, history, signal: Some(signal) })
+}
+
+/// The stamp identifies one controller observation round across all ports.
+/// It is independent of the source command generation.
+#[derive(Clone, Copy)]
+pub struct TargetPort {
+    pub stamp: u64,
+    pub observed: Observed,
+    pub edge: bool,
+}
+
+fn target_inputs(ports: &[TargetPort], stamp: u64, hello: u16) -> Option<Vec<TcInput>>
+    ensures { result ≡ specs.target_inputs ports.now stamp hello }
+{
+    if ports.len() > 255 { return None; }
+    let mut inputs = Vec::new();
+    for &p in ports {
+        if p.stamp != stamp { return None; }
+        inputs.push(TcInput {
+            observed: p.observed, hello, edge: p.edge,
+            was_active: false, received: false, propagated: false,
+        });
+    }
+    Some(inputs)
+}
+
+/// Confirm and select propagation and flush targets using one election.
+/// A queued report can differ from the current snapshot. A confirmed one
+/// must describe the same non-edge source, including both phase bits.
+pub fn confirm_targets(history: TcHistory, rows: &[TimedPort], seconds: u32,
+    pending: Option<PhaseRequest>, sample: PhaseSample, hello: u16, stamp: u64,
+    ports: &[TargetPort]) -> Option<(TcConfirmation, Vec<bool>)>
+    ensures { result ≡ specs.confirm_targets history rows.now seconds pending sample hello stamp ports.now }
+{
+    let inputs = target_inputs(ports, stamp, hello)?;
+    let cs = inputs.as_slice();
+    let next = confirm_tc(history, rows, seconds, pending, sample, hello)?;
+    if !tc_coherent(next.phase.rows.as_slice(), next.phase.choice.roles.as_slice(), cs) {
+        return None;
+    }
+    let o = sample.observed;
+    let send = if let Some(d) = next.signal {
+        let c = tc_origin(cs, o.local)?;
+        if c.edge || role_id(c.observed.role) != role_id(o.role)
+            || c.observed.learning != o.learning || c.observed.forwarding != o.forwarding {
+            return None;
+        }
+        d.detected
+    } else { false };
+    Some((next, target_mask(cs, o.local, send)))
 }

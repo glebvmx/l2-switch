@@ -55,7 +55,7 @@ signal (x ∷ xs) (r ∷ rs) (a ∷ cs) id c ok hit = by_bool (eqb a.observed.lo
         let src = (origin cs id c tail).2 in
         (w.0, grind_qf only (later, ok, src, w.1), w.2)
 
-width : (cs : List TcInput) (id : ℕ) (send : Bool) → length (tc_mask cs id send) ≡ length cs
+pub width : (cs : List TcInput) (id : ℕ) (send : Bool) → length (tc_mask cs id send) ≡ length cs
 width [] id send = refl
 width (c ∷ cs) id send = ap suc (width cs id send)
 
@@ -106,7 +106,7 @@ exact (a ∷ cs) id send (suc i) c at = exact cs id send i c at
 
 -- A selected bit has an actual eligible recipient, including at the end
 -- of the list. This direction does not assume that the caller has a row.
-recipient : (cs : List TcInput) (id : ℕ) (send : Bool) (i : ℕ) →
+pub recipient : (cs : List TcInput) (id : ℕ) (send : Bool) (i : ℕ) →
     get_elem? (tc_mask cs id send) i ≡ Some true →
     (c : TcInput) × (get_elem? cs i ≡ Some c) × (send ≡ true)
     × (c.observed.local ≢ id) × (tc_active c ≡ true)

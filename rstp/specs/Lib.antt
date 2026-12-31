@@ -22,6 +22,7 @@ pub mod Receipt
 pub mod AgreementStepProof
 pub mod Confirmation
 pub mod ConfirmedTc
+pub mod ConfirmedTargets
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -38,7 +39,7 @@ from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.rstp.types use AgreementInput, AgreementStep
 from Rattle.rstp.types use PhaseRequest, PhaseSample, PhaseResult
-from Rattle.rstp.types use TcHistory, TcConfirmation
+from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -924,3 +925,47 @@ confirm_tc h xs s q a hello = cond (ltb hello 256) None
             ])
             (Some (record { phase = p; history = h; signal = None; }))
     ])
+
+abbrev pub current_targets : List TargetPort → ℕ → Bool
+current_targets [] stamp = true
+current_targets (p ∷ ps) stamp = eqb p.stamp stamp && current_targets ps stamp
+
+abbrev pub target_input : TargetPort → ℕ → TcInput
+target_input p hello = record {
+    observed = p.observed; hello = hello; edge = p.edge;
+    was_active = false; received = false; propagated = false;
+}
+
+abbrev pub target_rows : List TargetPort → ℕ → List TcInput
+target_rows [] hello = []
+target_rows (p ∷ ps) hello = target_input p hello ∷ target_rows ps hello
+
+abbrev pub target_inputs : List TargetPort → ℕ → ℕ → Option (List TcInput)
+target_inputs ps stamp hello = cond (leb (length ps) 255 && current_targets ps stamp)
+    (Some (target_rows ps hello)) None
+
+abbrev pub same_source : TcInput → Observed → Bool
+same_source c o = not c.edge && eqb (role_id c.observed.role) (role_id o.role) &&
+    eqb (bit c.observed.learning) (bit o.learning) && eqb (bit c.observed.forwarding) (bit o.forwarding)
+
+abbrev pub local_mask : TcConfirmation → Observed → List TcInput → Option (List Bool)
+local_mask r o cs = cond (tc_coherent r.phase.rows r.phase.choice.roles cs)
+    (elim r.signal [
+        None ↦ Some (tc_mask cs o.local false)
+      | Some d ↦ elim (tc_origin cs o.local) [
+            None ↦ None
+          | Some c ↦ cond (same_source c o) (Some (tc_mask cs o.local d.detected)) None
+        ]
+    ]) None
+
+abbrev pub confirm_targets : TcHistory → List TimedPort → ℕ → Option PhaseRequest →
+    PhaseSample → ℕ → ℕ → List TargetPort → Option (TcConfirmation × List Bool)
+confirm_targets h xs s q a hello stamp ps = elim (target_inputs ps stamp hello) [
+    None ↦ None
+  | Some cs ↦ elim (confirm_tc h xs s q a hello) [
+        None ↦ None
+      | Some r ↦ elim (local_mask r a.observed cs) [
+            None ↦ None | Some mask ↦ Some (r, mask)
+        ]
+    ]
+]

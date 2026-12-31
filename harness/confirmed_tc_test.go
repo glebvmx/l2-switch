@@ -7,18 +7,22 @@ import (
 	"testing"
 )
 
+type tcEvent struct {
+	issue bool
+	control
+	elapsed                   uint32
+	issued, current, reported uint64
+	report                    observation
+	pending, confirmed        bool
+	stamp                     uint64
+	ports                     []targetPort
+}
+
 func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) {
 	t.Helper()
 	const bridge = 0x9000020000000009
 	const generation = 1<<48 + 77
-	type event struct {
-		issue bool
-		control
-		elapsed                   uint32
-		issued, current, reported uint64
-		report                    observation
-		pending, confirmed        bool
-	}
+	type event = tcEvent
 	rows := []clockRow{
 		{rolePort{advertisement{packet, 0x8001, 1}, true, false}, [9]uint32{421, 0, 0, 0, 0, 0, 0, 0, 5}},
 		{rolePort{advertisement{packet, 0x9002, 2}, true, false}, [9]uint32{765, 0, 0, 0, 0, 0, 0, 99, 9}},
@@ -27,7 +31,7 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 		o := observation{rows[i].local, role, true, false, true, false}
 		a := control{observation: o, delay: 256, sync: !active, rapid: true}
 		o.learn, o.forward = active, active
-		return event{true, a, 0, g, g, g, o, false, true}
+		return event{issue: true, control: a, issued: g, current: g, reported: g, report: o, confirmed: true}
 	}
 	encode := func(xs []clockRow, initial uint32, hello uint16, events []event) []byte {
 		e := encoder{buf: timerRequest(bridge, xs, initial)}
@@ -52,6 +56,16 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			e.wide(p.current)
 			e.wide(p.reported)
 			p.report.appendTo(&e)
+			if p.ports != nil {
+				e.buf[0] = 31
+				e.wide(p.stamp)
+				e.short(uint16(len(p.ports)))
+				for _, port := range p.ports {
+					e.wide(port.stamp)
+					port.observation.appendTo(&e)
+					e.flag(port.edge)
+				}
+			}
 		}
 		return e.buf
 	}
@@ -72,6 +86,9 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			want.flag(p.pending)
 			want.flag(p.confirmed)
 			if !p.confirmed {
+				for range p.ports {
+					want.flag(false)
+				}
 				continue
 			}
 			id := p.report.local
@@ -94,6 +111,10 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			want.flag(entry)
 			want.flag(entry)
 			want.word(timers[1])
+			for j, port := range p.ports {
+				eligible := (port.role == 1 || port.role == 2) && !port.edge && port.forward
+				want.flag(entry && i != j && eligible)
+			}
 		}
 		ports := make([]rolePort, len(next))
 		for i, x := range next {
@@ -213,5 +234,6 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 	checkRSTPReply(t, c, append(req, 0), []byte{2})
 	checkRSTPReply(t, c, encode(rows, 0, 512, nil), []byte{2})
 	checkRSTPReply(t, c, encode(rows, 0, 512, append(long, first)), []byte{2})
+	checkConfirmedTargets(t, c, state, packet, first, check, encode)
 	t.Log("RSTP confirmed TC checked 1024 two-port traces, stale reports, expiry and 256 samples")
 }
