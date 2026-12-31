@@ -1,0 +1,41 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use false, true, ◌≡◌
+from Rattle.lacp.types use Info, Lacpdu
+from Rattle.lacp.specs use read_flags, check_partner, record_pdu, current, checked
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from std.Path use ap, refl
+
+abbrev pub SamePort : Info → Info → Type 0
+SamePort a b = (a.system ≡ b.system) × (a.key ≡ b.key) ×
+    (a.port_priority ≡ b.port_priority) × (a.port ≡ b.port)
+
+pub identities : (a : Info) (p : Lacpdu) →
+    SamePort (record_pdu a p).actor a × SamePort (record_pdu a p).partner p.actor ×
+    ((record_pdu a p).partner_version ≡ 1)
+identities a p = ((refl, refl, refl, refl), (refl, refl, refl, refl), refl)
+
+pub local-state : (a : Info) (p : Lacpdu) →
+    read_flags (record_pdu a p).actor.state ≡ current (read_flags a.state)
+local-state a p = (flags-roundtrip (current (read_flags a.state))).1
+
+pub peer-state : (a : Info) (p : Lacpdu) →
+    read_flags (record_pdu a p).partner.state ≡
+        checked (read_flags p.actor.state) (check_partner a p).synchronization
+peer-state a p = (flags-roundtrip (checked (read_flags p.actor.state) (check_partner a p).synchronization)).1
+
+pub cleared : (a : Info) (p : Lacpdu) →
+    ((read_flags (record_pdu a p).actor.state).defaulted ≡ false) ×
+    ((read_flags (record_pdu a p).actor.state).expired ≡ false)
+cleared a p = (ap (λ f. f.defaulted) (local-state a p), ap (λ f. f.expired) (local-state a p))
+
+pub synchronization : (a : Info) (p : Lacpdu) →
+    (read_flags (record_pdu a p).partner.state).synchronization ≡ (check_partner a p).synchronization
+synchronization a p = ap (λ f. f.synchronization) (peer-state a p)
+
+pub short : (a : Info) (p : Lacpdu) → (read_flags a.state).short_timeout ≡ true →
+    (record_pdu a p).timeout_seconds ≡ 3
+short a p enabled = rw enabled refl
+
+pub long : (a : Info) (p : Lacpdu) → (read_flags a.state).short_timeout ≡ false →
+    (record_pdu a p).timeout_seconds ≡ 90
+long a p disabled = rw disabled refl

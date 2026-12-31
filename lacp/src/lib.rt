@@ -139,3 +139,35 @@ pub fn check_partner(local: Info, p: Lacpdu) -> PartnerCheck
         synchronization: peer.synchronization && maintained && (matches || !peer.aggregation),
     }
 }
+
+#[derive(Clone, Copy)]
+pub struct Recorded {
+    pub actor: Info,
+    pub partner: Info,
+    pub partner_version: u8,
+    pub timeout_seconds: u8,
+}
+
+/// Return the operational snapshot after one accepted version 1 PDU.
+/// The caller owns the receive timer and commits the snapshot as a unit.
+pub fn record_pdu(local: Info, p: Lacpdu) -> Recorded
+    ensures { result ≡ specs.record_pdu local p }
+{
+    let mut actor = local;
+    let mut ours = read_flags(local.state);
+    ours.defaulted = false;
+    ours.expired = false;
+    actor.state = encode_flags(ours);
+
+    let mut partner = p.actor;
+    let mut peer = read_flags(p.actor.state);
+    peer.synchronization = check_partner(local, p).synchronization;
+    partner.state = encode_flags(peer);
+
+    Recorded {
+        actor,
+        partner,
+        partner_version: 1,
+        timeout_seconds: if ours.short_timeout { 3 } else { 90 },
+    }
+}

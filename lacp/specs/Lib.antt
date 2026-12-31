@@ -2,9 +2,10 @@
 pub mod Roundtrip
 pub mod StateBits
 pub mod Partner
+pub mod RecordPdu
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, length, not, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
-from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
+from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -77,4 +78,32 @@ check_partner local p = record {
     maintained = maintained local p;
     synchronization = (read_flags p.actor.state).synchronization && maintained local p &&
         (matches local p.partner || not (read_flags p.actor.state).aggregation);
+}
+
+abbrev pub current : Flags → Flags
+current f = record {
+    active = f.active; short_timeout = f.short_timeout; aggregation = f.aggregation;
+    synchronization = f.synchronization; collecting = f.collecting; distributing = f.distributing;
+    defaulted = false; expired = false;
+}
+
+abbrev pub checked : Flags → Bool → Flags
+checked f sync = record {
+    active = f.active; short_timeout = f.short_timeout; aggregation = f.aggregation;
+    synchronization = sync; collecting = f.collecting; distributing = f.distributing;
+    defaulted = f.defaulted; expired = f.expired;
+}
+
+abbrev with_flags : Info → Flags → Info
+with_flags a f = record {
+    system = a.system; key = a.key; port_priority = a.port_priority;
+    port = a.port; state = encode_flags f;
+}
+
+abbrev pub record_pdu : Info → Lacpdu → Recorded
+record_pdu local p = record {
+    actor = with_flags local (current (read_flags local.state));
+    partner = with_flags p.actor (checked (read_flags p.actor.state) (check_partner local p).synchronization);
+    partner_version = 1;
+    timeout_seconds = cond (read_flags local.state).short_timeout 3 90;
 }

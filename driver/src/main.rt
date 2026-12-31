@@ -223,7 +223,7 @@ enum Command<'a> {
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
     InspectLacp(&'a [u8], bool),
-    CheckPartner(lacp::Info, &'a [u8]),
+    LacpReceive(lacp::Info, &'a [u8], bool),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -399,7 +399,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             }
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
-        42 => {
+        42 | 43 => {
             let local = lacp::Info {
                 system: wide(&mut input)?,
                 key: short(&mut input)?,
@@ -407,7 +407,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 port: short(&mut input)?,
                 state: byte(&mut input)?,
             };
-            Command::CheckPartner(local, frame(&mut input)?)
+            Command::LacpReceive(local, frame(&mut input)?, opcode == 43)
         }
         35 => {
             let vid = short(&mut input)?;
@@ -1267,14 +1267,27 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             let out = inspect_lacp(&state, bytes, flags_only);
             return Some((state, out));
         }
-        Command::CheckPartner(local, bytes) => {
+        Command::LacpReceive(local, bytes, record) => {
             let pdu = lacp::decode(bytes);
             let mut out = header(&state, pdu.is_some(), 0);
             if let Some(p) = pdu {
-                let result = lacp::check_partner(local, p);
-                out.push(if result.matches { 1 } else { 0 });
-                out.push(if result.maintained { 1 } else { 0 });
-                out.push(if result.synchronization { 1 } else { 0 });
+                if record {
+                    let result = lacp::record_pdu(local, p);
+                    for info in [result.actor, result.partner] {
+                        out.extend_from_bytes(&info.system.to_be_bytes());
+                        out.extend_from_bytes(&info.key.to_be_bytes());
+                        out.extend_from_bytes(&info.port_priority.to_be_bytes());
+                        out.extend_from_bytes(&info.port.to_be_bytes());
+                        out.push(info.state);
+                    }
+                    out.push(result.partner_version);
+                    out.push(result.timeout_seconds);
+                } else {
+                    let result = lacp::check_partner(local, p);
+                    out.push(if result.matches { 1 } else { 0 });
+                    out.push(if result.maintained { 1 } else { 0 });
+                    out.push(if result.synchronization { 1 } else { 0 });
+                }
             }
             return Some((state, out));
         }
