@@ -87,7 +87,8 @@ grep -Fq 'Port graph checked 576 endpoint pairs, VLANs, parallel links, stale sn
 grep -Fq 'Ethernet checked 122 tagged and untagged captures' "$out/traces.log"
 grep -Fq 'VLAN checked 243 captures on access and trunks with and without PVID' "$out/traces.log"
 grep -Fq 'FDB checked 28 events across capacity, expiry and generation changes' "$out/traces.log"
-for name in BenchmarkKeys DriverStream StagedBridges Differential Wire EthernetAudit VLANAudit FDBAudit ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
+grep -Fq 'Strict IPv4 ACL checked 12 ingress and egress cases including UDP options and Ethernet padding' "$out/traces.log"
+for name in BenchmarkKeys DriverStream StagedBridges Differential Wire EthernetAudit VLANAudit FDBAudit ManagementAndFDB FDBCollisions FlushPort ACL UDPOptionsAudit Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
 

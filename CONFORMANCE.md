@@ -129,6 +129,27 @@ Source review remains open for [802.1AX-2020][ax] and 802.1AXdz-2025. [Figure 6-
 [expiry]: https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/lacp/specs/Expired.antt
 [cycle]: https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/harness/lacp_defaulted_test.go
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5c30e04af23004b01d83c140031370e34ee31069/harness/lacp_defaulted_test.go) at `5c30e04af23004b01d83c140031370e34ee31069` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53006445203). The separate stand run has `results.sha256` digest `a653d01de1324c633055307b7c2fedd70ff79d5f2db3c1734188f537b1f9393e`.
+
+## Strict IPv4 ACL
+
+[RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
+
+The [baseline][base] uses [parse_ipv4 and transport_ok](policy/src/lib.rt) with [AnTT contracts](policy/specs/Lib.antt) for the fixed header and length checks. The [policy proof](policy/proofs/Decisions.antt) covers first match and delegation. The [pipeline proof](bridge/proofs/Pipeline.antt) covers denial before learning and per-port output constraints. These results establish the local policy, including its stricter length requirement.
+
+[TestUDPOptionsAudit](sim/udp_audit_test.go) uses an IPv4 header of 20 bytes and destination port 53. Each case passes through an ingress ACL on port 1, then through unfiltered ingress on port 2 with an egress ACL on port 3. A different source per event exposes accidental learning. Independent expected ports supplement the [Go oracle](sim/oracle_test.go).
+
+| IP Total Length | UDP Length | Interpretation of `fe fb 01 00` at IP offset 28 | Strict ACL |
+|---|---|---|---|
+| 28 | 8 | Deliberately nonzero capture padding | Permit |
+| 32 | 8 | Aligned OCS 0xfefb, NOP and EOL | Deny |
+| 32 | 12 | Four bytes of UDP data | Permit |
+| 28 | 7 or 9 | UDP header too short or datagram extending into padding | Deny |
+
+The first compatibility difference is at `transport_ok` on the options case. The option area is structurally valid and its length plus the two words sum to 0xffff. The ACL requires UDP Length to equal IP Total Length minus 20. A failed delegation cannot fall through to the next permit rule. Keep this restriction in the default profile. A future option-aware parser needs a separate policy decision. The ACL does not validate checksums.
+
+An IPv6 control with no next header is forwarded unchanged by the ordinary Ethernet path. IPv4 delegation denies it. These checks do not cover IPv6 classification.
+
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
@@ -137,7 +158,7 @@ Source review remains open for [802.1AX-2020][ax] and 802.1AXdz-2025. [Figure 6-
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
 | LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model Initialize, PortDisabled and reconfiguration before selection, transmission and Mux |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
-| IP and transport | [Delegated IPv4 ACL](policy/src/lib.rt) | Separate strict length checks, UDP options and Ethernet padding. Check IPv6 transparency |
+| IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |
 
 For a discrepancy record the source and clause, smallest input trace, expected and actual results, first divergent event and affected SHA. Keep the case open until a regression test and the corresponding proof cover the correction.
