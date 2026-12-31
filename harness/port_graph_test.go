@@ -315,6 +315,9 @@ func checkPortGraph(t *testing.T, c *Client) {
 				func(v *peerView) { v.sequence-- }, func(v *peerView) { v.sequence++ },
 				func(v *peerView) { v.generation++ }, func(v *peerView) { v.stamp-- },
 				func(v *peerView) { v.links[0].Blocked = false }, func(v *peerView) { v.links[1].Mode = 1 },
+				func(v *peerView) { v.links = v.links[:1] },
+				func(v *peerView) { v.links = append(v.links, Link{ID: 99}) },
+				func(v *peerView) { v.links[1].ID = 99 },
 			} {
 				bad := slices.Clone(mid)
 				bad[2].links = slices.Clone(mid[2].links)
