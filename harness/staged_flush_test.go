@@ -113,7 +113,7 @@ func flushStagedPorts(t *testing.T, clients [3]*Client, goal []peerView, vids []
 
 func checkFlushReplay(t *testing.T, clients [3]*Client, peers map[stagedEnd]stagedEnd, vids []uint16, commands [2][]byte, stats *flushStats) {
 	t.Helper()
-	// D now reaches A on 53. Send from B to repopulate the flushed
+	// Frames from D leave D7 and enter A53. Send from B to repopulate the flushed
 	// port 7 on A in both VLANs. B's own port 7 remains blocked.
 	for _, vid := range vids {
 		checkLearned(t, clients, peers, vid, 1, stagedEnd{1, 53}, stagedEnd{0, stagedHost})
