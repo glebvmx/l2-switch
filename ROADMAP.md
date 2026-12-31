@@ -13,7 +13,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 
 ## Standards audit
 
-The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers), [role elections](CONFORMANCE.md#rstp-roles), [Agreement on both link types](CONFORMANCE.md#rstp-handshake) and [Ethernet, VLAN and FDB](CONFORMANCE.md#ethernet-vlan-and-fdb) have replayable traces. Clause review remains open. The [Linux comparison](integration/EVIDENCE.md#endpoint-vlans-and-maximum-payload) includes both endpoint VIDs and full-size frames. The [STP and MSTP probes](CONFORMANCE.md#stp-and-mstp-interoperability) check rejection and timer progress. Migration and multiple spanning trees remain separate work. Next, extend LACP Receive through recovery from Defaulted.
+The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers), [role elections](CONFORMANCE.md#rstp-roles), [Agreement on both link types](CONFORMANCE.md#rstp-handshake) and [Ethernet, VLAN and FDB](CONFORMANCE.md#ethernet-vlan-and-fdb) have replayable traces. Clause review remains open. The [Linux comparison](integration/EVIDENCE.md#endpoint-vlans-and-maximum-payload) includes both endpoint VIDs and full-size frames. The [STP and MSTP probes](CONFORMANCE.md#stp-and-mstp-interoperability) check rejection and timer progress. Migration and multiple spanning trees remain separate work. The [LACP Receive cycle](CONFORMANCE.md#lacp-receive) covers recovery from Defaulted.
 
 ## Later work
 
@@ -57,6 +57,7 @@ The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately fr
   - [Recording a received LACPDU](PROOFS.md#recording-a-received-lacpdu) updates the operational Partner, clears local Defaulted and Expired and selects the receive timeout.
   - [Current expiry](PROOFS.md#lacp-current-expiry) handles timeout and two passive ends, giving a decoded arrival priority at the expiry boundary.
   - [Expired recovery and defaults](PROOFS.md#lacp-expired-recovery-and-defaults) restore Current on receipt or apply administrative defaults at the second timeout.
-  - Next, model receipt in Defaulted and check the full Current → Expired → Defaulted → Current sequence.
+  - [Defaulted recovery](PROOFS.md#lacp-defaulted-recovery) closes the Current → Expired → Defaulted → Current sequence.
+  - Next, model Initialize and PortDisabled, including configuration changes and loss of the physical link. Selection, transmission and Mux follow.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

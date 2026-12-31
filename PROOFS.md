@@ -524,6 +524,12 @@ The [Expired proofs](lacp/specs/Expired.antt) cover rejection, unchanged samples
 
 The [opcode 45 test](harness/lacp_expired_test.go) varies the three administrative Actor bits and point-to-point operation. Each of the 16 configurations admits 32 local and 64 stored Partner states. Four timer values and three payload cases (absent, truncated, valid) give 393,216 comparisons. Valid arrivals include both matching and incorrect echoed keys. The test also checks 18 inconsistent samples and three malformed requests.
 
+## LACP Defaulted recovery
+
+The [Defaulted proofs](lacp/specs/Expired.antt) establish acceptance of the administrative result (`default-ready`), rejection of an inconsistent sample (`default-reject`), stability without a decoded packet (`default-idle`) and refresh on receipt (`default-arrival`). The `restart` lemma applies the last rule directly to the output of the second timeout. The existing `recovered` lemma gives both cleared receive flags and the reloaded timer. The caller maintains [the operating assumptions](DESIGN.md#lacp-defaulted-recovery).
+
+The [cycle test](harness/lacp_defaulted_test.go) compares each driver response with a Go expectation and passes the returned body to the next step. It crosses 16 administrative configurations, eight combinations of Mux flags and 256 administrative Partner states. Each of 32,768 cycles starts at the Current timeout, counts down the Expired timer, enters Defaulted, waits through absent and truncated input, recovers and checks that Current accepts the result. The test also covers 28 inconsistent samples and three malformed requests.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

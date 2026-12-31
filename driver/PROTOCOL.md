@@ -64,6 +64,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 44 | Opcode 43 result body, seconds remaining 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Current |
 | 45 | Opcode 44 result body, administrative Actor state 1, administrative Partner 15, point-to-point flag 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Expired |
 | 46 | Fields of opcode 26, point-to-point flag 1 | Run an Agreement exchange with explicit link type |
+| 47 | Same as opcode 45 | Evaluate one receive step from Defaulted |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -506,3 +507,9 @@ layout and error encoding follow opcode 44. An inconsistent
 is rejected even with a valid arrival. In the resulting local state,
 Expired means still waiting, Defaulted means the administrative
 defaults took effect and both bits clear means recovery to Current.
+
+Opcode 47 uses the request and result layout of opcode 45. Pass the
+[Defaulted sample](../DESIGN.md#lacp-defaulted-recovery) with zero time
+remaining and the same administrative settings. An inconsistent sample
+is rejected before recovery. Absent or undecodable payloads preserve
+the sample. A decoded LACPDU restores Current and reloads the timer.

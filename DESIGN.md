@@ -96,6 +96,12 @@ A decoded arrival restores Current through [recordPDU](#recording-a-received-lac
 
 At zero without a decoded arrival, [recordDefault](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=70) restores the administrative Partner with version 1. Entry to Defaulted sets Partner Synchronization. The local Actor clears Expired, sets Defaulted and takes its timeout preference from administration. Local activity and aggregation require both the corresponding administrative bit and point-to-point operation. The Actor keeps its identity and Mux flags. Remaining time stays zero. This step returns only the receive snapshot. The caller must clear selection on entry to Defaulted and handle selection and transmission updates on receipt.
 
+## LACP Defaulted recovery
+
+`lacp::step_defaulted` evaluates an operational port in Defaulted under unchanged administration. It checks the supplied state against [entry to Defaulted](#lacp-expired-recovery-and-defaults) with the same Actor identity and Mux flags. The Partner must have the administrative identity and flags with Synchronization set. Partner version must be 1. The nominal timeout must match the administrative preference and the remaining time must be zero. An inconsistent sample returns `None` even if a new packet arrives.
+
+With no decoded arrival, the sample stays unchanged. On arrival, [recordPDU](#recording-a-received-lacpdu) restores Current and reloads the timeout. This follows the [draft Receive diagram](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=72). The controller must handle configuration changes, link loss, selection and transmission separately. The sample checks cannot detect a change that leaves the same effective defaults.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

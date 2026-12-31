@@ -113,13 +113,29 @@ The seven inputs cover 35-byte Configuration, 4-byte TCN and 36-byte version 3 p
 
 Interoperation remains open. A classic STP profile needs version dispatch, migration timers and topology change handling. An MSTP profile also needs region matching, CIST and MSTI state, and a VLAN-to-instance mapping. The tests establish the limits of the current API only.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/ad0440349f2e4ed4ff904403bd438e7b23efcb97/harness/compatibility_test.go) at `ad0440349f2e4ed4ff904403bd438e7b23efcb97` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53005627794). The separate stand run has `results.sha256` digest `1982fbf37c94ffb1a9c9447e2b8b2dde71d44f2d23c59683d6e943287794db44`.
+
+## LACP Receive
+
+Source review remains open for [802.1AX-2020][ax] and 802.1AXdz-2025. [Figure 6-14 in the draft](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=72) guides these operational, LACP-enabled snapshots. The implementation, proofs and tests below use `e564a0340fd71dab616f23f5306cd08afe829f40`. The caller supplies elapsed time and unchanged administrative settings.
+
+| Behavior | Implementation in [lacp](https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/lacp/src/lib.rt) | AnTT proof | Go comparison |
+|---|---|---|---|
+| Expire on timeout or two passive ends, prefer a decoded arrival | `step_current` | [Current](https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/lacp/specs/Current.antt) `timeout`, `passive`, `arrival` | [checkLACPCurrent](https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/harness/lacp_current_test.go) |
+| Restore defaults at the second timeout, recover if a packet arrives | `step_expired` | [Expired][expiry] `timeout`, `arrival`, `identities`, `actor`, `partner` | [checkLACPExpired](https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/harness/lacp_expired_test.go) |
+| Check the administrative result and wait without a decoded arrival | `step_defaulted` | [Expired][expiry] `default-ready`, `default-reject`, `default-idle` | [checkLACPDefaulted][cycle] |
+| Return to Current, clear both local receive flags and reload the nominal timer | `step_defaulted`, `record_pdu` | [Expired][expiry] `default-arrival`, `restart`, `recovered` | [checkLACPDefaulted][cycle] |
+
+[expiry]: https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/lacp/specs/Expired.antt
+[cycle]: https://github.com/glebvmx/rattler-switch/blob/e564a0340fd71dab616f23f5306cd08afe829f40/harness/lacp_defaulted_test.go
+
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive snapshots](PROOFS.md#lacp-expired-recovery-and-defaults) based on a draft | Check [802.1AX-2020][ax] and AXdz, then Defaulted recovery, selection, Mux and link loss |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model Initialize, PortDisabled and reconfiguration before selection, transmission and Mux |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Delegated IPv4 ACL](policy/src/lib.rt) | Separate strict length checks, UDP options and Ethernet padding. Check IPv6 transparency |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |
