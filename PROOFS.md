@@ -590,6 +590,12 @@ The [opcode 56 oracle](harness/lacp_availability_test.go) replays opcode 55 repl
 
 The [opcode 57 trace](harness/lag_link_test.go) crosses six member snapshots, three STP modes and eight administrative and blocking combinations. It checks tagged ingress and egress, VLAN isolation, learning and learned unicast through partial loss, total loss, recovery and explicit flush. A third port distinguishes a blocked hit from flooding. It also checks stale updates, an absent target, an invalid mode and broken framing.
 
+## RSTP election on LAG changes
+
+[LagElection](rstp/specs/LagElection.antt) ties enablement to administrative permission and positive LAG availability. It covers ordinary aging on a stable live port, eviction of received information and its lifetime on loss or return, Disabled and Designated roles, and generation-bound discard requests. The election lemma relates the resulting rows to role selection and the unconfirmed request. [Phase confirmation](#port-phase-confirmation) checks subsequent observations.
+
+The [opcode 58 trace](harness/lag_role_test.go) compares complete timed rows, the root vector and all roles with a Go election. It exercises partial loss, failover, recovery, administrative disable, invalid membership, delayed discard, wrong roles, stale generations and replay. After recovery a [fresh Proposal](#fresh-proposal) still requires the other port to stop forwarding before synchronization succeeds.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

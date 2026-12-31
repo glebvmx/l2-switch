@@ -212,6 +212,16 @@ Use `bridge::update_lag` on **every** link snapshot for this profile. Supply the
 
 The caller must fence traffic on loss until the new snapshot commits. A rejected or undecodable command leaves the old permissions in force. Recovery requires a fresh STP decision, including any synchronization required by RSTP. The bridge does not infer a role from LAG availability.
 
+## RSTP election on LAG changes
+
+Use `rstp::lag_election` for one [logical LAG link](#logical-lag-link). The controller binds a full RSTP Port ID, including priority, to the configured logical port ID. These IDs can differ. Supply the previous effective timed rows, elapsed seconds, current administrative flags for the port and aggregator, and the same committed members used for the bridge update. The controller must serialize these inputs, retain the binding within a configuration and report every availability change.
+
+* A port is enabled only when administratively allowed and the [LAG is up](#lag-availability). Loss of one member with service intact ages the stored information normally. Last-member loss, disable or inconsistent membership clears the BPDU and its lifetime. Election then excludes this path and assigns Disabled.
+* Restoration starts with no received information and a Designated role. A new BPDU is required to make the port Root again. All other rows age over the same interval before the single election. Missing targets, invalid clocks or elections, zero logical IDs and delays below one second reject the step.
+* Either change in effective enablement requests Discarding under a fresh controller command generation. Hold traffic closed, cancel previous Proposal and Agreement exchanges and reject captures from before the change. Use [phase confirmation](#port-phase-confirmation) to reload the delay only after the requested role and actual discard match. Cancellation requires a fresh decision. An unchanged enabled bit issues no new command and grants no forwarding permission.
+
+Carry outstanding commands separately across ordinary timer polls. After confirmation, use the existing synchronization and phase transitions before allowing traffic through `bridge::update_lag`. This election does not itself apply a bridge snapshot.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

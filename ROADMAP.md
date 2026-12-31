@@ -70,6 +70,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Mux operation](PROOFS.md#lacp-mux-operation) governs Synchronization, Collecting and Distributing under independent and coupled control.
   - [LAG availability](PROOFS.md#lag-availability) follows committed Mux states through member loss, last-member loss and recovery.
   - [Logical LAG link](PROOFS.md#logical-lag-link) gates one port in a complete STP snapshot and keeps VLAN and FDB decisions on its logical ID.
-  - Next, integrate LAG loss and recovery with RSTP role selection and synchronization before restoring forwarding.
+  - [RSTP election on LAG changes](PROOFS.md#rstp-election-on-lag-changes) retires stale paths and requests confirmed discard on loss and recovery.
+  - Next, exercise the full LAG recovery sequence from Mux replies through RSTP synchronization and phase confirmation to logical bridge updates and tagged traffic.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.

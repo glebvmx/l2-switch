@@ -75,6 +75,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 55 | Opcode 54 body, Partner operational state 1, coupled control 1 | Apply Partner state to an attached LACP port |
 | 56 | Aggregator ID 2, enabled 1, count 2, member rows | Query LAG availability |
 | 57 | Generation 8, sequence 8, list of links, opcode 56 body | Commit a full STP snapshot with one logical LAG |
+| 58 | Opcode 13 body, full Port ID 2, logical port ID 2, port admin 1, aggregator enabled 1, delay 2, command generation 8, list of opcode 56 member rows, list of opcode 29 samples | Re-elect RSTP roles on a LAG change and poll discard |
 
 Opcodes 3, 7 and 57 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -615,3 +616,14 @@ decoded but invalid member inventory commits discarding. The bridge
 preserves the blocked flag, other links and FDB. Missing targets, invalid
 link vectors and stale updates return a negative header. Framing errors
 return byte 2. Neither kind of rejection changes bridge state.
+
+Opcode 58 reads the **previous effective** enabled bit from the timed row.
+The [LAG election](../DESIGN.md#rstp-election-on-lag-changes) uses the
+logical ID as aggregator ID. Supply the delay in 1/256 s units (at least
+256) and up to 256 phase samples. A positive header precedes a flag for
+an initial discard request, then the confirmed and pending flags for
+each sample, then the final vector, roles and full timed rows as in
+opcode 29. With no request, samples only age the snapshot. A decoded
+invalid membership disables the target. A failed election or timer step
+returns the negative header alone. Framing errors return byte 2.
+The query leaves the bridge unchanged.
