@@ -1,0 +1,149 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, Option, [], eqb, true, false, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌
+from Rattle.rstp.types use AgreementInput, AgreementStep, Outstanding, Selection, TimedPort,
+    Controls, DesignatedPort, Forwarding, Learning
+from Rattle.rstp.specs use agreement_step, agreement_result, on_role, current_port, controls,
+    receive_agreement, agreement_reply, proposing, advance_time, snapshot, roles, assign, find_timed,
+    select_roles, at_port, port_step, decide, retired, role_id
+from Rattle.election.specs use Vector
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from std.Path use refl
+use Rattle.rstp.specs.Receipt as receipt
+use Rattle.rstp.specs.Transitions as transitions
+
+-- Recomputing just the target's role against the elected vector is the
+-- same as taking the corresponding entry from the full role list.
+lookup : (b : ℕ) (w : Vector) (ys : List TimedPort) (x : TimedPort) (c : Controls) (clear : Bool) →
+    find_timed ys c.observed.local ≡ Some x →
+    at_port ys (roles b w (snapshot ys)) c clear ≡ Some (decide (assign b w x.port) x.timers c clear)
+lookup b w [] x c clear at = absurd (grind_qf only at)
+lookup b w (y ∷ ys) x c clear at = by_bool (eqb y.port.local c.observed.local)
+    (λ here. grind_qf only (here, at))
+    λ later. rw later (lookup b w ys x c clear (grind_qf only (later, at)))
+
+abbrev pub Step : ℕ → List TimedPort → ℕ → Option Outstanding → AgreementInput → List ℕ →
+    AgreementStep → Type 0
+Step b xs s q a bs d =
+    (256 ≤ a.delay) × (advance_time b xs s ≡ Some (d.rows, d.choice))
+    × (x : TimedPort) × (find_timed d.rows a.observed.local ≡ Some x)
+    × (d ≡ agreement_result b d.rows d.choice x q a bs)
+
+pub checked : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Option Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) →
+    agreement_step b xs s q a bs ≡ Some d → Step b xs s q a bs d
+checked b xs s q a bs d hit = tick (advance_time b xs s) refl
+  where
+    target : (ys : List TimedPort) (c : Selection) → advance_time b xs s ≡ Some (ys, c) →
+        (v : Option TimedPort) → find_timed ys a.observed.local ≡ v → Step b xs s q a bs d
+    target ys c step None miss = absurd (grind_qf only (hit, step, miss))
+    target ys c step (Some x) at =
+        let result : d ≡ agreement_result b ys c x q a bs = grind_qf only (hit, step, at) in
+        (grind_qf only hit, grind_qf only (result, step), x, grind_qf only (result, at),
+            grind_qf only result)
+    tick : (v : Option (List TimedPort × Selection)) → advance_time b xs s ≡ v → Step b xs s q a bs d
+    tick None miss = absurd (grind_qf only (hit, miss))
+    tick (Some (ys, c)) step = target ys c step (find_timed ys a.observed.local) refl
+
+pub complete : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Option Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) →
+    Step b xs s q a bs d → agreement_step b xs s q a bs ≡ Some d
+complete b xs s q a bs d w = grind_qf only (w.0, w.1, w.3, w.4)
+
+-- Both the transition and the receipt are tied to this post-tick election.
+pub composition : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Option Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) (w : Step b xs s q a bs d) →
+    (select_roles b (snapshot d.rows) ≡ Some d.choice)
+    × (port_step b xs s (controls a d.agreed) ≡ Some d.change)
+    × (on_role d.change.role q (current_port b d.choice a) a.captured bs ≡ (d.pending, d.agreed))
+    × (d.change ≡ decide d.change.role w.2.timers (controls a d.agreed) (retired d.rows a.observed.local))
+composition b xs s q a bs d w =
+    let elected : select_roles b (snapshot d.rows) ≡ Some d.choice = grind_qf only w.1 in
+    let aligned : d.choice.roles ≡ roles b d.choice.root (snapshot d.rows) = grind_qf only elected in
+    let clear = retired d.rows a.observed.local in
+    let found = lookup b d.choice.root d.rows w.2 (controls a d.agreed) clear w.3 in
+    let role : d.change.role ≡ assign b d.choice.root w.2.port = grind_qf only w.4 in
+    (elected, grind_qf only (w.0, w.1, aligned, found, w.4), grind_qf only (role, w.4),
+        grind_qf only (role, w.4))
+
+-- An absent offer or either kind of stale epoch gives exactly the normal
+-- transition without Agreement, including expiry and the independent Root path.
+abbrev pub Ordinary : ℕ → List TimedPort → ℕ → AgreementInput → AgreementStep → Type 0
+Ordinary b xs s a d = (d.agreed ≡ false) × (port_step b xs s (controls a false) ≡ Some d.change)
+
+pub cancelled : (b : ℕ) (xs : List TimedPort) (s : ℕ) (a : AgreementInput)
+    (bs : List ℕ) (d : AgreementStep) → Step b xs s None a bs d →
+    Ordinary b xs s a d × (d.pending ≡ None)
+cancelled b xs s a bs d w =
+    let c = composition b xs s None a bs d w in
+    ((grind_qf only c.2, grind_qf only (c.1, c.2)), grind_qf only c.2)
+
+pub stale : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) → Step b xs s (Some q) a bs d →
+    (a.captured ≢ q.epoch → Ordinary b xs s a d)
+    × (a.epoch ≢ q.epoch → Ordinary b xs s a d × (d.pending ≡ None))
+    × (d.change.role ≢ DesignatedPort → Ordinary b xs s a d × (d.pending ≡ None))
+stale b xs s q a bs d w =
+    let c = composition b xs s (Some q) a bs d w in
+    let normal : d.agreed ≡ false → Ordinary b xs s a d =
+        λ no. (no, grind_qf only (no, c.1)) in
+    (λ old. normal (grind_qf only (c.2, old)),
+        λ old. (normal (grind_qf only (c.2, old)), grind_qf only (c.2, old)),
+        λ other. (normal (grind_qf only (c.2, other)), grind_qf only (c.2, other)))
+
+-- In particular, a different elected root or path cost invalidates the
+-- Proposal even when the target is still Designated.
+pub invalidated : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) → Step b xs s (Some q) a bs d →
+    proposing (current_port b d.choice a) q.offer ≡ false →
+    Ordinary b xs s a d × (d.pending ≡ None)
+invalidated b xs s q a bs d w invalid =
+    let c = composition b xs s (Some q) a bs d w in
+    let off : d.agreed ≡ false = grind_qf only (c.2, invalid) in
+    ((off, grind_qf only (c.1, off)), grind_qf only (c.2, invalid))
+
+-- Every accepted event consumes the offer and matches the actual vector,
+-- port and both epochs. A conflict can still veto the requested phase.
+pub confirmed : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) →
+    Step b xs s (Some q) a bs d → d.agreed ≡ true →
+    (d.pending ≡ None) × (d.change.role ≡ DesignatedPort) × (a.observed.role ≡ DesignatedPort)
+    × (a.epoch ≡ q.epoch) × (a.captured ≡ q.epoch) × (a.observed.local ≡ q.offer.port)
+    × (b ≡ q.offer.sender) × (d.choice.root.root ≡ q.offer.root) × (d.choice.root.cost ≡ q.offer.cost)
+    × (agreement_reply q.offer bs ≡ true) × (a.rapid ≡ true) × (a.point_to_point ≡ true)
+confirmed b xs s q a bs d w accepted =
+    let port = current_port b d.choice a in
+    let step = (composition b xs s (Some q) a bs d w).2 in
+    let hit : receive_agreement (Some q) port a.captured bs ≡ (d.pending, true) =
+        grind_qf only (step, accepted) in
+    let ok = receipt.accepted q port a.captured bs d.pending hit in
+    (ok.0, grind_qf only (step, accepted), ok.3, ok.2, ok.1, ok.4, ok.5, ok.6, ok.7, ok.12, ok.8, ok.9)
+
+-- No shortcut directly from Discarding to Forwarding. With delay left,
+-- either promotion on a Designated port requires this very receipt.
+pub accelerated : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Option Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) (w : Step b xs s q a bs d) →
+    d.change.role ≡ DesignatedPort → 0 < w.2.timers.fd_while → a.observed.forwarding ≡ false →
+    (d.change.phase ≡ Learning → a.observed.learning ≡ false → d.agreed ≡ true)
+    × (d.change.phase ≡ Forwarding → (a.observed.learning ≡ true) × (d.agreed ≡ true)
+        × (a.sync ≡ false) × (a.disputed ≡ false))
+accelerated b xs s q a bs d w desig left waiting =
+    let c = composition b xs s q a bs d w in
+    let safe = transitions.forwarding b xs s (controls a d.agreed) d.change c.1 in
+    (λ learn idle. grind_qf only (c.3, desig, left, waiting, learn, idle),
+        λ forward. let ok = safe forward in
+            (ok.0, grind_qf only (c.3, desig, left, waiting, forward), ok.4, ok.5))
+
+pub promote : (b : ℕ) (xs : List TimedPort) (s : ℕ) (q : Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (d : AgreementStep) (w : Step b xs s (Some q) a bs d) →
+    d.agreed ≡ true → a.sync ≡ false → a.disputed ≡ false →
+    (a.re_root ≡ true → w.2.timers.rr_while ≡ 0) →
+    (a.observed.learning ≡ true → d.change.phase ≡ Forwarding)
+    × (a.observed.learning ≡ false → d.change.phase ≡ Learning)
+promote b xs s q a bs d w accepted quiet clear retired-ok =
+    let c = composition b xs s (Some q) a bs d w in
+    let ok = confirmed b xs s q a bs d w accepted in
+    let hit : receive_agreement (Some q) (current_port b d.choice a) a.captured bs ≡ (d.pending, true) =
+        grind_qf only (c.2, accepted, ok.1) in
+    (λ learn. grind_qf only (c.3, accepted, quiet, clear, retired-ok, ok.1, hit, learn),
+        λ idle. grind_qf only (c.3, accepted, quiet, clear, retired-ok, ok.1, hit, idle))

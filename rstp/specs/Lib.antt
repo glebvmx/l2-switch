@@ -19,6 +19,7 @@ pub mod Transmit
 pub mod Wait
 pub mod ExchangeTrace
 pub mod Receipt
+pub mod AgreementStepProof
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -33,6 +34,7 @@ from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated, ArrivalResult
 from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest, AgreementTx
 from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
+from Rattle.rstp.types use AgreementInput, AgreementStep
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -766,3 +768,37 @@ receive_agreement pending p captured bs = elim pending [
         (cond (eqb captured q.epoch && agreement_reply q.offer bs) (None, true) (Some q, false))
         (None, false)
 ]
+
+abbrev pub current_port : ℕ → Selection → AgreementInput → ProposalPort
+current_port b c a = record {
+    epoch = a.epoch; bridge = b; root = c.root.root; cost = c.root.cost;
+    observed = a.observed; rapid = a.rapid; point_to_point = a.point_to_point;
+}
+
+abbrev pub controls : AgreementInput → Bool → Controls
+controls a ok = record {
+    observed = a.observed; delay = a.delay; sync = a.sync; disputed = a.disputed;
+    re_root = a.re_root; rapid = a.rapid; agreed = ok;
+}
+
+abbrev pub on_role : LocalRole → Option Outstanding → ProposalPort → ℕ → List ℕ → Option Outstanding × Bool
+on_role r q p g bs = cond (eqb (role_id r) 2) (receive_agreement q p g bs) (None, false)
+
+abbrev pub agreement_result : ℕ → List TimedPort → Selection → TimedPort → Option Outstanding →
+    AgreementInput → List ℕ → AgreementStep
+agreement_result b ys c x q a bs =
+    let r = assign b c.root x.port in
+    let rx = on_role r q (current_port b c a) a.captured bs in
+    record {
+        rows = ys; choice = c; pending = rx.0; agreed = rx.1;
+        change = decide r x.timers (controls a rx.1) (retired ys a.observed.local);
+    }
+
+abbrev pub agreement_step : ℕ → List TimedPort → ℕ → Option Outstanding → AgreementInput →
+    List ℕ → Option AgreementStep
+agreement_step b xs s q a bs = cond (ltb a.delay 256) None (elim (advance_time b xs s) [
+    None ↦ None
+  | Some result ↦ elim (find_timed result.0 a.observed.local) [
+        None ↦ None | Some x ↦ Some (agreement_result b result.0 result.1 x q a bs)
+    ]
+])

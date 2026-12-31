@@ -8,16 +8,28 @@ import (
 	"testing"
 )
 
+type proposalPort struct {
+	epoch, bridge, root uint64
+	cost                uint32
+	obs                 observation
+	rapid, p2p          bool
+}
+
+func (x proposalPort) appendTo(e *encoder) {
+	e.wide(x.epoch)
+	e.wide(x.bridge)
+	e.wide(x.root)
+	e.word(x.cost)
+	x.obs.appendTo(e)
+	e.flag(x.rapid)
+	e.flag(x.p2p)
+}
+
 // The two replies come from actual opcode 26 exchanges with this Proposal.
 func checkReceipt(t *testing.T, c *Client, state Response, offer [36]byte, root, alternate []byte) {
 	t.Helper()
 	be := binary.BigEndian
-	type port struct {
-		epoch, bridge, root uint64
-		cost                uint32
-		obs                 observation
-		rapid, p2p          bool
-	}
+	type port = proposalPort
 	type event struct {
 		p        port
 		captured uint64
@@ -28,24 +40,15 @@ func checkReceipt(t *testing.T, c *Client, state Response, offer [36]byte, root,
 	sent := rstFrame(offer)
 	request := func(p port, proposal []byte, events ...event) []byte {
 		e := encoder{buf: []byte{27}}
-		writePort := func(x port) {
-			e.wide(x.epoch)
-			e.wide(x.bridge)
-			e.wide(x.root)
-			e.word(x.cost)
-			x.obs.appendTo(&e)
-			e.flag(x.rapid)
-			e.flag(x.p2p)
-		}
 		writeFrame := func(b []byte) {
 			e.short(uint16(len(b)))
 			e.buf = append(e.buf, b...)
 		}
-		writePort(p)
+		p.appendTo(&e)
 		writeFrame(proposal)
 		e.short(uint16(len(events)))
 		for _, x := range events {
-			writePort(x.p)
+			x.p.appendTo(&e)
 			e.wide(x.captured)
 			writeFrame(x.frame)
 		}
@@ -162,5 +165,6 @@ func checkReceipt(t *testing.T, c *Client, state Response, offer [36]byte, root,
 		checkRSTPReply(t, c, req[:i], []byte{2})
 	}
 	checkRSTPReply(t, c, append(req, 0), []byte{2})
+	checkAgreementStep(t, c, state, local, offer, root, alternate)
 	t.Log("RSTP receipt checked Root and Alternate replies, flag sweeps, role changes, stale epochs and 256 events")
 }

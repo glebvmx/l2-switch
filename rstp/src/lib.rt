@@ -1136,3 +1136,54 @@ pub fn receive_agreement(pending: Option<Outstanding>, p: ProposalPort, captured
     if captured == q.epoch && agreement_reply(q.offer, bytes) { return (None, true); }
     (Some(q), false)
 }
+
+/// Inputs for one capture on a non-edge port. The controller supplies the
+/// observation and the two epochs. Election and receipt are computed here.
+#[derive(Clone, Copy)]
+pub struct AgreementInput {
+    pub observed: Observed,
+    pub delay: u16,
+    pub sync: bool,
+    pub disputed: bool,
+    pub re_root: bool,
+    pub rapid: bool,
+    pub point_to_point: bool,
+    pub epoch: u64,
+    pub captured: u64,
+}
+
+#[derive(Drop)]
+pub struct AgreementStep {
+    pub rows: Vec<TimedPort>,
+    pub choice: Selection,
+    pub pending: Option<Outstanding>,
+    pub agreed: bool,
+    pub change: PortChange,
+}
+
+/// Advance once and request one phase. Rows are the post-tick snapshot
+/// before actuation. Confirmation of the requested phase stays external.
+pub fn agreement_step(bridge: u64, rows: &[TimedPort], seconds: u32,
+    pending: Option<Outstanding>, input: AgreementInput, bytes: &[u8]) -> Option<AgreementStep>
+    ensures { result ≡ specs.agreement_step bridge rows.now seconds pending input bytes.now }
+{
+    if input.delay < 256 { return None; }
+    let (next, choice) = advance_time(bridge, rows, seconds)?;
+    let local = input.observed.local;
+    let x = find_timed(next.as_slice(), local)?;
+    let role = assign(bridge, choice.root, x.port);
+    // A stale Designated observation cannot override the elected role.
+    let (pending, agreed) = if role_id(role) == 2 {
+        let port = ProposalPort {
+            epoch: input.epoch, bridge, root: choice.root.root, cost: choice.root.cost,
+            observed: input.observed, rapid: input.rapid, point_to_point: input.point_to_point,
+        };
+        receive_agreement(pending, port, input.captured, bytes)
+    } else { (None, false) };
+    let controls = Controls {
+        observed: input.observed, delay: input.delay, sync: input.sync, disputed: input.disputed,
+        re_root: input.re_root, rapid: input.rapid, agreed,
+    };
+    let change = decide(role, x.timers, controls, retired(next.as_slice(), local));
+    Some(AgreementStep { rows: next, choice, pending, agreed, change })
+}
