@@ -330,6 +330,8 @@ Start a new bridge configuration with `rstp::begin_tc(bridge)`. It records all p
 
 The result contains the phase result, the next history and an optional signal. Supply the returned rows, pending command and history to the next poll. A new command replaces the pending value only. Hello Time uses BPDU units and must be at least 256. Invalid inputs return outer `None`. A pending, cancelled or already closed command gives no signal and preserves history. Timers still advance over the interval once.
 
+The API takes history and the pending command by value. Check inputs before handing off ownership. If a call fails, recover from the last consistent controller checkpoint and replay validated inputs up to the failed sample before continuing. Keep the rows, pending command, generations and history together. Calling `begin_tc` again mid-configuration would forget prior entries and could duplicate a notification.
+
 On confirmation the model sets the target’s activity from its observed forwarding state and elected role. It writes the target’s `tc_while` alongside the confirmed delay. A confirmed inactive port clears its countdown and permits a later entry. A confirmed active port produces detection, propagation and a new information request only on entry. For example, with Hello Time 512, entry starts an idle timer at 768. A new command confirming Forwarding three seconds later leaves zero ticks and produces no second event.
 
 This path handles local events only. The controller supplies accurate observations and fresh generations, serializes updates and retains history. Receipt and propagation from other ports, scheduling, frame transmission and FDB mutation are separate operations.
