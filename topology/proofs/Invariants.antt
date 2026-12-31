@@ -3,9 +3,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 from Rattle.topology.crate.given use capture-given, has_bridge-given, coherent-given,
-    status-given, resolve-given, used-given, project-given
+    status-given, resolve-given, used-given, project-given, envelope-given
 from Rattle.topology.specs use rows, has_bridge as present, coherent as current, status as find,
-    resolve as lookup, used as occupied, valid, edges
+    resolve as lookup, used as occupied, valid, edges, ready, maximum
 from Rattle.ports.specs use aligned
 
 abbrev pub capture {𝓁} : capture-given {𝓁, _}
@@ -47,4 +47,12 @@ project = record {
         (s.rest.now ≡ s.c-iterator)
         × (valid s.views.now s.c-iterator ≡ valid s.views.now s.cables.now)
         × (s.wires ++ edges s.views.now s.c-iterator ≡ edges s.views.now s.cables.now);
+}
+
+abbrev pub envelope {𝓁} : envelope-given {𝓁, _}
+envelope = record {
+    loop-c = λ s.
+        (s.rest.now ≡ s.c-iterator)
+        × (ready s.old.now s.new.now s.c-iterator ≡ ready s.old.now s.new.now s.cables.now)
+        × (s.wires ++ maximum s.old.now s.new.now s.c-iterator ≡ maximum s.old.now s.new.now s.cables.now);
 }

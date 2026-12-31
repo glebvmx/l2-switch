@@ -21,14 +21,7 @@ type cable struct {
 func checkPortGraph(t *testing.T, c *Client) {
 	t.Helper()
 	const local, b, d, round = 1, 1<<48 + 1, 1<<63 + 1, 1<<56 + 7
-	request := func(s Response, vid uint16, peers []peerView, cs ...cable) []byte {
-		var e encoder
-		e.octet(36)
-		e.short(vid)
-		e.wide(round)
-		e.wide(local)
-		e.wide(s.Generation)
-		e.wide(s.Sequence)
+	snapshots := func(e *encoder, peers []peerView) {
 		e.short(uint16(len(peers)))
 		for _, v := range peers {
 			e.wide(v.id)
@@ -48,6 +41,16 @@ func checkPortGraph(t *testing.T, c *Client) {
 				e.flag(l.Blocked)
 			}
 		}
+	}
+	request := func(s Response, vid uint16, peers []peerView, cs ...cable) []byte {
+		var e encoder
+		e.octet(36)
+		e.short(vid)
+		e.wide(round)
+		e.wide(local)
+		e.wide(s.Generation)
+		e.wide(s.Sequence)
+		snapshots(&e, peers)
 		e.short(uint16(len(cs)))
 		for _, x := range cs {
 			e.wide(x.a)
@@ -167,5 +170,76 @@ func checkPortGraph(t *testing.T, c *Client) {
 	a.ports[0].Hairpin = true
 	apply(a)
 	reject(request(s, 10, []peerView{peer}, ab))
+	transition := func(old, next []peerView, end uint64, cs ...cable) []byte {
+		e := encoder{buf: request(s, 10, old, cs...)}
+		e.buf[0] = 37
+		e.wide(end)
+		snapshots(&e, next)
+		return e.buf
+	}
+	triangle := func(bits int, stamp uint64) []peerView {
+		vs := []peerView{view(local, 16), view(b, 16), view(d, 16)}
+		for i := range vs {
+			vs[i].stamp = stamp
+			for j := range vs[i].links {
+				vs[i].links[j].Blocked = bits&(1<<(2*i+j)) == 0
+			}
+		}
+		return vs
+	}
+	const end = round + 1
+	// Enumerate every intermediate snapshot independently of the driver.
+	// In particular 0b010101 -> 0b101010 has two empty graphs but can
+	// temporarily forward on every cable.
+	for from := range 64 {
+		start := triangle(from, round)
+		apply(start[0])
+		for to := range 64 {
+			var seen [3]bool
+			cycle := false
+			for changed := range 64 {
+				mask := from&^changed | to&changed
+				for i, pair := range []int{1<<0 | 1<<3, 1<<2 | 1<<5, 1<<4 | 1<<1} {
+					seen[i] = seen[i] || mask&pair == pair
+				}
+				cycle = cycle || mask == 63
+			}
+			var want []wire
+			for i, x := range []cable{ab, bc, ca} {
+				if seen[i] {
+					want = append(want, wire{x.a, x.b})
+				}
+			}
+			if acyclic(want) == cycle {
+				t.Fatalf("cycle mismatch %d -> %d", from, to)
+			}
+			check(transition(start[1:], triangle(to, end), end, ab, bc, ca), want...)
+		}
+	}
+	start, next := triangle(63, round)[1:], triangle(63, end)
+	req := transition(start, next, end, ab)
+	check(req, wire{local, b})
+	for i := range req {
+		checkRSTPReply(t, c, req[:i], []byte{2})
+	}
+	checkRSTPReply(t, c, append(slices.Clone(req), 0), []byte{2})
+	reject(transition(start, triangle(63, round), round, ab))
+	reject(transition(start, triangle(63, round-1), round-1, ab))
+	reject(transition(start, next[1:], end, ab))
+	reject(transition(start, next, end, ab, ab))
+	reject(transition(start, append(slices.Clone(next), next[1]), end, ab))
+	check(transition(start, next, end, ab, cable{b, local, 7, 53}), wire{local, b}, wire{b, local})
+	next[1].stamp--
+	reject(transition(start, next, end, ab))
+	next[1].stamp++
+	next[1].ports[1].Hairpin = true
+	reject(transition(start, next, end, ab))
+	next[1].ports[1].Hairpin = false
+	// Both snapshots are valid, but switching just one end changes tagging.
+	next[0].ports[0].VLAN, next[1].ports[1].VLAN = access, access
+	reject(transition(start, next, end, ab))
+	apply(view(local, 16))
+	reject(req)
+	t.Log("Port transition checked 4096 pairs of snapshots and 64 endpoint choices each")
 	t.Log("Port graph checked 576 endpoint pairs, VLANs, parallel links, stale snapshots and ambiguous wiring")
 }

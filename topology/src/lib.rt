@@ -110,11 +110,11 @@ fn used(cables: &[Cable], e: Endpoint) -> bool
     false
 }
 
-fn active(views: &[View], c: Cable) -> Option<bool>
-    ensures { result ≡ specs.active views.now c }
+fn across(left: &[View], right: &[View], c: Cable) -> Option<bool>
+    ensures { result ≡ specs.across left.now right.now c }
 {
-    let a = resolve(views, c.a)?;
-    let b = resolve(views, c.b)?;
+    let a = resolve(left, c.a)?;
+    let b = resolve(right, c.b)?;
     if a.hairpin || b.hairpin { return None; }
     if !a.active || !b.active { return Some(false); }
     if a.trunk != b.trunk { return None; }
@@ -132,7 +132,36 @@ pub fn project(stamp: u64, vid: u16, views: &[View], cables: &[Cable]) -> Option
     for &c in cables {
         let (_, tail) = rest.split_first()?;
         if same(c.a, c.b) || used(tail, c.a) || used(tail, c.b) { return None; }
-        if active(views, c)? { wires.push(Wire { a: c.a.bridge, b: c.b.bridge }); }
+        if across(views, views, c)? { wires.push(Wire { a: c.a.bridge, b: c.b.bridge }); }
+        rest = tail;
+    }
+    Some(wires)
+}
+
+// Evaluate all four pairs, including those reached only during a change.
+// A bad pair invalidates the transition even when another pair forwards.
+fn possible(old: &[View], new: &[View], c: Cable) -> Option<bool>
+    ensures { result ≡ specs.possible old.now new.now c }
+{
+    let aa = across(old, old, c)?;
+    let ab = across(old, new, c)?;
+    let ba = across(new, old, c)?;
+    let bb = across(new, new, c)?;
+    Some(aa || ab || ba || bb)
+}
+
+/// Maximum graph for independent endpoint switches on fixed cables.
+pub fn envelope(start: u64, end: u64, vid: u16, old: &[View], new: &[View], cables: &[Cable]) -> Option<Vec<Wire>>
+    ensures { result ≡ specs.envelope start end vid old.now new.now cables.now }
+{
+    if start >= end || vid == 0 || vid >= 4095 { return None; }
+    if !coherent(old, start, vid) || !coherent(new, end, vid) { return None; }
+    let mut rest = cables;
+    let mut wires = Vec::new();
+    for &c in cables {
+        let (_, tail) = rest.split_first()?;
+        if same(c.a, c.b) || used(tail, c.a) || used(tail, c.b) { return None; }
+        if possible(old, new, c)? { wires.push(Wire { a: c.a.bridge, b: c.b.bridge }); }
         rest = tail;
     }
     Some(wires)

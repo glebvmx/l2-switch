@@ -1,0 +1,65 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, Option, Some, None, [], cond, true, false, ℕ, ◌∷◌, ◌≡◌, ◌<◌
+from Rattle.topology.types use Cable, View
+from Rattle.topology.specs use across, possible, enabled, maximum, ready, envelope, wire, coherent
+from Rattle.rstp.types use Wire
+from Rattle.rstp.specs use forwarding_forest
+from Rattle.rstp.specs.Forest use Forest, Agrees, checked, accepted
+from std.Path use refl, subst
+
+-- Each end may have changed independently at the instant of observation.
+abbrev pub choice : List View → List View → Bool → Bool → Cable → Option Bool
+choice old new a b c = across (cond a new old) (cond b new old) c
+
+abbrev pub mix : List View → List View → (Cable → Bool) → (Cable → Bool) → List Cable → List Wire
+mix old new a b [] = []
+mix old new a b (c ∷ cs) = let tail = mix old new a b cs in
+    cond (enabled (choice old new (a c) (b c) c)) (wire c ∷ tail) tail
+
+abbrev ok : Option Bool → Bool
+ok None = false
+ok (Some _) = true
+
+pub covered : (old new : List View) (a b : Bool) (c : Cable) →
+    ok (possible old new c) ≡ true →
+    (ok (choice old new a b c) ≡ true) ×
+    (enabled (choice old new a b c) ≡ true → enabled (possible old new c) ≡ true)
+covered old new a b c good = (grind_qf only good, λ on. grind_qf only (on, good))
+
+-- Dropping a wire weakens the agreement required of every later cut.
+abbrev restricts : List Wire → List Wire → Type 0
+restricts big small = (f : ℕ → ℕ) → Agrees big f → Agrees small f
+
+abbrev step : (w : Wire) (xs ys big small : List Wire) (p q : Bool) →
+    (q ≡ true → p ≡ true) → restricts big small →
+    ((bs ss : List Wire) → restricts bs ss → Forest bs xs → Forest ss ys) →
+    Forest big (cond p (w ∷ xs) xs) → Forest small (cond q (w ∷ ys) ys)
+step w xs ys big small false false sub shrink ih tree = ih big small shrink tree
+step w xs ys big small false true sub shrink ih tree = absurd (grind_qf only (sub refl))
+step w xs ys big small true false sub shrink ih tree =
+    ih (w ∷ big) small (λ f ag. shrink f ag.1) tree.1
+step w xs ys big small true true sub shrink ih tree =
+    let cut = tree.0 in
+    ((cut.0, shrink cut.0 cut.1, cut.2),
+        ih (w ∷ big) (w ∷ small) (λ f ag. (ag.0, shrink f ag.1)) tree.1)
+
+thin : (old new : List View) (a b : Cable → Bool) (cs : List Cable) →
+    ready old new cs ≡ true → (big small : List Wire) → restricts big small →
+    Forest big (maximum old new cs) → Forest small (mix old new a b cs)
+thin old new a b [] good big small shrink tree = refl
+thin old new a b (c ∷ cs) good big small shrink tree =
+    step (wire c) (maximum old new cs) (mix old new a b cs) big small
+        (enabled (possible old new c)) (enabled (choice old new (a c) (b c) c))
+        (covered old new (a c) (b c) c (grind_qf only good)).1 shrink
+        (thin old new a b cs (grind_qf only good)) tree
+
+pub safe : (start end vid : ℕ) (old new : List View) (cs : List Cable) (ws : List Wire) →
+    envelope start end vid old new cs ≡ Some ws → forwarding_forest vid ws ≡ true →
+    (a b : Cable → Bool) → forwarding_forest vid (mix old new a b cs) ≡ true
+safe start end vid old new cs ws hit pass a b =
+    let cert = checked vid ws pass in
+    let same : ws ≡ maximum old new cs = grind_qf only hit in
+    let tree = subst (Forest []) same cert.2 in
+    accepted vid (mix old new a b cs) cert.0 cert.1
+        (thin old new a b cs (grind_qf only hit) [] [] (λ f ag. refl) tree)

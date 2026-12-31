@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Projection
+pub mod Transition
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, ltb, not, true, ℕ,
     ◌&&◌, ◌||◌, ◌∷◌
@@ -54,21 +55,21 @@ pair a b = cond (a.hairpin || b.hairpin) None
     (cond (a.active && b.active)
         (cond (cond a.trunk b.trunk (not b.trunk)) (Some true) None) (Some false))
 
-abbrev pub active : List View → Cable → Option Bool
-active vs c = elim (resolve vs c.a) [
-    None ↦ None | Some a ↦ elim (resolve vs c.b) [ None ↦ None | Some b ↦ pair a b ]
+abbrev pub across : List View → List View → Cable → Option Bool
+across left right c = elim (resolve left c.a) [
+    None ↦ None | Some a ↦ elim (resolve right c.b) [ None ↦ None | Some b ↦ pair a b ]
 ]
 
 abbrev pub valid : List View → List Cable → Bool
 valid vs [] = true
 valid vs (c ∷ cs) = not (same c.a c.b || used cs c.a || used cs c.b) &&
-    (elim (active vs c) [ None ↦ false | Some _ ↦ true ]) && valid vs cs
+    (elim (across vs vs c) [ None ↦ false | Some _ ↦ true ]) && valid vs cs
 
 abbrev pub wire : Cable → Wire
 wire c = record { a = c.a.bridge; b = c.b.bridge; }
 
 abbrev pub selected : List View → Cable → Bool
-selected vs c = elim (active vs c) [ None ↦ false | Some on ↦ on ]
+selected vs c = elim (across vs vs c) [ None ↦ false | Some on ↦ on ]
 
 abbrev pub edges : List View → List Cable → List Wire
 edges vs [] = []
@@ -78,3 +79,30 @@ edges vs (c ∷ cs) = let tail = edges vs cs in
 abbrev pub project : ℕ → ℕ → List View → List Cable → Option (List Wire)
 project stamp vid vs cs = cond (ltb 0 vid && ltb vid 4095 && coherent vs stamp vid && valid vs cs)
     (Some (edges vs cs)) None
+
+abbrev pub combine : Option Bool → Option Bool → Option Bool
+combine (Some a) (Some b) = Some (a || b)
+combine _ _ = None
+
+abbrev pub possible : List View → List View → Cable → Option Bool
+possible old new c = combine (combine (across old old c) (across old new c))
+    (combine (across new old c) (across new new c))
+
+abbrev pub ready : List View → List View → List Cable → Bool
+ready old new [] = true
+ready old new (c ∷ cs) = not (same c.a c.b || used cs c.a || used cs c.b) &&
+    (elim (possible old new c) [ None ↦ false | Some _ ↦ true ]) && ready old new cs
+
+abbrev pub enabled : Option Bool → Bool
+enabled None = false
+enabled (Some on) = on
+
+abbrev pub maximum : List View → List View → List Cable → List Wire
+maximum old new [] = []
+maximum old new (c ∷ cs) = let tail = maximum old new cs in
+    cond (enabled (possible old new c)) (wire c ∷ tail) tail
+
+abbrev pub envelope : ℕ → ℕ → ℕ → List View → List View → List Cable → Option (List Wire)
+envelope start end vid old new cs = cond (ltb start end && ltb 0 vid && ltb vid 4095 &&
+    coherent old start vid && coherent new end vid && ready old new cs)
+    (Some (maximum old new cs)) None

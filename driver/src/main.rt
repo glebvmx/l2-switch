@@ -196,6 +196,8 @@ struct Graph {
     sequence: u64,
     remotes: Vec<Remote>,
     cables: Vec<topology::Cable>,
+    end: Option<u64>,
+    target: Vec<Remote>,
 }
 
 #[derive(Drop)]
@@ -305,12 +307,7 @@ fn endpoint(input: &mut &[u8]) -> Option<topology::Endpoint> {
     Some(topology::Endpoint { bridge: wide(input)?, port: short(input)? })
 }
 
-fn graph(input: &mut &[u8]) -> Option<Graph> {
-    let vid = short(input)?;
-    let stamp = wide(input)?;
-    let local = wide(input)?;
-    let generation = wide(input)?;
-    let sequence = wide(input)?;
+fn snapshots(input: &mut &[u8]) -> Option<Vec<Remote>> {
     let count = short(input)?;
     if count > MAX_LIST { return None; }
     let mut remotes = Vec::new();
@@ -320,13 +317,25 @@ fn graph(input: &mut &[u8]) -> Option<Graph> {
             cfg: config(input)?, links: links(input)?,
         });
     }
+    Some(remotes)
+}
+
+fn graph(input: &mut &[u8], transition: bool) -> Option<Graph> {
+    let vid = short(input)?;
+    let stamp = wide(input)?;
+    let local = wide(input)?;
+    let generation = wide(input)?;
+    let sequence = wide(input)?;
+    let remotes = snapshots(input)?;
     let n = short(input)?;
     if n > MAX_LIST { return None; }
     let mut cables = Vec::new();
     for _i in 0..n {
         cables.push(topology::Cable { a: endpoint(input)?, b: endpoint(input)? });
     }
-    Some(Graph { vid, stamp, local, generation, sequence, remotes, cables })
+    let end = if transition { Some(wide(input)?) } else { None };
+    let target = if transition { snapshots(input)? } else { Vec::new() };
+    Some(Graph { vid, stamp, local, generation, sequence, remotes, cables, end, target })
 }
 
 // Parse the full command before transferring ownership of the current state.
@@ -353,7 +362,8 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             for _i in 0..count { ids.push(short(&mut input)?); }
             Command::FlushCommands(generation, ids)
         }
-        36 => Command::Project(graph(&mut input)?),
+        36 => Command::Project(graph(&mut input, false)?),
+        37 => Command::Project(graph(&mut input, true)?),
         35 => {
             let vid = short(&mut input)?;
             let count = short(&mut input)?;
@@ -1030,7 +1040,17 @@ fn project_graph(state: &State, g: &Graph) -> Option<Vec<u8>> {
         views.push(topology::capture(r.id, r.stamp, g.vid, r.generation, r.sequence,
             &r.cfg, r.links.as_slice())?);
     }
-    let wires = topology::project(g.stamp, g.vid, views.as_slice(), g.cables.as_slice())?;
+    let wires = match g.end {
+        None => topology::project(g.stamp, g.vid, views.as_slice(), g.cables.as_slice())?,
+        Some(end) => {
+            let mut target = Vec::new();
+            for r in g.target.as_slice() {
+                target.push(topology::capture(r.id, r.stamp, g.vid, r.generation, r.sequence,
+                    &r.cfg, r.links.as_slice())?);
+            }
+            topology::envelope(g.stamp, end, g.vid, views.as_slice(), target.as_slice(), g.cables.as_slice())?
+        }
+    };
     if wires.len() > MAX_LIST as usize { return None; }
     let mut out = header(state, true, 0);
     out.push(if rstp::forwarding_forest(g.vid, wires.as_slice()) { 1 } else { 0 });
