@@ -72,6 +72,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 52 | Actor 15, Partner 15, operational 1, attached 1, Ready 1, Wtr_Waiting 1, count 2, aggregator rows | Select an aggregator for an Unselected port |
 | 53 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, receipt present 1, optional receipt 6 | Request, confirm or revoke an LACP attachment |
 | 54 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, operational 1, interval 2, elapsed 2, release 1 | Check recovery of an attached LACP port |
+| 55 | Opcode 54 body, Partner operational state 1, coupled control 1 | Apply Partner state to an attached LACP port |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -586,3 +587,11 @@ A rejected [recovery step](../DESIGN.md#lacp-wait-to-restore) returns
 the negative header alone. Success appends one eligibility byte to the
 opcode 53 positive response. Idle retains the binding. Detach cancels
 recovery. Eligibility permits evaluation of the next Mux state only.
+
+Opcode 55 includes recovery in the same step. Supply the Partner state
+byte from Receive and a strict boolean for coupled control. Response
+framing and error codes match opcode 54. When eligible, read the new
+[permissions](../DESIGN.md#lacp-mux-operation) from Actor state bits
+3 (Synchronization), 4 (Collecting) and 5 (Distributing), numbered from
+zero at the least significant bit. An idle binding action can still change
+traffic permissions and NTT. The caller owns all physical effects.

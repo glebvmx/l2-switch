@@ -67,6 +67,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Aggregator selection](PROOFS.md#lacp-aggregator-selection) reuses a matching LAG or selects an enabled vacancy for a detached port.
   - [Mux binding](PROOFS.md#lacp-mux-binding) separates attachment requests from confirmation and clears forwarding on detachment.
   - [Wait-to-restore](PROOFS.md#lacp-wait-to-restore) gates recovery after attached link loss.
-  - Next, model Synchronization, Collecting and Distributing.
+  - [Mux operation](PROOFS.md#lacp-mux-operation) governs Synchronization, Collecting and Distributing under independent and coupled control.
+  - Next, model LAG availability on loss of one member, loss of the last member and recovery. Then integrate the logical port with VLAN, FDB and RSTP.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.

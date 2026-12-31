@@ -177,6 +177,21 @@ After [attachment](#lacp-mux-binding), `lacp::mux_restore` applies BEGIN and wit
 
 The controller must report every loss, disable traffic on loss, and count each complete second of uninterrupted uptime once. It must check the entire group before granting a non-revertive release and discard stale events across losses or binding changes. The gate never enables traffic.
 
+## LACP Mux operation
+
+Use `lacp::mux_operate` for an attached port. It calls [wait-to-restore](#lacp-wait-to-restore) itself. Account for elapsed time once per event. Rejection, cancellation, link loss and waiting keep their existing outcomes regardless of Partner state.
+
+The controller supplies the current operational Partner state qualified by [Receive](#lacp-current-entry) for this binding. A raw LACPDU can advertise Synchronization even when the peer has echoed the wrong system. Process expiry, selection changes and withdrawals first. For an eligible binding the following table gives the target Actor state under [draft §6.4.13](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=79).
+
+| Partner synchronized | Partner collecting | Control | Actor synchronized | Collect | Distribute |
+|---|---|---|---|---|---|
+| No | Either | Either | Yes | No | No |
+| Yes | No | Independent | Yes | Yes | No |
+| Yes | Yes | Independent | Yes | Yes | Yes |
+| Yes | Either | Coupled | Yes | Yes | Yes |
+
+Apply the target directly, including on recovery or loss of peer synchronization. A change to any of the three Actor bits sets NTT. A stable result preserves pending NTT. Other Actor bits stay unchanged. The controller must apply the resulting permissions to the same port and attempt, including revocations, before advertising the new state. This model does not steer frames or account for failure to apply a physical change.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

@@ -572,6 +572,12 @@ The [RestoreGate proofs](lacp/specs/RestoreGate.antt) require a live selection, 
 
 The [opcode 54 oracle](harness/lacp_restore_test.go) starts from an opcode 53 confirmation and follows loss, early release, a second loss and expiry in both modes. It crosses 256 Actor bytes, 32 control combinations and five timer boundaries. It also checks malformed input, inconsistent bindings, timer limits and withdrawal precedence.
 
+## LACP Mux operation
+
+The [MuxOperation proofs](lacp/specs/MuxOperation.antt) preserve rejection and blocked results from [wait-to-restore](#lacp-wait-to-restore). For an eligible result, `traffic` decodes the new Actor byte and proves that Synchronization is set, Collecting follows operational Partner synchronization and Distributing requires both collection and either coupled control or Partner collection. `changed` and `stable` cover NTT. The [controller](DESIGN.md#lacp-mux-operation) supplies a qualified Partner and applies the result.
+
+The [opcode 55 oracle](harness/lacp_operation_test.go) uses a table indexed by the Partner bits and control mode. It checks all 256 Actor and 256 Partner bytes in both modes with both NTT values. A trace starts from an actual opcode 54 release and checks progression, direct entry, fallback, withdrawal, renewed loss and the timer boundary.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
