@@ -69,4 +69,4 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Wait-to-restore](PROOFS.md#lacp-wait-to-restore) gates recovery after attached link loss.
   - Next, model Synchronization, Collecting and Distributing.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
-- Evaluate a HOP NOS adapter after establishing an independently usable switch API.
+- Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.
