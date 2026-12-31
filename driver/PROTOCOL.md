@@ -73,6 +73,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 53 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, receipt present 1, optional receipt 6 | Request, confirm or revoke an LACP attachment |
 | 54 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, operational 1, interval 2, elapsed 2, release 1 | Check recovery of an attached LACP port |
 | 55 | Opcode 54 body, Partner operational state 1, coupled control 1 | Apply Partner state to an attached LACP port |
+| 56 | Aggregator ID 2, enabled 1, count 2, member rows | Query LAG availability |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -595,3 +596,12 @@ framing and error codes match opcode 54. When eligible, read the new
 3 (Synchronization), 4 (Collecting) and 5 (Distributing), numbered from
 zero at the least significant bit. An idle binding action can still change
 traffic permissions and NTT. The caller owns all physical effects.
+
+Opcode 56 takes rows in ascending order by port number. Each row has
+a two-byte port number and a twelve-byte Mux record as in opcode 53.
+Supply the committed [snapshot](../DESIGN.md#lag-availability) after
+all port changes. Invalid framing, non-boolean flags or a count above
+4096 return byte 2. A decoded but inconsistent snapshot, a zero target
+or more than 255 rows returns the negative header alone. A valid query
+returns the positive header with zero bridge outputs and one operational
+byte (0 down, 1 up). The driver stores no membership state.

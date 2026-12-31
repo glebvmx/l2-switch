@@ -51,6 +51,7 @@ grep -Fq 'LACP selection checked 110592 inventories and port states, nine bounda
 grep -Fq 'LACP Mux checked 49152 bound samples, cancellation, stale receipts, attempt exhaustion and ten malformed requests' "$out/traces.log"
 grep -Fq 'LACP restore checked 40960 samples, link flap, early release, expiry and cancellation' "$out/traces.log"
 grep -Fq 'LACP operation checked 262144 samples, direct entry, fallback, WTR and cancellation' "$out/traces.log"
+grep -Fq 'LACP availability checked 131072 pairs, member loss, last loss, recovery and invalid inventories' "$out/traces.log"
 grep -Fq 'RSTP checked all truncations, six byte sweeps and 1024 field vectors' "$out/traces.log"
 grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs' "$out/traces.log"
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"

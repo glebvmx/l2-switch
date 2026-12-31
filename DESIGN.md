@@ -192,6 +192,14 @@ The controller supplies the current operational Partner state qualified by [Rece
 
 Apply the target directly, including on recovery or loss of peer synchronization. A change to any of the three Actor bits sets NTT. A stable result preserves pending NTT. Other Actor bits stay unchanged. The controller must apply the resulting permissions to the same port and attempt, including revocations, before advertising the new state. This model does not steer frames or account for failure to apply a physical change.
 
+## LAG availability
+
+After committing [Mux changes](#lacp-mux-operation), call `lacp::lag_operational` with the target aggregator ID, administrative enable flag and a complete snapshot of port numbers and Mux records. Following [draft §6.3.12](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=52), an enabled group is up when at least one attached port in that group can both collect and distribute. Losing the last such member takes the group down. A restored member counts only after its Mux grants both permissions again. Other groups and pending attachments cannot sustain service.
+
+This profile accepts up to 255 rows, strictly increasing by nonzero port number, and a nonzero target ID. Validate the entire snapshot, including rows from other groups. An attached port needs a target, an attempt and a timer no greater than 32767. Distribution requires collection, collection requires synchronization, and synchronization excludes a running timer or hold. Unattached ports must be quiescent. A pending target requires an attempt and no hold. A detached port may retain its attempt and a non-revertive hold.
+
+The controller supplies current applied states from one generation, including every loss and withdrawal. The query cannot detect omitted ports or stale snapshots. Discard an invalid decision and withhold service until a consistent snapshot is available. A valid disabled or empty group returns down. Mapping the result to a logical bridge port and choosing egress members remain separate.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

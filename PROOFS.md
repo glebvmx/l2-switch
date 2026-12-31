@@ -578,6 +578,12 @@ The [MuxOperation proofs](lacp/specs/MuxOperation.antt) preserve rejection and b
 
 The [opcode 55 oracle](harness/lacp_operation_test.go) uses a table indexed by the Partner bits and control mode. It checks all 256 Actor and 256 Partner bytes in both modes with both NTT values. A trace starts from an actual opcode 54 release and checks progression, direct entry, fallback, withdrawal, renewed loss and the timer boundary.
 
+## LAG availability
+
+[Availability](lacp/specs/Availability.antt) proves both directions on a [committed snapshot](DESIGN.md#lag-availability). `available` accepts a working member at any index in a valid enabled group. `witness` traces every up result to a single attached row with the target ID, both permissions, zero timer and no hold. Separate lemmas cover invalid input, administrative disable and the absence of a working member. The [loop invariants](lacp/proofs/Invariants.antt) relate the unvisited suffix to the full validation and membership queries.
+
+The [opcode 56 oracle](harness/lacp_availability_test.go) replays opcode 55 replies across two members through partial loss, total loss, waiting, collection alone and recovery. It crosses every pair of Actor bytes with both administrative states, checks foreign and pending bindings, and rejects malformed requests, invalid tails and oversized inventories.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
