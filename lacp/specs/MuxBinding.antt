@@ -1,0 +1,40 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, true, false, None, Some, Option, eqb, ◌≡◌, ◌+◌
+from Rattle.lacp.types use Mux, MuxResult, Attachment, Assignment, Attach
+from Rattle.lacp.specs use mux_binding, selected, detached, quiescent, confirmed, read_flags, cleared
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from std.Path use refl
+
+pub reset : (m : Mux) (a : Assignment) (v : Bool) (c : Option Attachment) →
+    mux_binding m a true v c ≡ Some (detached m v)
+reset m a v c = refl
+
+pub withdraw : (m : Mux) (a : Assignment) (v : Bool) (c : Option Attachment) →
+    selected a.selection ≡ false → a.ready ≡ true →
+    mux_binding m a false v c ≡ Some (detached m v)
+withdraw m a v c off ready = rw (off, ready) refl
+
+pub disabled : (m : Mux) (v : Bool) →
+    let d = detached m v in
+    (d.ready ≡ false) × (d.next.id ≡ 0) × (d.next.attached ≡ false) ×
+    (d.next.attempt ≡ m.attempt) × (d.next.ntt ≡ true) × (d.next.wtr_while ≡ 0) ×
+    (read_flags d.next.actor_state ≡ cleared (read_flags m.actor_state))
+disabled m v = (refl, refl, refl, refl, refl, refl, (flags-roundtrip (cleared (read_flags m.actor_state))).1)
+
+pub request : (m : Mux) (a : Assignment) (v : Bool) (r : MuxResult) →
+    mux_binding m a false v None ≡ Some r → r.action ≡ Attach →
+    (selected a.selection ≡ true) × (a.ready ≡ true) × (m.id ≡ 0) ×
+    (m.attached ≡ false) × (r.next.id ≡ a.id) × (eqb a.id 0 ≡ false) ×
+    (r.next.attempt ≡ m.attempt + 1) × (r.next.attached ≡ false)
+request m a v r ok send = (grind_qf only (ok, send), grind_qf only (ok, send),
+    grind_qf only (ok, send), grind_qf only (ok, send), grind_qf only (ok, send),
+    grind_qf only (ok, send), grind_qf only (ok, send), grind_qf only (ok, send))
+
+pub receipt : (m : Mux) (a : Assignment) (v : Bool) (c : Attachment) (r : MuxResult) →
+    mux_binding m a false v (Some c) ≡ Some r → r.next.attached ≡ true →
+    (selected a.selection ≡ true) × (a.ready ≡ true) × (a.id ≡ m.id) ×
+    (m.attached ≡ false) × (c.id ≡ m.id) × (c.attempt ≡ m.attempt) ×
+    (quiescent m ≡ true) × (r ≡ confirmed m)
+receipt m a v c r ok on = (grind_qf only (ok, on), grind_qf only (ok, on),
+    grind_qf only (ok, on), grind_qf only (ok, on), grind_qf only (ok, on),
+    grind_qf only (ok, on), grind_qf only (ok, on), grind_qf only (ok, on))

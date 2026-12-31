@@ -526,3 +526,77 @@ pub fn select_aggregator(p: Candidate, rows: &[Aggregator]) -> Option<Assignment
     let selection = if id == 0 { Selection::Unselected } else { Selection::Selected };
     Some(Assignment { id, selection, ready: id != 0 })
 }
+
+#[derive(Clone, Copy)]
+pub struct Mux {
+    /// Zero when detached. A pending request already owns its target ID.
+    pub id: u16,
+    pub attempt: u32,
+    pub attached: bool,
+    pub actor_state: u8,
+    pub ntt: bool,
+    pub wtr_while: u16,
+    pub wtr_waiting: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Attachment {
+    pub id: u16,
+    pub attempt: u32,
+}
+
+#[derive(Clone, Copy)]
+pub enum MuxAction { Idle, Attach, Detach }
+
+#[derive(Clone, Copy)]
+pub struct MuxResult {
+    pub next: Mux,
+    pub ready: bool,
+    pub action: MuxAction,
+}
+
+/// Run before the attached states. The controller keeps the attempt
+/// counter across resets and dispatches confirmations to the same port.
+pub fn mux_binding(m: Mux, a: Assignment, begin: bool, revertive: bool,
+    confirmation: Option<Attachment>) -> Option<MuxResult>
+    ensures { result ≡ specs.mux_binding m a begin revertive confirmation }
+{
+    let selected = match a.selection {
+        Selection::Selected => true,
+        Selection::Unselected => false,
+        Selection::Standby => false,
+    };
+    let mut next = m;
+    let mut actor = read_flags(m.actor_state);
+    if begin || (!selected && a.ready) {
+        actor.synchronization = false;
+        actor.collecting = false;
+        actor.distributing = false;
+        next.actor_state = encode_flags(actor);
+        next.id = 0;
+        next.attached = false;
+        next.wtr_while = 0;
+        next.wtr_waiting = m.wtr_waiting && !revertive;
+        next.ntt = true;
+        return Some(MuxResult { next, ready: false, action: MuxAction::Detach });
+    }
+    if !m.attached && (actor.synchronization || actor.collecting || actor.distributing || m.wtr_while != 0) {
+        return None;
+    }
+    if m.id == 0 {
+        if m.attached || confirmation.is_some() { return None; }
+        if !a.ready {
+            return Some(MuxResult { next, ready: false, action: MuxAction::Idle });
+        }
+        if a.id == 0 || m.wtr_waiting || m.attempt == 4294967295 { return None; }
+        next.id = a.id;
+        next.attempt = m.attempt + 1;
+        return Some(MuxResult { next, ready: true, action: MuxAction::Attach });
+    }
+    if !a.ready || a.id != m.id || m.attempt == 0 || (!m.attached && m.wtr_waiting) { return None; }
+    if let Some(c) = confirmation {
+        if m.attached || c.id != m.id || c.attempt != m.attempt { return None; }
+        next.attached = true;
+    }
+    Some(MuxResult { next, ready: true, action: MuxAction::Idle })
+}
