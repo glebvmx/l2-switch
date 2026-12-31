@@ -418,8 +418,9 @@ A change between two forests can close a temporary cycle. For fixed configuratio
 1. Call `topology::barrier` with release clear on every bridge. Check the original generation, sequence and complete ordered link list against live state. The intermediate list retains each mode and blocks every forwarding port that will stop forwarding.
 2. Pass the original, intermediate and target links with their fixed configurations to `topology::staged_all`. Use increasing observation stamps and one cable list. Both [phase graphs](#port-graph-transitions) must pass for every configured VLAN. Send the intermediate lists at the first reserved sequences.
 3. Collect a fresh snapshot of all bridges. Repeat both checks with release set. Only an exact match at the first reserved sequence on every bridge permits the target commands at the second sequence.
+4. After dispatch, collect one complete round at the end stamp. Pass the original plan, wiring and observed states to `topology::finished`. Every bridge must report its own second reserved sequence, original generation and exact target list. The check reconstructs the blocking state and revalidates both phases across all configured VLANs.
 
-[Opcode 38](driver/PROTOCOL.md) buffers a whole phase before returning commands. The controller owns the immutable plan, complete wiring, fresh remote observations and exclusive access through dispatch. Discard outstanding commands on a conflicting update. After an uncertain result reconcile actual bridge states before replanning. The planner is read-only and keeps no replay history.
+[Opcode 38](driver/PROTOCOL.md) buffers a whole phase before returning commands. The controller owns the immutable plan, complete wiring, fresh remote observations and exclusive access through dispatch. Discard outstanding commands on a conflicting update. After an uncertain result reconcile actual bridge states before replanning. The planner is read-only and keeps no replay history. A repeated final check can confirm the same observation. It does not establish when a command ran or prove that the controller followed the dispatch order.
 
 ### VLAN coverage
 

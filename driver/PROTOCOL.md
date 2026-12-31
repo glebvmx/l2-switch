@@ -56,6 +56,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 36 | VID 2, stamp 8, local bridge ID 8, expected generation 8, expected sequence 8, list of remote bridges, list of cables | Derive and check the graph from port snapshots |
 | 37 | Opcode 36 fields, target stamp 8, list of target bridges | Check arbitrary endpoint order on the same cables |
 | 38 | Opcode 36 fields, release flag, start 8, checkpoint 8, end 8, list of plans | Prepare one phase of an STP change |
+| 39 | Opcode 36 fields, start 8, checkpoint 8, end 8, list of plans | Confirm a complete final STP observation |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -430,3 +431,16 @@ generation and sequence before the reply can request the target at
 sequence + 2. Even unchanged bridges participate. Both phases must pass
 the forest check. Any failure returns only the negative header. Malformed
 requests return byte 2. This operation never dispatches commands.
+
+Opcode 39 checks [final confirmation](../PROOFS.md#final-stp-confirmation).
+Use the same plans, VID, wiring and three stamps as opcode 38. Omit the
+release flag. Supply the end stamp as the current stamp and report the
+actual final generation, sequence and ordered links for each remote
+bridge. The local report comes from persistent state after checking the
+expected local counters.
+
+Every participant, including unchanged bridges, must match the target
+at its original generation and original sequence + 2. The driver also
+rechecks the plan across all VLANs. It returns only the normal header
+with zero outputs. A stale, incomplete or unsafe round clears acceptance.
+Malformed input returns byte 2. This read-only check issues no commands.

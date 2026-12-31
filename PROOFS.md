@@ -448,6 +448,15 @@ The [AnTT coverage proof](topology/specs/Coverage.antt) checks the [port-wide pl
 
 [Driver tests](harness/port_graph_test.go) vary membership at all six triangle endpoints in both directions and check both blocking and release. They also cover a cycle on parallel links in remote-only VID 4094, a tagging mismatch outside the requested VLAN and reserved VIDs.
 
+## Final STP confirmation
+
+The [AnTT completion proof](topology/specs/Completion.antt) covers the final observation of a [staged change](DESIGN.md#staged-changes).
+
+- `full` requires a nonempty plan, equal plan and report counts, and acceptance of both phases for all configured VLANs using the reconstructed intermediate states.
+- `confirmed` identifies the report at each plan position. The bridge ID, end stamp, generation, original sequence plus two and complete ordered target links must match.
+
+[Driver tests](harness/port_graph_test.go) cover 128 multi-VLAN plans, premature checks, stale and missing reports, changed port states, reordered bridges, sequence exhaustion and repeat observations. The controller supplies the original plan and current remote observations. This check establishes agreement with the target at the supplied round. It cannot authenticate remote data or reconstruct execution history.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

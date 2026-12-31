@@ -355,6 +355,11 @@ func checkPortGraph(t *testing.T, c *Client) {
 			}
 			confirmed := finish(final, old, goal)
 			checkRSTPReply(t, c, confirmed, rstpHeader(s, true).buf)
+			// The local counters still match, but the actual port mode does not.
+			wrong := slices.Clone(goal)
+			wrong[0].links = slices.Clone(goal[0].links)
+			wrong[0].links[1].Mode = 1
+			reject(finish(final, old, wrong))
 			for i := range confirmed {
 				checkRSTPReply(t, c, confirmed[:i], []byte{2})
 			}

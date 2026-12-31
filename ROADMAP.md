@@ -42,6 +42,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Port graph transitions](PROOFS.md#port-graph-transitions) check arbitrary endpoint order on fixed wiring, including cables active only during a change.
   - [Staged changes](PROOFS.md#staged-changes) separate blocking and enabling on fixed configurations. Release requires exact intermediate snapshots from every bridge.
   - [VLAN coverage](PROOFS.md#vlan-coverage) checks both phases of the same plan across all configured VLANs before returning port-wide commands.
-  - Next, confirm the target state on every bridge after the enabling phase. Reject stale or partial observations before declaring a staged change complete.
+  - [Final STP confirmation](PROOFS.md#final-stp-confirmation) checks the complete target round against both phases and the exact state of every bridge.
+  - Next, exercise the full staged change on independent bridge processes. Dispatch the returned commands, read back each bridge and verify that partial application prevents release or completion.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
