@@ -280,3 +280,27 @@ pub fn step_defaulted(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> O
     }
     Some(s)
 }
+
+#[derive(Clone, Copy)]
+pub struct Disabled {
+    pub sample: Receive,
+    pub unselect: bool,
+}
+
+/// Evaluate the global Receive transitions before considering a capture.
+/// Some tells the caller to enter PortDisabled and drop any queued capture. None leaves
+/// the current state to its own transition, including a possible link-up.
+pub fn port_disabled(s: Receive, admin: Defaults, begin: bool, operational: bool) -> Option<Disabled>
+    ensures { result ≡ specs.port_disabled s admin begin operational }
+{
+    let configured = read_flags(admin.actor_state).aggregation && admin.point_to_point;
+    let initialize = begin || read_flags(s.snapshot.actor.state).aggregation != configured;
+    if !initialize && operational {
+        return None;
+    }
+    let mut sample = if initialize { defaulted(s, admin) } else { s };
+    let mut partner = read_flags(sample.snapshot.partner.state);
+    partner.synchronization = false;
+    sample.snapshot.partner.state = encode_flags(partner);
+    Some(Disabled { sample, unselect: initialize })
+}

@@ -5,9 +5,10 @@ pub mod Partner
 pub mod RecordPdu
 pub mod Current
 pub mod Expired
+pub mod Port
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
-from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults
+from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults, Disabled
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -219,3 +220,28 @@ advance_defaulted s (Some p) = refresh s p
 
 abbrev pub step_defaulted : Receive → Defaults → Option Lacpdu → Option Receive
 step_defaulted s d p = cond (valid_defaulted s d) (Some (advance_defaulted s p)) None
+
+abbrev pub changed : Receive → Defaults → Bool
+changed s d = not (eqb (bit (read_flags s.snapshot.actor.state).aggregation)
+    (bit ((read_flags d.actor_state).aggregation && d.point_to_point)))
+
+abbrev pub disable : Receive → Bool → Disabled
+disable s reset =
+    let r = s.snapshot in
+    record {
+        sample = record {
+            snapshot = record {
+                actor = r.actor;
+                partner = with_flags r.partner (checked (read_flags r.partner.state) false);
+                partner_version = r.partner_version;
+                timeout_seconds = r.timeout_seconds;
+            };
+            remaining = s.remaining;
+        };
+        unselect = reset;
+    }
+
+abbrev pub port_disabled : Receive → Defaults → Bool → Bool → Option Disabled
+port_disabled s d begin up =
+    cond (begin || changed s d) (Some (disable (defaulted s d) true))
+        (cond up None (Some (disable s false)))

@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, false, true, None, Some, ◌≡◌
+from Rattle.lacp.types use Receive, Defaults
+from Rattle.lacp.specs use port_disabled, changed, defaulted, disable, read_flags, checked
+from Rattle.lacp.specs.RecordPdu use SamePort
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from std.Path use ap, refl
+
+pub initialize : (s : Receive) (d : Defaults) (up : Bool) →
+    port_disabled s d true up ≡ Some (disable (defaulted s d) true)
+initialize s d up = refl
+
+pub reconfigure : (s : Receive) (d : Defaults) (up : Bool) → changed s d ≡ true →
+    port_disabled s d false up ≡ Some (disable (defaulted s d) true)
+reconfigure s d up change = rw change refl
+
+pub loss : (s : Receive) (d : Defaults) → changed s d ≡ false →
+    port_disabled s d false false ≡ Some (disable s false)
+loss s d stable = rw stable refl
+
+pub operational : (s : Receive) (d : Defaults) → changed s d ≡ false →
+    port_disabled s d false true ≡ None
+operational s d stable = rw stable refl
+
+pub retained : (s : Receive) (reset : Bool) →
+    ((disable s reset).unselect ≡ reset) ×
+    ((disable s reset).sample.snapshot.actor ≡ s.snapshot.actor) ×
+    SamePort (disable s reset).sample.snapshot.partner s.snapshot.partner ×
+    ((disable s reset).sample.remaining ≡ s.remaining)
+retained s reset = (refl, refl, (refl, refl, refl, refl), refl)
+
+pub unsynced : (s : Receive) (reset : Bool) →
+    (read_flags (disable s reset).sample.snapshot.partner.state).synchronization ≡ false
+unsynced s reset = ap (λ f. f.synchronization)
+    (flags-roundtrip (checked (read_flags s.snapshot.partner.state) false)).1

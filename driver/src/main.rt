@@ -225,6 +225,7 @@ enum Command<'a> {
     InspectLacp(&'a [u8], bool),
     LacpReceive(lacp::Info, &'a [u8], bool),
     LacpStep(lacp::Receive, Option<lacp::Defaults>, bool, &'a [u8]),
+    LacpPort(lacp::Receive, lacp::Defaults, bool, bool),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -411,7 +412,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
         42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
-        44 | 45 | 47 => {
+        44 | 45 | 47 | 48 => {
             let snapshot = lacp::Recorded {
                 actor: lacp_info(&mut input)?,
                 partner: lacp_info(&mut input)?,
@@ -419,14 +420,20 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 timeout_seconds: byte(&mut input)?,
             };
             let s = lacp::Receive { snapshot, remaining: byte(&mut input)? };
-            let defaults = if opcode != 44 {
-                Some(lacp::Defaults {
+            if opcode == 44 {
+                Command::LacpStep(s, None, false, frame(&mut input)?)
+            } else {
+                let admin = lacp::Defaults {
                     actor_state: byte(&mut input)?,
                     partner: lacp_info(&mut input)?,
                     point_to_point: flag(&mut input)?,
-                })
-            } else { None };
-            Command::LacpStep(s, defaults, opcode == 47, frame(&mut input)?)
+                };
+                if opcode == 48 {
+                    Command::LacpPort(s, admin, flag(&mut input)?, flag(&mut input)?)
+                } else {
+                    Command::LacpStep(s, Some(admin), opcode == 47, frame(&mut input)?)
+                }
+            }
         }
         35 => {
             let vid = short(&mut input)?;
@@ -1310,6 +1317,19 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                     out.push(if result.maintained { 1 } else { 0 });
                     out.push(if result.synchronization { 1 } else { 0 });
                 }
+            }
+            return Some((state, out));
+        }
+        Command::LacpPort(s, admin, begin, operational) => {
+            let result = lacp::port_disabled(s, admin, begin, operational);
+            let mut out = header(&state, true, 0);
+            if let Some(disabled) = result {
+                out.push(1);
+                out.push(if disabled.unselect { 1 } else { 0 });
+                report_lacp(&mut out, disabled.sample.snapshot);
+                out.push(disabled.sample.remaining);
+            } else {
+                out.push(0);
             }
             return Some((state, out));
         }
