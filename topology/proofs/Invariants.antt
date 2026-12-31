@@ -7,6 +7,8 @@ from Rattle.topology.crate.given use capture-given, has_bridge-given, coherent-g
 from Rattle.topology.specs use rows, has_bridge as present, coherent as current, status as find,
     resolve as lookup, used as occupied, valid, edges, ready, maximum, matching as equal, paired, blocks
 from Rattle.ports.specs use aligned
+from Rattle.topology.crate.given use listed-given, add_ids-given, add_ports-given, configured-given, views-given, staged_all-given
+use Rattle.topology.specs as graph
 
 abbrev pub capture {𝓁} : capture-given {𝓁, _}
 capture = record {
@@ -67,4 +69,39 @@ barrier = record {
     loop-x = λ s.
         (paired s.x-iterator s.rest.now ≡ paired s.old.now s.target.now)
         × (s.middle ++ blocks s.x-iterator s.rest.now ≡ blocks s.old.now s.target.now);
+}
+
+abbrev pub listed {𝓁} : listed-given {𝓁, _}
+listed = record {
+    loop-id = λ s. graph.listed s.id-iterator s.vid ≡ graph.listed s.ids.now s.vid;
+}
+
+abbrev pub add_ids {𝓁} : add_ids-given {𝓁, _}
+add_ids = record {
+    loop-vid = λ s. graph.add_ids s.ids s.vid-iterator ≡ graph.add_ids s.args.initial s.allowed.now;
+}
+
+abbrev pub add_ports {𝓁} : add_ports-given {𝓁, _}
+add_ports = record {
+    loop-p = λ s. graph.add_ports s.ids s.p-iterator ≡ graph.add_ports s.args.initial s.ports.now;
+}
+
+abbrev pub configured {𝓁} : configured-given {𝓁, _}
+configured = record {
+    loop-n = λ s. graph.collect s.ids s.n-iterator ≡ graph.configured s.first s.nodes.now;
+}
+
+abbrev pub views {𝓁} : views-given {𝓁, _}
+views = record {
+    loop-n = λ s.
+        (graph.complete s.stamp s.phase s.vid s.n-iterator ≡ graph.complete s.stamp s.phase s.vid s.nodes.now)
+        × (s.result ++ graph.round_views s.stamp s.phase s.vid s.n-iterator
+            ≡ graph.round_views s.stamp s.phase s.vid s.nodes.now);
+}
+
+abbrev pub staged_all {𝓁} : staged_all-given {𝓁, _}
+staged_all = record {
+    loop-vid = λ s.
+        graph.check_ids s.start s.checkpoint s.end s.nodes.now s.cables.now s.vid-iterator
+            ≡ graph.staged_all s.start s.checkpoint s.end s.first s.nodes.now s.cables.now;
 }

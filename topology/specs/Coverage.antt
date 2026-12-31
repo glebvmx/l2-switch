@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌||◌
+from Rattle.topology.types use Cable, Participant
+from Rattle.ports.types use Port
+from Rattle.topology.specs use
+    add_ids, add_ports, collect, configured, check_vid, check_ids, staged_all, round_views
+from Rattle.topology.specs.Transition use mix
+from Rattle.topology.specs.Staged use both
+from Rattle.rstp.specs use forwarding_forest
+from Rattle.vlan.specs use listed
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+
+-- Membership in the union is independent of repetition or bridge order.
+abbrev ports : ℕ → List Port → Bool
+ports v [] = false
+ports v (p ∷ ps) = listed v p.vlan.allowed || ports v ps
+
+abbrev pub present : ℕ → List Participant → Bool
+present v [] = false
+present v (n ∷ ns) = ports v n.cfg.now.ports || present v ns
+
+snoc : (v x : ℕ) (ids : List ℕ) →
+    listed v (ids ++ [ x ]) ≡ (listed v ids || eqb x v)
+snoc v x [] = grind_qf
+snoc v x (i ∷ ids) = grind_qf only (snoc v x ids)
+
+merge : (v : ℕ) (ids xs : List ℕ) →
+    listed v (add_ids ids xs) ≡ (listed v ids || listed v xs)
+merge v ids [] = grind_qf
+merge v ids (x ∷ xs) =
+    let tail = merge v (cond (listed x ids) ids (ids ++ [ x ])) xs in
+    grind_qf only (tail, snoc v x ids)
+
+bridge : (v : ℕ) (ids : List ℕ) (ps : List Port) →
+    listed v (add_ports ids ps) ≡ (listed v ids || ports v ps)
+bridge v ids [] = grind_qf
+bridge v ids (p ∷ ps) =
+    grind_qf only (bridge v (add_ids ids p.vlan.allowed) ps, merge v ids p.vlan.allowed)
+
+union : (v : ℕ) (ids : List ℕ) (ns : List Participant) →
+    listed v (collect ids ns) ≡ (listed v ids || present v ns)
+union v ids [] = grind_qf
+union v ids (n ∷ ns) =
+    grind_qf only (union v (add_ports ids n.cfg.now.ports) ns, bridge v ids n.cfg.now.ports)
+
+pub coverage : (first v : ℕ) (ns : List Participant) →
+    listed v (configured first ns) ≡ (eqb first v || present v ns)
+coverage first v ns = grind_qf only (union v [ first ] ns)
+
+checked : (s m e v : ℕ) (ns : List Participant) (cs : List Cable) (ids : List ℕ) →
+    check_ids s m e ns cs ids ≡ true → listed v ids ≡ true → check_vid s m e v ns cs ≡ true
+checked s m e v ns cs [] ok hit = absurd (grind_qf only hit)
+checked s m e v ns cs (x ∷ xs) ok hit =
+    by_bool (eqb x v) (λ same. grind_qf only (same, ok))
+        λ other. checked s m e v ns cs xs (grind_qf only ok) (grind_qf only (other, hit))
+
+-- Both phases are safe for any configured VID on the very same inputs.
+pub safe : (s m e first v : ℕ) (ns : List Participant) (cs : List Cable) →
+    staged_all s m e first ns cs ≡ true → present v ns ≡ true →
+    (a b : Cable → Bool) →
+    (forwarding_forest v (mix (round_views s 0 v ns) (round_views m 1 v ns) a b cs) ≡ true)
+    × (forwarding_forest v (mix (round_views m 1 v ns) (round_views e 2 v ns) a b cs) ≡ true)
+safe s m e first v ns cs ok hit a b =
+    let pass = checked s m e v ns cs (configured first ns) ok (grind_qf only (coverage first v ns, hit)) in
+    let phases = both s m e v (round_views s 0 v ns) (round_views m 1 v ns)
+            (round_views e 2 v ns) cs (grind_qf only pass) in
+    (phases.2 a b, phases.3 a b)

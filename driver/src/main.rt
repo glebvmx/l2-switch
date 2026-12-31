@@ -210,13 +210,6 @@ struct Plan {
 }
 
 #[derive(Drop)]
-struct Stages {
-    old: Vec<topology::View>,
-    middle: Vec<topology::View>,
-    target: Vec<topology::View>,
-}
-
-#[derive(Drop)]
 enum Command<'a> {
     Reset,
     Control(Event),
@@ -1096,19 +1089,14 @@ fn project_graph(state: &State, g: &Graph) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn stage_bridge(stages: &mut Stages, out: &mut Vec<u8>, p: &Plan, release: bool,
-    vid: u16, start: u64, checkpoint: u64, end: u64, id: u64, generation: u64, sequence: u64,
-    cfg: &Config, live: &[Link]) -> Option<()> {
+fn stage_bridge<'a>(nodes: &mut Vec<topology::Participant<'a>>, out: &mut Vec<u8>,
+    p: &'a Plan, release: bool, id: u64, generation: u64, sequence: u64,
+    cfg: &'a Config, live: &[Link]) -> Option<()> {
     if p.id != id || p.sequence > 18446744073709551613 { return None; }
     let old = p.old.as_slice();
     let target = p.target.as_slice();
     let mid = topology::barrier(cfg, p.generation, p.sequence, old, target, generation, sequence,
         live, release)?;
-    stages.old.push(topology::capture(id, start, vid, generation, p.sequence, cfg, old)?);
-    stages.middle.push(topology::capture(id, checkpoint, vid, generation, p.sequence + 1,
-        cfg, mid.as_slice())?);
-    stages.target.push(topology::capture(id, end, vid, generation, p.sequence + 2, cfg, target)?);
-
     let next = if release { target } else { mid.as_slice() };
     if next.len() > MAX_PORTS as usize || sequence == 18446744073709551615 { return None; }
     out.extend_from_bytes(&id.to_be_bytes());
@@ -1121,6 +1109,9 @@ fn stage_bridge(stages: &mut Stages, out: &mut Vec<u8>, p: &Plan, release: bool,
         out.push(l.mode);
         out.push(if l.blocked { 1 } else { 0 });
     }
+    nodes.push(topology::Participant {
+        id, generation, sequence: p.sequence, cfg, old, middle: mid, target,
+    });
     Some(())
 }
 
@@ -1130,22 +1121,22 @@ fn stage_graph(state: &State, g: &Graph, release: bool, start: u64, checkpoint: 
     if state.generation != g.generation || state.sequence != g.sequence
         || g.stamp != (if release { checkpoint } else { start })
         || plans.len() > MAX_LIST as usize { return None; }
-    let mut stages = Stages { old: Vec::new(), middle: Vec::new(), target: Vec::new() };
+    let mut nodes = Vec::new();
     let mut out = header(state, true, 0);
     out.extend_from_bytes(&(plans.len() as u16).to_be_bytes());
     let (local, tail) = plans.split_first()?;
-    stage_bridge(&mut stages, &mut out, local, release, g.vid, start, checkpoint, end,
+    stage_bridge(&mut nodes, &mut out, local, release,
         g.local, state.generation, state.sequence, &state.cfg, state.links.as_slice())?;
     let mut rest = tail;
     for r in g.remotes.as_slice() {
         if r.stamp != g.stamp { return None; }
         let (p, more) = rest.split_first()?;
-        stage_bridge(&mut stages, &mut out, p, release, g.vid, start, checkpoint, end,
+        stage_bridge(&mut nodes, &mut out, p, release,
             r.id, r.generation, r.sequence, &r.cfg, r.links.as_slice())?;
         rest = more;
     }
-    if !rest.is_empty() || !topology::staged(start, checkpoint, end, g.vid,
-        stages.old.as_slice(), stages.middle.as_slice(), stages.target.as_slice(), g.cables.as_slice()) {
+    if !rest.is_empty() || !topology::staged_all(start, checkpoint, end, g.vid,
+        nodes.as_slice(), g.cables.as_slice()) {
         return None;
     }
     Some(out)

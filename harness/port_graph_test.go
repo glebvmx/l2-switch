@@ -246,8 +246,8 @@ func checkPortGraph(t *testing.T, c *Client) {
 	reject(transition(start, next, end, ab))
 	apply(view(local, 16))
 	reject(req)
-	stage := func(release bool, live, old, goal []peerView) []byte {
-		e := encoder{buf: requestAt(s, 10, live[0].stamp, live[1:], ab, bc, ca)}
+	stageOn := func(vid uint16, release bool, live, old, goal []peerView, cs ...cable) []byte {
+		e := encoder{buf: requestAt(s, vid, live[0].stamp, live[1:], cs...)}
 		e.buf[0] = 38
 		e.flag(release)
 		e.wide(round)
@@ -262,6 +262,9 @@ func checkPortGraph(t *testing.T, c *Client) {
 			encodeLinks(&e, goal[i].links)
 		}
 		return e.buf
+	}
+	stage := func(release bool, live, old, goal []peerView) []byte {
+		return stageOn(10, release, live, old, goal, ab, bc, ca)
 	}
 	batch := func(req []byte, live, want []peerView) {
 		t.Helper()
@@ -338,6 +341,75 @@ func checkPortGraph(t *testing.T, c *Client) {
 			reject(stage(true, mid, old, goal))
 		}
 	}
+	// VLAN 10 always misses one endpoint. VLAN 20 closes the triangle
+	// only when all six ports carry it. Check both directions and phases.
+	for mask := range 64 {
+		for _, from := range []int{0, 63} {
+			old := triangle(from, round)
+			mid := triangle(0, round+1)
+			goal := triangle(63-from, round+2)
+			for i := range old {
+				mid[i].sequence++
+				for j := range old[i].ports {
+					bit := 2*i + j
+					ids := []uint16{10}
+					if bit == 0 {
+						ids = []uint16{1}
+					}
+					if mask&(1<<bit) != 0 {
+						ids = append(ids, 20)
+					}
+					old[i].ports[j].VLAN.Allowed = ids
+					mid[i].ports[j].VLAN.Allowed = ids
+				}
+			}
+			apply(old[0])
+			old[0].generation, mid[0].generation = s.Generation, s.Generation
+			block := stage(false, old, old, goal)
+			if mask == 63 {
+				reject(block)
+			} else {
+				batch(block, old, mid)
+			}
+			// Inject the checkpoint even for a rejected plan to exercise
+			// independent revalidation of both graphs at release.
+			s, err = c.UpdateSTP(s.Generation, s.Sequence+1, mid[0].links)
+			if err != nil || !s.Accepted {
+				t.Fatalf("checkpoint %+v (%v)", s, err)
+			}
+			enable := stage(true, mid, old, goal)
+			if mask == 63 {
+				reject(enable)
+			} else {
+				batch(enable, mid, goal)
+			}
+		}
+	}
+	// A second parallel cable closes a cycle only in a VLAN absent
+	// from the local bridge. The request VID cannot hide or clear it.
+	original, goal := triangle(0, round), triangle(63, round+2)
+	for i, v := range original {
+		for j := range v.ports {
+			if i == 0 {
+				v.ports[j].VLAN.Allowed = []uint16{10}
+			} else {
+				v.ports[j].VLAN.Allowed = []uint16{10, 4094}
+			}
+		}
+	}
+	original[2].ports[0].VLAN.Allowed = []uint16{4094}
+	apply(original[0])
+	original[0].generation = s.Generation
+	db := cable{d, b, 7, 53}
+	for _, vid := range []uint16{10, 1, 4094} {
+		reject(stageOn(vid, false, original, original, goal, bc, db))
+		batch(stageOn(vid, false, original, original, goal, bc), original, original)
+	}
+	reject(stageOn(0, false, original, original, goal, bc))
+	reject(stageOn(4095, false, original, original, goal, bc))
+	original[2].ports[0].VLAN = VLAN{PVID: U16(4094), Allowed: []uint16{4094}}
+	reject(stageOn(10, false, original, original, goal, db))
+	t.Log("All VLANs checked 128 triangle plans, remote-only VID 4094, parallel cables and mixed tagging")
 	t.Log("Staged changes checked 4096 triangle plans, exact blocking confirmations, stale reports and sequence exhaustion")
 	t.Log("Port transition checked 4096 pairs of snapshots and 64 endpoint choices each")
 	t.Log("Port graph checked 576 endpoint pairs, VLANs, parallel links, stale snapshots and ambiguous wiring")

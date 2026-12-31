@@ -2,10 +2,11 @@
 pub mod Projection
 pub mod Transition
 pub mod Staged
+pub mod Coverage
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ,
-    ◌+◌, ◌&&◌, ◌||◌, ◌∷◌
-from Rattle.topology.types use Endpoint, Cable, Status, View
+    ◌++◌, ◌+◌, ◌&&◌, ◌||◌, ◌∷◌
+from Rattle.topology.types use Endpoint, Cable, Status, View, Participant
 from Rattle.rstp.types use Wire
 from Rattle.ports.types use Config, Port, Link
 use Rattle.ports.specs as ports
@@ -146,3 +147,52 @@ safe_phase start end vid old new cs = elim (envelope start end vid old new cs) [
 abbrev pub staged : ℕ → ℕ → ℕ → ℕ → List View → List View → List View → List Cable → Bool
 staged start checkpoint end vid old mid target cs =
     safe_phase start checkpoint vid old mid cs && safe_phase checkpoint end vid mid target cs
+
+abbrev pub listed : List ℕ → ℕ → Bool
+listed ids vid = vlan.listed vid ids
+
+abbrev pub add_ids : List ℕ → List ℕ → List ℕ
+add_ids ids [] = ids
+add_ids ids (v ∷ vs) = add_ids (cond (listed ids v) ids (ids ++ [ v ])) vs
+
+abbrev pub add_ports : List ℕ → List Port → List ℕ
+add_ports ids [] = ids
+add_ports ids (p ∷ ps) = add_ports (add_ids ids p.vlan.allowed) ps
+
+abbrev pub collect : List ℕ → List Participant → List ℕ
+collect ids [] = ids
+collect ids (n ∷ ns) = collect (add_ports ids n.cfg.now.ports) ns
+
+abbrev pub configured : ℕ → List Participant → List ℕ
+configured first ns = collect [ first ] ns
+
+abbrev pub snapshot : ℕ → ℕ → ℕ → Participant → Option View
+snapshot stamp phase vid n =
+    let links = cond (eqb phase 0) n.old.now (cond (eqb phase 1) n.middle n.target.now) in
+    cond (leb n.sequence 18446744073709551613 && leb phase 2)
+        (capture n.id stamp vid n.generation (n.sequence + phase) n.cfg.now links) None
+
+abbrev pub complete : ℕ → ℕ → ℕ → List Participant → Bool
+complete stamp phase vid [] = true
+complete stamp phase vid (n ∷ ns) = (elim (snapshot stamp phase vid n)
+    [ None ↦ false | Some _ ↦ true ]) && complete stamp phase vid ns
+
+abbrev pub round_views : ℕ → ℕ → ℕ → List Participant → List View
+round_views stamp phase vid [] = []
+round_views stamp phase vid (n ∷ ns) = let tail = round_views stamp phase vid ns in
+    elim (snapshot stamp phase vid n) [ None ↦ tail | Some v ↦ v ∷ tail ]
+
+abbrev pub views : ℕ → ℕ → ℕ → List Participant → Option (List View)
+views stamp phase vid ns = cond (complete stamp phase vid ns)
+    (Some (round_views stamp phase vid ns)) None
+
+abbrev pub check_vid : ℕ → ℕ → ℕ → ℕ → List Participant → List Cable → Bool
+check_vid s m e vid ns cs = complete s 0 vid ns && complete m 1 vid ns && complete e 2 vid ns &&
+    staged s m e vid (round_views s 0 vid ns) (round_views m 1 vid ns) (round_views e 2 vid ns) cs
+
+abbrev pub check_ids : ℕ → ℕ → ℕ → List Participant → List Cable → List ℕ → Bool
+check_ids s m e ns cs [] = true
+check_ids s m e ns cs (v ∷ vs) = check_vid s m e v ns cs && check_ids s m e ns cs vs
+
+abbrev pub staged_all : ℕ → ℕ → ℕ → ℕ → List Participant → List Cable → Bool
+staged_all s m e first ns cs = check_ids s m e ns cs (configured first ns)

@@ -3,7 +3,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
-use ports::{Config, Link};
+use ports::{Config, Link, Port};
 use rstp::Wire;
 
 #[derive(Clone, Copy)]
@@ -222,4 +222,95 @@ pub fn staged(start: u64, checkpoint: u64, end: u64, vid: u16,
 {
     safe_phase(start, checkpoint, vid, old, middle, cables)
         && safe_phase(checkpoint, end, vid, middle, target, cables)
+}
+
+/// One bridge's fixed inputs for every VLAN of a staged change.
+#[derive(Drop)]
+pub struct Participant<'a> {
+    pub id: u64,
+    pub generation: u64,
+    pub sequence: u64,
+    pub cfg: &'a Config,
+    pub old: &'a [Link],
+    pub middle: Vec<Link>,
+    pub target: &'a [Link],
+}
+
+fn listed(ids: &[u16], vid: u16) -> bool
+    ensures { result ≡ specs.listed ids.now vid }
+{
+    for &id in ids {
+        if id == vid { return true; }
+    }
+    false
+}
+
+fn add_ids(initial: Vec<u16>, allowed: &[u16]) -> Vec<u16>
+    ensures { result ≡ specs.add_ids initial allowed.now }
+{
+    let mut ids = initial;
+    for &vid in allowed {
+        if !listed(ids.as_slice(), vid) { ids.push(vid); }
+    }
+    ids
+}
+
+fn add_ports(initial: Vec<u16>, ports: &[Port]) -> Vec<u16>
+    ensures { result ≡ specs.add_ports initial ports.now }
+{
+    let mut ids = initial;
+    for p in ports {
+        ids = add_ids(ids, p.vlan.allowed.as_slice());
+    }
+    ids
+}
+
+fn configured(first: u16, nodes: &[Participant<'_>]) -> Vec<u16>
+    ensures { result ≡ specs.configured first nodes.now }
+{
+    let mut ids = Vec::new();
+    ids.push(first);
+    for n in nodes {
+        ids = add_ports(ids, n.cfg.ports.as_slice());
+    }
+    ids
+}
+
+fn views(stamp: u64, phase: u8, vid: u16, nodes: &[Participant<'_>]) -> Option<Vec<View>>
+    ensures { result ≡ specs.views stamp phase vid nodes.now }
+{
+    let mut result = Vec::new();
+    for n in nodes {
+        if n.sequence > 18446744073709551613 || phase > 2 { return None; }
+        let links = match phase {
+            0 => n.old,
+            1 => n.middle.as_slice(),
+            _ => n.target,
+        };
+        result.push(capture(n.id, stamp, vid, n.generation, n.sequence + phase as u64, n.cfg, links)?);
+    }
+    Some(result)
+}
+
+fn check_vid(start: u64, checkpoint: u64, end: u64, vid: u16,
+    nodes: &[Participant<'_>], cables: &[Cable]) -> bool
+    ensures { result ≡ specs.check_vid start checkpoint end vid nodes.now cables.now }
+{
+    let Some(old) = views(start, 0, vid, nodes) else { return false; };
+    let Some(mid) = views(checkpoint, 1, vid, nodes) else { return false; };
+    let Some(target) = views(end, 2, vid, nodes) else { return false; };
+    staged(start, checkpoint, end, vid, old.as_slice(), mid.as_slice(), target.as_slice(), cables)
+}
+
+/// STP changes apply to entire ports. Keep one plan and one cable list
+/// across all configured VLANs, including the requested VID even if unused.
+pub fn staged_all(start: u64, checkpoint: u64, end: u64, first: u16,
+    nodes: &[Participant<'_>], cables: &[Cable]) -> bool
+    ensures { result ≡ specs.staged_all start checkpoint end first nodes.now cables.now }
+{
+    let ids = configured(first, nodes);
+    for &vid in ids.as_slice() {
+        if !check_vid(start, checkpoint, end, vid, nodes, cables) { return false; }
+    }
+    true
 }
