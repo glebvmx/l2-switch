@@ -51,6 +51,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [State bits](PROOFS.md#lacp-state-bits) preserve all eight flags in both directions for Actor and Partner.
   - [Partner synchronization](PROOFS.md#lacp-partner-synchronization) checks the local Actor against the received Partner, active maintenance and the solitary link exception.
   - [Recording a received LACPDU](PROOFS.md#recording-a-received-lacpdu) updates the operational Partner, clears local Defaulted and Expired and selects the receive timeout.
-  - Next, model the transition from Current to Expired on timeout or loss of activity, including a PDU arriving at the expiry boundary.
+  - [Current expiry](PROOFS.md#lacp-current-expiry) handles timeout and two passive ends, giving a decoded arrival priority at the expiry boundary.
+  - Next, model the transition from Expired to Defaulted and recovery on receipt before or at expiry.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

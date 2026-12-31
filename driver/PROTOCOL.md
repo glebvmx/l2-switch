@@ -61,6 +61,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 41 | Same as opcode 40 | Inspect Actor and Partner state flags without changing the bridge |
 | 42 | local system ID 8, key 2, port priority 2, port 2, state 1, then opcode 40 fields | Check received Partner information against the local Actor |
 | 43 | Same as opcode 42 | Compute the operational snapshot after recording a received LACPDU |
+| 44 | Opcode 43 result body, seconds remaining 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Current |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -477,3 +478,13 @@ local Actor first and operational Partner second. Each uses the local field
 order and widths of opcode 42. Two more bytes give the Partner version
 and receive timeout in seconds. The driver returns the [snapshot](../DESIGN.md#recording-a-received-lacpdu)
 to the caller without storing it or advancing time.
+
+Opcode 44 takes the 32-byte snapshot without a response header. Supply
+remaining seconds after accounting for elapsed time. A zero length or
+a payload rejected by the version 1 decoder counts as no arrival, so
+an unsupported packet cannot prevent expiry. A malformed request returns
+byte 2. An inconsistent [Current sample](../DESIGN.md#lacp-current-expiry)
+returns only the negative header. On success the positive header with
+zero outputs precedes the updated snapshot and one byte of remaining
+time. The local Expired flag identifies a transition to Expired.
+The driver leaves the bridge unchanged.

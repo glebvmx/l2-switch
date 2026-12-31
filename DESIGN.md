@@ -82,6 +82,12 @@ The local Actor keeps its identity and clears Defaulted and Expired. Its other f
 
 The local Short_Timeout flag selects [3 seconds when set and 90 seconds otherwise](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=61). The caller commits the returned snapshot and manages the receive timer. The function does not run a clock, select an aggregator or enable forwarding.
 
+## LACP Current expiry
+
+`lacp::step_current` evaluates [Figure 6-14 of IEEE P802.1AX-Rev/D1.0](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=72) once for an operational port in Current with LACP enabled. The caller accounts for elapsed time before the call and supplies the remaining whole seconds, saturating at zero. The snapshot must have Partner version 1, both local Defaulted and Expired clear and the nominal timeout selected by the local Short_Timeout bit. A larger remaining time or an inconsistent snapshot returns `None`.
+
+A decoded arrival runs [recordPDU](#recording-a-received-lacpdu) and reloads the nominal timeout even at zero or when both stored activity bits are clear. Without an arrival, zero seconds or two passive ends cause expiry. The Actor sets Expired, the Partner clears Synchronization and sets Short_Timeout, and the new timer starts at three seconds. The nominal timeout stays intact. Otherwise the supplied sample is unchanged. The caller owns storage and scheduling.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

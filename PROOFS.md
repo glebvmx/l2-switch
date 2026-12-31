@@ -509,6 +509,12 @@ The [RecordPdu proofs](lacp/specs/RecordPdu.antt) apply the [state bit inverses]
 
 The [opcode 43 test](harness/lacp_record_test.go) compares every byte of the [operational snapshot](DESIGN.md#recording-a-received-lacpdu) for all 65,536 pairs of local and sender state octets. It independently varies key agreement and reported activity, giving 262,144 snapshots. Four invalid requests cover malformed records and unsupported payloads. The proof concerns one update, independent of scheduling and storage.
 
+## LACP Current expiry
+
+The [Current proofs](lacp/specs/Current.antt) cover rejection of inconsistent snapshots and priority of a decoded arrival for every valid [Current sample](DESIGN.md#lacp-current-expiry). Without a packet, they cover expiry at zero, expiry with two passive ends and preservation of a pending sample. On expiry they establish both identities, the two output flag records, Partner version, nominal timeout and three seconds remaining.
+
+The [opcode 44 test](harness/lacp_current_test.go) crosses 64 local states with 256 Partner states, three timer values (zero, one and full) and three inputs (absent, unsupported version and valid). It checks all 147,456 responses byte for byte, plus ten invalid snapshots and two malformed requests. Timekeeping between samples is outside the proof.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
