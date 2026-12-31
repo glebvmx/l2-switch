@@ -1558,3 +1558,49 @@ pub fn forwarding_forest(vid: u16, wires: &[Wire]) -> bool
     }
     true
 }
+
+/// One controller binding and its current administrative permissions.
+#[derive(Clone, Copy)]
+pub struct LagEvent {
+    pub binding: PortBinding,
+    pub admin: bool,
+    pub enabled: bool,
+    pub delay: u16,
+    pub generation: u64,
+}
+
+fn lag_port(old: TimedPort, seconds: u32, up: bool) -> TimedPort
+    ensures { result ≡ specs.lag_port old seconds up }
+{
+    let mut next = elapse(old, seconds);
+    if !up || !old.port.enabled {
+        next.port.info = None;
+        next.timers.rcvd_info_while = 0;
+    }
+    next.port.enabled = up;
+    next
+}
+
+/// Feed the previous effective snapshot, including the pre-event enabled bit.
+/// On either edge fence old agreements and confirm discard before progression.
+pub fn lag_election(bridge: u64, rows: &[TimedPort], seconds: u32, event: LagEvent,
+    members: &[lacp::Member]) -> Option<PhaseResult>
+    ensures { result ≡ specs.lag_election bridge rows.now seconds event members.now }
+{
+    let local = event.binding.local;
+    if rows.len() > 255 || event.binding.port == 0 || event.delay < 256 { return None; }
+    let old = find_timed(rows, local)?;
+    let up = if let Some(active) = lacp::lag_operational(event.binding.port, event.enabled, members) {
+        event.admin && active
+    } else { false };
+    let target = lag_port(old, seconds, up);
+    let next = advance_others(rows, seconds, local, target)?;
+    let ports = snapshot(next.as_slice());
+    let choice = select_roles(bridge, ports.as_slice())?;
+    let pending = if old.port.enabled == up { None } else {
+        let role = assign(bridge, choice.root, target.port);
+        let change = PortChange { role, phase: Phase::Discarding, fd_while: event.delay as u32 };
+        Some(PhaseRequest { bridge, local, generation: event.generation, change, hold: false })
+    };
+    Some(PhaseResult { rows: next, choice, pending, confirmed: false })
+}

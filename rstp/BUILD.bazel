@@ -4,6 +4,7 @@ rattle_library(
     name = "rstp",
     visibility = ["//visibility:public"],
     deps = [
+        "//lacp:lacp",
         "@rattle//library/std",
         "@rattler_stp//codec:bpdu",
         "@rattler_stp//election:election",

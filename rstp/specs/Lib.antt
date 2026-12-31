@@ -26,6 +26,10 @@ pub mod ConfirmedTargets
 pub mod Propagation
 pub mod FlushMap
 pub mod Forest
+pub mod LagElection
+from Rattle.lacp.types use Member
+from Rattle.lacp.specs use lag_operational
+from Rattle.rstp.types use LagEvent
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -1067,3 +1071,46 @@ scan_wires ms (w ∷ ws) = let m = merge ms w in
 
 abbrev pub forwarding_forest : ℕ → List Wire → Bool
 forwarding_forest vid ws = ltb 0 vid && ltb vid 4095 && scan_wires [] ws
+
+abbrev pub lag_up : LagEvent → List Member → Bool
+lag_up e ms = e.admin && (elim (lag_operational e.binding.port e.enabled ms) [
+    None ↦ false | Some up ↦ up ])
+
+abbrev pub lag_port : TimedPort → ℕ → Bool → TimedPort
+lag_port x s up =
+    let y = elapse x s in
+    let t = y.timers in
+    let keep = up && x.port.enabled in
+    record {
+        port = record { local = x.port.local; cost = x.port.cost; enabled = up;
+            info = cond keep y.port.info None; };
+        timers = record {
+            hello_when = t.hello_when; tc_while = t.tc_while; fd_while = t.fd_while;
+            rcvd_info_while = cond keep t.rcvd_info_while 0;
+            rr_while = t.rr_while; rb_while = t.rb_while; mdelay_while = t.mdelay_while;
+            edge_delay_while = t.edge_delay_while; tx_count = t.tx_count;
+        };
+    }
+
+abbrev pub lag_request : ℕ → LagEvent → TimedPort → TimedPort → Selection → Option PhaseRequest
+lag_request b e old target c =
+    cond (cond old.port.enabled target.port.enabled (not target.port.enabled)) None
+        (Some (record {
+            bridge = b; local = e.binding.local; generation = e.generation; hold = false;
+            change = change (assign b c.root target.port) Discarding e.delay;
+        }))
+
+abbrev pub lag_election : ℕ → List TimedPort → ℕ → LagEvent → List Member → Option PhaseResult
+lag_election b xs s e ms =
+    let id = e.binding.local in
+    cond (leb (length xs) 255 && not (eqb e.binding.port 0) && leb 256 e.delay && clocks xs)
+        (elim (find_timed xs id) [
+            None ↦ None
+          | Some x ↦
+            let target = lag_port x s (lag_up e ms) in
+            let ys = after_frame xs s id target in
+            elim (select_roles b (snapshot ys)) [
+                None ↦ None
+              | Some c ↦ Some (phase_result ys c (lag_request b e x target c) false)
+            ]
+        ]) None

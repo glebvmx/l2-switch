@@ -1,0 +1,46 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use List, None, Some, true, false, ℕ, ◌≡◌, ◌≢◌
+from Rattle.lacp.types use Member
+from Rattle.lacp.specs use lag_operational
+from Rattle.rstp.types use LagEvent, TimedPort, PhaseResult, Selection,
+    Disabled, DesignatedPort, Discarding
+from Rattle.rstp.specs use lag_up, lag_port, lag_request, lag_election, select_roles,
+    snapshot, elapse, assign, change, find_timed, after_frame
+
+pub permitted : (e : LagEvent) (ms : List Member) → lag_up e ms ≡ true →
+    (e.admin ≡ true) × (lag_operational e.binding.port e.enabled ms ≡ Some true)
+permitted e ms up = (grind_qf only up, grind_qf only up)
+
+pub loss : (b : ℕ) (c : Selection) (x : TimedPort) (s : ℕ) →
+    let t = lag_port x s false in
+    (t.port.info ≡ None) × (t.timers.rcvd_info_while ≡ 0) × (assign b c.root t.port ≡ Disabled)
+loss b c x s = (grind_qf, grind_qf, grind_qf)
+
+pub return_to_service : (b : ℕ) (c : Selection) (x : TimedPort) (s : ℕ) →
+    x.port.enabled ≡ false →
+    let t = lag_port x s true in
+    (t.port.info ≡ None) × (t.timers.rcvd_info_while ≡ 0) × (assign b c.root t.port ≡ DesignatedPort)
+return_to_service b c x s off = (grind_qf only off, grind_qf only off, grind_qf only off)
+
+pub retained : (b : ℕ) (e : LagEvent) (x : TimedPort) (s : ℕ) (c : Selection) →
+    x.port.enabled ≡ true →
+    (lag_port x s true ≡ elapse x s) × (lag_request b e x (lag_port x s true) c ≡ None)
+retained b e x s c on = (grind_qf only on, grind_qf only on)
+
+pub edge : (b : ℕ) (e : LagEvent) (x t : TimedPort) (c : Selection) →
+    x.port.enabled ≢ t.port.enabled →
+    lag_request b e x t c ≡ Some (record {
+        bridge = b; local = e.binding.local; generation = e.generation; hold = false;
+        change = change (assign b c.root t.port) Discarding e.delay;
+    })
+edge b e x t c flip = grind_qf only flip
+
+pub election : (b : ℕ) (xs : List TimedPort) (s : ℕ) (e : LagEvent) (ms : List Member)
+    (x : TimedPort) (r : PhaseResult) →
+    find_timed xs e.binding.local ≡ Some x → lag_election b xs s e ms ≡ Some r →
+    let t = lag_port x s (lag_up e ms) in
+    (r.rows ≡ after_frame xs s e.binding.local t) ×
+    (select_roles b (snapshot r.rows) ≡ Some r.choice) ×
+    (r.pending ≡ lag_request b e x t r.choice) × (r.confirmed ≡ false)
+election b xs s e ms x r hit ok = (grind_qf only (hit, ok), grind_qf only (hit, ok),
+    grind_qf only (hit, ok), grind_qf only (hit, ok))
