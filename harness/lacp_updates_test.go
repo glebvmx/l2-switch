@@ -85,6 +85,7 @@ func checkLACPUpdates(t *testing.T, c *Client, state Response) {
 	sender[9] ^= 1
 	echo[13] ^= 1
 	first := check()
+	checkLACPSelection(t, c, state, first)
 	copy(req[31:33], first[:2])
 	copy(req[1:31], first[2:32])
 	copy(echo, local)

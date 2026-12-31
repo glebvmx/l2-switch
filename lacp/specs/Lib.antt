@@ -8,6 +8,9 @@ pub mod Expired
 pub mod Port
 pub mod Updates
 pub mod Transmit
+pub mod Aggregation
+from RattleGenerated.Prelude use ltb
+from Rattle.lacp.types use Aggregator, Candidate, Assignment, Vacant, Shared, Exclusive, Selected
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
 from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults, Disabled
@@ -347,3 +350,41 @@ transmit t p begin up grant =
     cond (leb t.remaining (limit t.mode))
         (Some (cond (stop_tx p begin up) stopped
             (cond (due && grant) (sent p) (deferred t p)))) None
+
+abbrev pub compatible : Candidate → Aggregator → Bool
+compatible p a = eqb p.actor.system a.system && eqb p.actor.key a.key
+
+abbrev pub same_group : Candidate → Aggregator → Bool
+same_group p a = compatible p a && (read_flags p.actor.state).aggregation &&
+    (read_flags p.partner.state).aggregation && (elim a.occupancy [
+        Vacant ↦ false | Exclusive ↦ false
+      | Shared system key ↦ eqb p.partner.system system && eqb p.partner.key key ])
+
+abbrev pub free_for : Candidate → Aggregator → Bool
+free_for p a = compatible p a && a.enabled && (elim a.occupancy [
+    Vacant ↦ true | Exclusive ↦ false | Shared _ _ ↦ false ])
+
+abbrev pub inventory : Candidate → ℕ → Bool → List Aggregator → Bool
+inventory p prev seen [] = true
+inventory p prev seen (a ∷ xs) = ltb prev a.id &&
+    (not (same_group p a) || (not seen && a.enabled)) &&
+    inventory p a.id (seen || same_group p a) xs
+
+abbrev pub first_id : Candidate → Bool → List Aggregator → ℕ
+first_id p reuse [] = 0
+first_id p reuse (a ∷ xs) = cond (cond reuse (same_group p a) (free_for p a))
+    a.id (first_id p reuse xs)
+
+abbrev pub admissible : Candidate → List Aggregator → Bool
+admissible p xs = p.operational && not p.attached && not p.ready && not p.wtr_waiting &&
+    not (eqb p.actor.system p.partner.system) && leb (length xs) 255 && inventory p 0 false xs
+
+abbrev pub assign : ℕ → Assignment
+assign i = record {
+    id = i; selection = cond (eqb i 0) Unselected Selected; ready = not (eqb i 0);
+}
+
+abbrev pub select_aggregator : Candidate → List Aggregator → Option Assignment
+select_aggregator p xs =
+    let existing = first_id p true xs in
+    cond (admissible p xs) (Some (assign (cond (eqb existing 0) (first_id p false xs) existing))) None

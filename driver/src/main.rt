@@ -229,6 +229,7 @@ enum Command<'a> {
     LacpResume(lacp::Receive, lacp::Defaults, bool, bool, u8, &'a [u8]),
     LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
     LacpTransmit(lacp::TxClock, lacp::Lacpdu, bool, bool, bool),
+    LacpSelect(lacp::Candidate, Vec<lacp::Aggregator>),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -443,6 +444,34 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 collector_delay: short(&mut input)?,
             };
             Command::LacpTransmit(clock, local, begin, up, grant)
+        }
+        52 => {
+            let port = lacp::Candidate {
+                actor: lacp_info(&mut input)?,
+                partner: lacp_info(&mut input)?,
+                operational: flag(&mut input)?,
+                attached: flag(&mut input)?,
+                ready: flag(&mut input)?,
+                wtr_waiting: flag(&mut input)?,
+            };
+            let count = short(&mut input)?;
+            if count > MAX_LIST { return None; }
+            let mut rows = Vec::new();
+            for _i in 0..count {
+                rows.push(lacp::Aggregator {
+                    id: short(&mut input)?,
+                    system: wide(&mut input)?,
+                    key: short(&mut input)?,
+                    enabled: flag(&mut input)?,
+                    occupancy: match byte(&mut input)? {
+                        0 => lacp::Occupancy::Vacant,
+                        1 => lacp::Occupancy::Exclusive,
+                        2 => lacp::Occupancy::Shared(wide(&mut input)?, short(&mut input)?),
+                        _ => return None,
+                    },
+                });
+            }
+            Command::LacpSelect(port, rows)
         }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
@@ -1395,6 +1424,20 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                 if let Some(p) = tx.packet {
                     out.extend_from_bytes(&lacp::encode(p));
                 }
+            }
+            return Some((state, out));
+        }
+        Command::LacpSelect(port, rows) => {
+            let result = lacp::select_aggregator(port, rows.as_slice());
+            let mut out = header(&state, result.is_some(), 0);
+            if let Some(a) = result {
+                out.extend_from_bytes(&a.id.to_be_bytes());
+                out.push(match a.selection {
+                    lacp::Selection::Unselected => 0,
+                    lacp::Selection::Standby => 1,
+                    lacp::Selection::Selected => 2,
+                });
+                out.push(if a.ready { 1 } else { 0 });
             }
             return Some((state, out));
         }
