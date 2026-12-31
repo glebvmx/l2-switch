@@ -984,3 +984,78 @@ pub fn wait_agreement(q: ProposalRound, seconds: u32, obs: &[Observed], hold: u8
     }
     Some(next)
 }
+
+/// Fixed for one exchange. The transmit observation always comes from the
+/// same sample as the plan, including when no further sample is needed.
+#[derive(Clone, Copy)]
+pub struct ExchangeConfig {
+    pub src: [u8; 6],
+    pub max_age: u16,
+    pub hello: u16,
+    pub delay: u16,
+    pub hold: u8,
+}
+
+#[derive(Drop)]
+pub struct Exchange {
+    round: ProposalRound,
+    config: ExchangeConfig,
+    observed: Option<Observed>,
+}
+
+fn target_observation(obs: &[Observed], target: u16) -> Option<Observed>
+    ensures { result ≡ specs.target_observation obs.now target }
+{
+    for &o in obs {
+        if o.local == target { return Some(o); }
+    }
+    None
+}
+
+pub fn begin_exchange(bridge: u64, rows: &[TimedPort], seconds: u32, target: u16,
+    bytes: &[u8], obs: &[Observed], config: ExchangeConfig) -> Option<Exchange>
+    ensures { result ≡ specs.begin_exchange bridge rows.now seconds target bytes.now obs.now config }
+{
+    let round = begin_round(bridge, rows, seconds, target, bytes, obs)?;
+    Some(Exchange { round, config, observed: target_observation(obs, target) })
+}
+
+pub fn exchange_view<'a>(e: &'a Exchange) -> &'a RoundState
+    ensures { result.now ≡ e.now.round.state }
+{
+    &e.round.state
+}
+
+/// Pending plans poll for discard. Ready plans can only wait on a blocked
+/// transmitter. A wait may return to discard or cancel the exchange.
+pub fn step_exchange(e: Exchange, seconds: u32, obs: &[Observed]) -> Option<Exchange>
+    ensures { result ≡ specs.step_exchange e seconds obs.now }
+{
+    let config = e.config;
+    let Some(plan) = &e.round.state.plan else { return None; };
+    let round = if plan.ready {
+        wait_agreement(e.round, seconds, obs, config.hold, config.hello)?
+    } else {
+        poll_round(e.round, seconds, obs)?
+    };
+    let observed = target_observation(obs, round.target);
+    Some(Exchange { round, config, observed })
+}
+
+pub fn release_exchange(e: Exchange) -> (Exchange, Option<RstFrame>)
+    ensures { result ≡ specs.release_exchange e }
+{
+    let Some(observed) = e.observed else { return (e, None); };
+    let config = e.config;
+    let tx = AgreementTx {
+        src: config.src, observed, max_age: config.max_age, hello: config.hello, delay: config.delay,
+    };
+    let (round, frame) = release_agreement(e.round, tx, config.hold);
+    (Exchange { round, config, observed: Some(observed) }, frame)
+}
+
+pub fn end_exchange(e: Exchange) -> RoundState
+    ensures { result ≡ e.round.state }
+{
+    e.round.state
+}

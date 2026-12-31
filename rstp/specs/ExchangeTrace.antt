@@ -1,0 +1,120 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], eqb, true, false, ℕ, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use suc
+from Rattle.rstp.types use Exchange, ExchangeConfig, Observed, ProposalRound, TimedPort, RstFrame, Flags
+from Rattle.rstp.specs use begin_exchange, step_exchange, release_exchange, advance_exchange,
+    begin_round, target_observation, exchange_tx, release_agreement, read_flags, agreement_flags
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+use Rattle.rstp.specs.Transmit as transmit
+use Rattle.rstp.specs.Agreement as agreement
+use Rattle.rstp.specs.AgreementFrame as frame
+
+abbrev pub trace : Exchange → List (ℕ × List Observed) → Option Exchange
+trace e [] = Some e
+trace e (x ∷ xs) = elim (step_exchange e x.0 x.1) [
+    None ↦ None | Some a ↦ trace a xs
+]
+
+abbrev pub latest : List Observed → List (ℕ × List Observed) → List Observed
+latest os [] = os
+latest os (x ∷ xs) = latest x.1 xs
+
+-- Closed covers an ignored capture, cancellation at any step and successful
+-- release. No nonempty suffix can be run, even with a valid new observation.
+pub closed : (e : Exchange) → e.round.state.plan ≡ None →
+    (release_exchange e ≡ (e, None)) × ((x : ℕ × List Observed) (xs : List (ℕ × List Observed)) →
+        trace e (x ∷ xs) ≡ None)
+closed e gone = (empty e.observed refl, λ x xs. grind_qf only gone)
+  where
+    empty : (v : Option Observed) → e.observed ≡ v → release_exchange e ≡ (e, None)
+    empty None miss = grind_qf only miss
+    empty (Some o) at =
+        let tx = exchange_tx e.config o in
+        let skip = (frame.skip e.round tx).2 ((agreement.skip e.round).1 gone) in
+        let no : release_agreement e.round tx e.config.hold ≡ (e.round, None) = grind_qf only skip in
+        grind_qf only (at, no)
+
+abbrev Bound : Exchange → ℕ → ExchangeConfig → List Observed → Type 0
+Bound e t c os = (e.round.target ≡ t) × (e.config ≡ c) × (e.observed ≡ target_observation os t)
+
+pub start : (b : ℕ) (ps : List TimedPort) (s t : ℕ) (bs : List ℕ) (os : List Observed)
+    (c : ExchangeConfig) (e : Exchange) →
+    begin_exchange b ps s t bs os c ≡ Some e → Bound e t c os
+start b ps s t bs os c e hit = cases (begin_round b ps s t bs os) refl
+  where
+    cases : (v : Option ProposalRound) → begin_round b ps s t bs os ≡ v → Bound e t c os
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some q) step = (grind_qf only (hit, step), grind_qf only (hit, step), grind_qf only (hit, step))
+
+step : (e a : Exchange) (s : ℕ) (os : List Observed) →
+    step_exchange e s os ≡ Some a → Bound a e.round.target e.config os
+step e a s os hit = cases (advance_exchange e s os) refl
+  where
+    cases : (v : Option ProposalRound) → advance_exchange e s os ≡ v → Bound a e.round.target e.config os
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some q) ok =
+        let target : q.target ≡ e.round.target = grind_qf only ok in
+        (grind_qf only (hit, ok, target), grind_qf only (hit, ok), grind_qf only (hit, ok, target))
+
+first : (e r : Exchange) (x : ℕ × List Observed) (xs : List (ℕ × List Observed)) →
+    trace e (x ∷ xs) ≡ Some r →
+    (a : Exchange) × (step_exchange e x.0 x.1 ≡ Some a) × (trace a xs ≡ Some r)
+first e r x xs hit = cases (step_exchange e x.0 x.1) refl
+  where
+    cases : (v : Option Exchange) → step_exchange e x.0 x.1 ≡ v →
+        (a : Exchange) × (step_exchange e x.0 x.1 ≡ Some a) × (trace a xs ≡ Some r)
+    cases None miss = absurd (grind_qf only (miss, hit))
+    cases (Some a) ok = (a, ok, grind_qf only (ok, hit))
+
+pub sequence : (e r : Exchange) (t : ℕ) (c : ExchangeConfig) (os : List Observed)
+    (xs : List (ℕ × List Observed)) → Bound e t c os → trace e xs ≡ Some r →
+    Bound r t c (latest os xs)
+sequence e r t c os [] init hit =
+    let same : r ≡ e = grind_qf only hit in rw same init
+sequence e r t c os (x ∷ xs) init hit =
+    let a = first e r x xs hit in
+    let w = step e a.0 x.0 x.1 a.1 in
+    sequence a.0 r t c x.1 xs (grind_qf only (init.0, w.0), grind_qf only (init.1, w.1),
+        grind_qf only (init.0, w.2)) a.2
+
+member : (os : List Observed) (t : ℕ) (o : Observed) → target_observation os t ≡ Some o →
+    (i : ℕ) × (get_elem? os i ≡ Some o) × (o.local ≡ t)
+member [] t o hit = absurd (grind_qf only hit)
+member (p ∷ ps) t o hit = by_bool (eqb p.local t)
+    (λ yes. (0, grind_qf only (yes, hit), grind_qf only (yes, hit)))
+    λ no. let w = member ps t o (grind_qf only (no, hit)) in (suc w.0, w.1, w.2)
+
+issued : (e z : Exchange) (f : RstFrame) → release_exchange e ≡ (z, Some f) →
+    (o : Observed) × (e.observed ≡ Some o)
+    × (release_agreement e.round (exchange_tx e.config o) e.config.hold ≡ (z.round, Some f))
+issued e z f hit = cases e.observed refl
+  where
+    cases : (v : Option Observed) → e.observed ≡ v →
+        (o : Observed) × (e.observed ≡ Some o)
+        × (release_agreement e.round (exchange_tx e.config o) e.config.hold ≡ (z.round, Some f))
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some o) at = (o, at, grind_qf only (at, hit))
+
+-- The advertised state is from the target in the final complete sample.
+-- The successor is closed, so the same suffix theorem applies after issue.
+pub release : (e r z : Exchange) (t : ℕ) (c : ExchangeConfig) (os : List Observed)
+    (xs : List (ℕ × List Observed)) (f : RstFrame) → Bound e t c os →
+    trace e xs ≡ Some r → release_exchange r ≡ (z, Some f) →
+    (i : ℕ) × (o : Observed) × (get_elem? (latest os xs) i ≡ Some o) × (o.local ≡ t)
+    × (f.bpdu.port ≡ t) × (flags : Flags) × (read_flags f.bpdu.flags ≡ Some flags)
+    × (flags.learning ≡ o.learning) × (flags.forwarding ≡ o.forwarding)
+    × (flags.agreement ≡ true) × (z.round.state.plan ≡ None)
+release e r z t c os xs f init run hit =
+    let w = sequence e r t c os xs init run in
+    let a = issued r z f hit in
+    let m = member (latest os xs) t a.0 (grind_qf only (w.2, a.1)) in
+    let tx = exchange_tx r.config a.0 in
+    let sent = transmit.sent r.round tx r.config.hold z.round f a.2 in
+    let result = transmit.accounting r.round tx r.config.hold z.round f sent in
+    let b = frame.issued r.round tx sent.3 f sent.4 in
+    let fields = frame.fields r.round tx sent.3 f b in
+    (m.0, a.0, m.1, m.2, grind_qf only (result.1, w.0), agreement_flags b.0 tx b.1,
+        fields.5, refl, refl, refl, result.7)

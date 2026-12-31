@@ -17,6 +17,7 @@ pub mod Agreement
 pub mod AgreementFrame
 pub mod Transmit
 pub mod Wait
+pub mod ExchangeTrace
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -29,6 +30,7 @@ from Rattle.rstp.types use Controls, Phase, Discarding, Learning, Forwarding, Po
 from Rattle.rstp.types use TcInput, TcSignal, RstFrame
 from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated, ArrivalResult
 from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest, AgreementTx
+from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -682,4 +684,39 @@ wait_agreement q s os h hello = elim (find_timed q.state.rows q.target) [
   | Some x ↦ cond (wait_guard x s h hello) (elim (resample q s os true) [
         None ↦ None | Some r ↦ Some (periodic r hello)
     ]) None
+]
+
+abbrev pub target_observation : List Observed → ℕ → Option Observed
+target_observation [] t = None
+target_observation (o ∷ os) t = cond (eqb o.local t) (Some o) (target_observation os t)
+
+abbrev pub exchange : ProposalRound → ExchangeConfig → Option Observed → Exchange
+exchange q c o = record { round = q; config = c; observed = o; }
+
+abbrev pub begin_exchange : ℕ → List TimedPort → ℕ → ℕ → List ℕ → List Observed →
+    ExchangeConfig → Option Exchange
+begin_exchange b xs s t bs os c = elim (begin_round b xs s t bs os) [
+    None ↦ None | Some q ↦ Some (exchange q c (target_observation os t))
+]
+
+abbrev pub advance_exchange : Exchange → ℕ → List Observed → Option ProposalRound
+advance_exchange e s os = elim e.round.state.plan [
+    None ↦ None
+  | Some p ↦ cond p.ready (wait_agreement e.round s os e.config.hold e.config.hello)
+        (poll_round e.round s os)
+]
+
+abbrev pub step_exchange : Exchange → ℕ → List Observed → Option Exchange
+step_exchange e s os = elim (advance_exchange e s os) [
+    None ↦ None | Some q ↦ Some (exchange q e.config (target_observation os q.target))
+]
+
+abbrev pub exchange_tx : ExchangeConfig → Observed → AgreementTx
+exchange_tx c o = record { src = c.src; observed = o; max_age = c.max_age; hello = c.hello; delay = c.delay; }
+
+abbrev pub release_exchange : Exchange → Exchange × Option RstFrame
+release_exchange e = elim e.observed [
+    None ↦ (e, None)
+  | Some o ↦ let a = release_agreement e.round (exchange_tx e.config o) e.config.hold in
+        (exchange a.0 e.config (Some o), a.1)
 ]

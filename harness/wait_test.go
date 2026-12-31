@@ -20,37 +20,24 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 		req[0] = 25
 		return req
 	}
-	// The fixture starts with a repeated Proposal and a ready plan. All
-	// intermediate samples remain ready. Only the last can cancel or regress.
-	check := func(xs []clockRow, target int, hold byte, hello uint16, mask []byte, steps ...poll) {
+	expect := func(req []byte, next []clockRow, target int, hold byte, hello uint16, mask []byte, rootFlags byte) {
 		t.Helper()
-		req := body(xs, target, quiet[:len(xs)], hold, hello, steps...)
-		next := slices.Clone(xs)
-		next[target].values[3] = lifetime(xs[target].rolePort)
-		ready := mask != nil && !slices.Contains(mask, 1)
-		for i, step := range steps {
-			for j, x := range next {
-				next[j] = x.after(step.seconds, nil, ignored)
-			}
-			if (i+1 < len(steps) || ready) && next[target].values[0] == 0 {
-				next[target].values[0] = uint32(hello)
-			}
-		}
-		ports := make([]rolePort, len(xs))
+		ports := make([]rolePort, len(next))
 		for i, row := range next {
 			ports[i] = row.rolePort
 		}
 		report := roleReport(bridge, ports)
 		x := &next[target]
-		send := ready && x.values[0] != 0 && x.values[8] < uint32(hold)
+		ready := mask != nil && !slices.Contains(mask, 1)
+		send := ready && (target != 0 || rootFlags != 0x68) && x.values[0] != 0 && x.values[8] < uint32(hold)
 		want := rstpHeader(state, true)
 		want.flag(send)
 		if send {
 			// In all sending fixtures port zero is Root and advertises age 1s.
-			p := xs[0].pdu
+			p := next[0].pdu
 			p[4] = 0x44
 			if target == 0 {
-				p[4] = 0x78
+				p[4] = rootFlags
 			}
 			if x.values[1] != 0 {
 				p[4]++
@@ -77,6 +64,24 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 			want.buf = append(want.buf, mask...)
 		}
 		checkRSTPReply(t, c, req, want.buf)
+	}
+	// The fixture starts with a repeated Proposal and a ready plan. All
+	// intermediate samples remain ready. Only the last can cancel or regress.
+	check := func(xs []clockRow, target int, hold byte, hello uint16, mask []byte, steps ...poll) {
+		t.Helper()
+		req := body(xs, target, quiet[:len(xs)], hold, hello, steps...)
+		next := slices.Clone(xs)
+		next[target].values[3] = lifetime(xs[target].rolePort)
+		ready := mask != nil && !slices.Contains(mask, 1)
+		for i, step := range steps {
+			for j, x := range next {
+				next[j] = x.after(step.seconds, nil, ignored)
+			}
+			if (i+1 < len(steps) || ready) && next[target].values[0] == 0 {
+				next[target].values[0] = uint32(hello)
+			}
+		}
+		expect(req, next, target, hold, hello, mask, 0x78)
 	}
 
 	ready := []byte{0, 0, 0}
@@ -152,4 +157,76 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 	checkRSTPReply(t, c, req[:len(req)-1], []byte{2})
 	checkRSTPReply(t, c, append(req, 0), []byte{2})
 	t.Log("RSTP wait checked periodic Hello, budget, cancellation, retries and 256 steps")
+
+	// Opcode 26 has no separate transmit observation. Use the same wire
+	// oracle with explicitly specified timer service and final Root flags.
+	exchange := func(input []clockRow, target int, initial []observation, steps ...poll) []byte {
+		e := encoder{buf: request(input, target, 0, rstFrame(input[target].pdu), initial, steps...)}
+		e.buf[0] = 26
+		e.buf = append(e.buf, src[:]...)
+		e.short(22 * 256)
+		e.short(384)
+		e.short(16 * 256)
+		e.octet(3)
+		return e.buf
+	}
+	mixed := func(input []clockRow, target int, initial []observation, mask []byte, flags byte, reloadAt int, steps ...poll) {
+		t.Helper()
+		next := slices.Clone(input)
+		next[target].values[3] = lifetime(input[target].rolePort)
+		for i, step := range steps {
+			for j, x := range next {
+				next[j] = x.after(step.seconds, nil, ignored)
+			}
+			if i == reloadAt {
+				next[target].values[0] = 384
+			}
+		}
+		expect(exchange(input, target, initial, steps...), next, target, 3, 384, mask, flags)
+	}
+	xs = slices.Clone(rows)
+	xs[1].values[0], xs[1].values[8] = 0, 3
+	// Poll, service Hello, wait for budget. A regression during the wait
+	// can require another poll before release, even when the budget opens.
+	mixed(xs, 1, busy, ready, 0x78, -1, now)
+	mixed(xs, 1, busy, ready, 0x78, 1, now, now)
+	mixed(xs, 1, busy, ready, 0x78, 1, now, now, tick)
+	mixed(xs, 1, busy, []byte{0, 0, 1}, 0x78, 1, now, now, poll{1, busy})
+	mixed(xs, 1, busy, ready, 0x78, 1, now, now, poll{1, busy}, now)
+	mixed(xs, 1, busy, nil, 0x78, 1, now, now, poll{1, nil})
+	mixed(xs, 1, busy, nil, 0x78, -1, poll{6, quiet})
+	reject(exchange(xs, 1, busy, now, now, poll{1, nil}, now))
+	reject(exchange(xs, 1, busy, poll{6, quiet}, now))
+	reject(exchange(xs, 1, busy, now, tick))
+	reject(exchange(xs, 1, busy, now, now, tick, now))
+	reject(exchange(xs, 1, nil, now))
+	reject(exchange(moved, 1, quiet, poll{1, changed}, now))
+
+	// The Root is forwarding initially. Toggle both bits independently
+	// on the last wait. Forwarding alone is invalid for transmission.
+	xs[1].values[3] = 1536
+	xs[0].values[0], xs[0].values[8] = 256, 3
+	for bits := byte(0); bits < 4; bits++ {
+		last := slices.Clone(quiet)
+		last[0].learn, last[0].forward = bits&1 != 0, bits&2 != 0
+		mixed(xs, 0, busy, ready, 0x48|bits<<4, 1, now, poll{1, last})
+	}
+	xs[0].values[8] = 1
+	mixed(xs, 0, quiet, ready, 0x78, -1)
+	mixed(xs, 0, busy, ready, 0x78, -1, now)
+	mixed(xs, 0, busy, nil, 0x78, -1, poll{0, quiet[:2]})
+	mixed(root, 0, quiet[:1], []byte{0}, 0x78, -1)
+	long := make([]poll, 257)
+	for i := range long {
+		long[i] = poll{0, busy}
+	}
+	long[255] = now
+	mixed(xs, 0, busy, ready, 0x78, -1, long[:256]...)
+	checkRSTPReply(t, c, exchange(xs, 0, busy, long...), []byte{2})
+	req = exchange(xs, 0, busy, now)
+	for i := len(req) - 13; i < len(req); i++ {
+		checkRSTPReply(t, c, req[:i], []byte{2})
+	}
+	checkRSTPReply(t, c, append(req, 0), []byte{2})
+	t.Log("RSTP exchange checked mixed samples, final Root flags, cancellation and 256 steps")
 }

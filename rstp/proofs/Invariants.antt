@@ -6,6 +6,8 @@ from Rattle.rstp.crate.given use replace_timed-given
 from Rattle.rstp.specs use replace_timed as replace_row
 from Rattle.rstp.crate.given use same_roles-given
 from Rattle.rstp.specs use same_roles as matching
+from Rattle.rstp.crate.given use target_observation-given
+from Rattle.rstp.specs use target_observation as find_sample
 from Rattle.rstp.crate.given use find_timed-given, advance_others-given
 from Rattle.rstp.specs use find_timed as lookup, after_frame
 from Rattle.rstp.crate.given use tc_coherent-given, tc_origin-given, tc_targets-given
@@ -117,4 +119,9 @@ replace_timed = record {
     loop-x = λ s.
         s.next ++ cond s.done s.x-iterator (replace_row s.x-iterator s.target s.replacement)
             ≡ replace_row s.rows.now s.target s.replacement;
+}
+
+abbrev pub target_observation {𝓁} : target_observation-given {𝓁, _}
+target_observation = record {
+    loop-o = λ s. find_sample s.o-iterator s.target ≡ find_sample s.obs.now s.target;
 }
