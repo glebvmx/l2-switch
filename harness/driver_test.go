@@ -80,9 +80,10 @@ func TestDriverStream(t *testing.T) {
 		t.Fatalf("unexpected snapshot %+v", s)
 	}
 	checkRSTP(t, c, s)
+	checkLACP(t, c, s)
 	if after := accepted(c.Snapshot()); len(after.FDB) != 1 || after.FDB[0] != entry ||
 		after.Generation != s.Generation || after.Sequence != s.Sequence || after.Now != s.Now {
-		t.Fatalf("RSTP inspection changed state %+v", after)
+		t.Fatalf("protocol inspection changed state %+v", after)
 	}
 	accepted(c.AdvanceTime(8))
 	frame[41] = 54 // UDP destination no longer permitted

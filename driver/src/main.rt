@@ -222,6 +222,7 @@ enum Command<'a> {
     Snapshot,
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
+    InspectLacp(&'a [u8]),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -396,6 +397,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 Command::Stage(g, release, start, checkpoint, end, plans)
             }
         }
+        40 => Command::InspectLacp(frame(&mut input)?),
         35 => {
             let vid = short(&mut input)?;
             let count = short(&mut input)?;
@@ -629,6 +631,20 @@ fn inspect_rstp(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
     }
     out.extend_from_bytes(&encoded);
     Some(out)
+}
+
+fn inspect_lacp(state: &State, bytes: &[u8]) -> Vec<u8> {
+    let Some(p) = lacp::decode(bytes) else { return header(state, false, 0); };
+    let mut out = header(state, true, 0);
+    for info in [p.actor, p.partner] {
+        for n in [info.system, info.key as u64, info.port_priority as u64,
+                  info.port as u64, info.state as u64] {
+            out.extend_from_bytes(&n.to_be_bytes());
+        }
+    }
+    out.extend_from_bytes(&(p.collector_delay as u64).to_be_bytes());
+    out.extend_from_bytes(&lacp::encode(p));
+    out
 }
 
 fn inspect_rst_frame(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
@@ -1225,6 +1241,10 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             return Some((state, out));
         }
         Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
+        Command::InspectLacp(bytes) => {
+            let out = inspect_lacp(&state, bytes);
+            return Some((state, out));
+        }
         Command::InspectRstp(bytes) => {
             let out = inspect_rstp(&state, bytes)?;
             return Some((state, out));

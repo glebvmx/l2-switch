@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Fixed-size LACP version 1 payload including subtype, without Ethernet.
+#![total]
+
+#[derive(Clone, Copy)]
+pub struct Info {
+    /// System priority (high 16 bits) followed by the six address octets.
+    pub system: u64,
+    pub key: u16,
+    pub port_priority: u16,
+    pub port: u16,
+    pub state: u8,
+}
+
+#[derive(Clone, Copy)]
+pub struct Lacpdu {
+    pub actor: Info,
+    pub partner: Info,
+    pub collector_delay: u16,
+}
+
+/// Version 1 uses fixed offsets. TLV headers, reserved octets and padding
+/// do not select offsets or affect the received values.
+pub fn decode(xs: &[u8]) -> Option<Lacpdu>
+    ensures { result ≡ specs.decode xs.now }
+{
+    if xs.len() != 110 || xs[0] != 1 || xs[1] != 1 { return None; }
+    Some(Lacpdu {
+        actor: Info {
+            system: u64::from_be_bytes([xs[4], xs[5], xs[6], xs[7], xs[8], xs[9], xs[10], xs[11]]),
+            key: u16::from_be_bytes([xs[12], xs[13]]),
+            port_priority: u16::from_be_bytes([xs[14], xs[15]]),
+            port: u16::from_be_bytes([xs[16], xs[17]]),
+            state: xs[18],
+        },
+        partner: Info {
+            system: u64::from_be_bytes([xs[24], xs[25], xs[26], xs[27], xs[28], xs[29], xs[30], xs[31]]),
+            key: u16::from_be_bytes([xs[32], xs[33]]),
+            port_priority: u16::from_be_bytes([xs[34], xs[35]]),
+            port: u16::from_be_bytes([xs[36], xs[37]]),
+            state: xs[38],
+        },
+        collector_delay: u16::from_be_bytes([xs[44], xs[45]]),
+    })
+}
+
+pub fn encode(p: Lacpdu) -> [u8; 110]
+    ensures { result ≡ specs.wire p }
+{
+    let [a0, a1, a2, a3, a4, a5, a6, a7] = p.actor.system.to_be_bytes();
+    let [ak, al] = p.actor.key.to_be_bytes();
+    let [ap0, ap1] = p.actor.port_priority.to_be_bytes();
+    let [ap, aq] = p.actor.port.to_be_bytes();
+    let [b0, b1, b2, b3, b4, b5, b6, b7] = p.partner.system.to_be_bytes();
+    let [bk, bl] = p.partner.key.to_be_bytes();
+    let [bp0, bp1] = p.partner.port_priority.to_be_bytes();
+    let [bp, bq] = p.partner.port.to_be_bytes();
+    let [d0, d1] = p.collector_delay.to_be_bytes();
+    [
+        1, 1,
+        1, 20, a0, a1, a2, a3, a4, a5, a6, a7, ak, al, ap0, ap1, ap, aq, p.actor.state, 0, 0, 0,
+        2, 20, b0, b1, b2, b3, b4, b5, b6, b7, bk, bl, bp0, bp1, bp, bq, p.partner.state, 0, 0, 0,
+        3, 16, d0, d1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]
+}

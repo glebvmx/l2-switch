@@ -1,0 +1,41 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub mod Roundtrip
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, length, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌
+from Rattle.lacp.types use Info, Lacpdu
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.List use get_or
+
+abbrev word : List ℕ → ℕ → ℕ
+word xs i = of_big_endian [ get_or xs i 0, get_or xs (i + 1) 0 ]
+
+abbrev info : List ℕ → ℕ → Info
+info xs i = record {
+    system = of_big_endian [
+        get_or xs i 0, get_or xs (i + 1) 0, get_or xs (i + 2) 0, get_or xs (i + 3) 0,
+        get_or xs (i + 4) 0, get_or xs (i + 5) 0, get_or xs (i + 6) 0, get_or xs (i + 7) 0 ];
+    key = word xs (i + 8);
+    port_priority = word xs (i + 10);
+    port = word xs (i + 12);
+    state = get_or xs (i + 14) 0;
+}
+
+abbrev pub accepts : List ℕ → Bool
+accepts xs = eqb (length xs) 110 && eqb (get_or xs 0 0) 1 && eqb (get_or xs 1 0) 1
+
+abbrev pub decode : List ℕ → Option Lacpdu
+decode xs = cond (accepts xs) (Some (record {
+    actor = info xs 4; partner = info xs 24; collector_delay = word xs 44;
+})) None
+
+abbrev block : ℕ → Info → List ℕ
+block tag p = [ tag, 20 ] ++ big_endian 8 p.system ++ big_endian 2 p.key ++
+    big_endian 2 p.port_priority ++ big_endian 2 p.port ++ [ p.state, 0, 0, 0 ]
+
+abbrev ten : List ℕ
+ten = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev pub wire : Lacpdu → List ℕ
+wire p = [ 1, 1 ] ++ block 1 p.actor ++ block 2 p.partner ++
+    [ 3, 16 ] ++ big_endian 2 p.collector_delay ++ ten ++ [ 0, 0 ] ++
+    [ 0, 0 ] ++ ten ++ ten ++ ten ++ ten ++ ten

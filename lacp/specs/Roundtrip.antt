@@ -1,0 +1,46 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Some, false, length, ℕ, ◌<◌, ◌^◌, ◌≡◌
+from Rattle.lacp.types use Info, Lacpdu
+from Rattle.lacp.specs use accepts, decode, wire
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from std.Path use refl
+
+pub record Fits (p : Info) : Type 0 where
+    pub system : p.system < 2 ^ 64
+    pub key : p.key < 2 ^ 16
+    pub priority : p.port_priority < 2 ^ 16
+    pub port : p.port < 2 ^ 16
+    pub state : p.state < 256
+
+word16 : (n : ℕ) → n < 2 ^ 16 → of_big_endian (big_endian 2 n) ≡ n
+word16 n fits = omega only fits
+
+word64 : (n : ℕ) → n < 2 ^ 64 → of_big_endian (big_endian 8 n) ≡ n
+word64 n fits = omega only fits
+
+pub size : (p : Lacpdu) → length (wire p) ≡ 110
+size p = refl
+
+pub roundtrip : (p : Lacpdu) → Fits p.actor → Fits p.partner → p.collector_delay < 2 ^ 16 →
+    decode (wire p) ≡ Some p
+roundtrip p a b d = λ i. Some (record {
+    actor = record {
+        system = word64 p.actor.system a.system i;
+        key = word16 p.actor.key a.key i;
+        port_priority = word16 p.actor.port_priority a.priority i;
+        port = word16 p.actor.port a.port i;
+        state = p.actor.state;
+    };
+    partner = record {
+        system = word64 p.partner.system b.system i;
+        key = word16 p.partner.key b.key i;
+        port_priority = word16 p.partner.port_priority b.priority i;
+        port = word16 p.partner.port b.port i;
+        state = p.partner.state;
+    };
+    collector_delay = word16 p.collector_delay d i;
+})
+
+pub reject : (xs : List ℕ) → accepts xs ≡ false → decode xs ≡ None
+reject xs bad = rw bad refl
