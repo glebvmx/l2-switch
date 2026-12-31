@@ -4,7 +4,8 @@ package harness
 
 import "testing"
 
-func checkLACPAvailability(t *testing.T, c *Client, state Response, first, second, down, wait, collect, restored [12]byte) {
+func checkLACPAvailability(t *testing.T, c *Client, state Response,
+	first, down, wait, collect, restored, second, secondDown, secondRestored [12]byte) {
 	t.Helper()
 	type mux [12]byte
 	request := func(enabled bool, rows ...mux) []byte {
@@ -29,11 +30,11 @@ func checkLACPAvailability(t *testing.T, c *Client, state Response, first, secon
 	// The last loss removes service until one member can do both jobs.
 	check(request(true, first, second), true)
 	check(request(true, down, second), true)
-	check(request(true, down, down), false)
-	check(request(true, wait, down), false)
-	check(request(true, collect, down), false)
-	check(request(true, restored, down), true)
-	check(request(true, restored, second), true)
+	check(request(true, down, secondDown), false)
+	check(request(true, wait, secondDown), false)
+	check(request(true, collect, secondDown), false)
+	check(request(true, restored, secondDown), true)
+	check(request(true, restored, secondRestored), true)
 	check(request(false, restored, second), false)
 	check(request(true), false)
 	other := second
