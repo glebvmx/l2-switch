@@ -1,5 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Roundtrip
+pub mod Lifetime
+from Rattle.lldp.types use Neighbor
+from RattleGenerated.Prelude use false, true, ltb, leb, not, ◌||◌, ◌-◌
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, length, take, ℕ, ◌&&◌, ◌++◌, ◌∷◌
 from Rattle.lldp.types use Lldpdu
@@ -23,3 +26,43 @@ decode xs = cond (accepts xs) (Some (record {
 abbrev pub wire : Lldpdu → List ℕ
 wire p = [ 2, 7, 4 ] ++ p.chassis ++ [ 4, 7, 3 ] ++ p.port ++
     [ 6, 2 ] ++ big_endian 2 p.ttl ++ [ 0, 0 ]
+
+abbrev pub mac : List ℕ → ℕ
+mac a = of_big_endian [ 0, 0, get_or a 0 0, get_or a 1 0, get_or a 2 0,
+    get_or a 3 0, get_or a 4 0, get_or a 5 0 ]
+
+abbrev pub matches : Neighbor → Neighbor → Bool
+matches a b = eqb a.ingress b.ingress && eqb (mac a.pdu.chassis) (mac b.pdu.chassis) &&
+    eqb (mac a.pdu.port) (mac b.pdu.port)
+
+abbrev pub contains : Neighbor → List Neighbor → Bool
+contains _ [] = false
+contains key (r ∷ rs) = matches key r || contains key rs
+
+abbrev pub valid : List Neighbor → List Neighbor → Bool
+valid _ [] = true
+valid seen (r ∷ rs) = not (eqb r.ingress 0) && not (eqb r.pdu.ttl 0) &&
+    not (contains r seen) && valid (seen ++ [ r ]) rs
+
+abbrev pub keep : Neighbor → ℕ → Option Neighbor → Bool
+keep r dt None = ltb dt r.pdu.ttl
+keep r dt (Some p) = ltb dt r.pdu.ttl && not (matches p r)
+
+abbrev pub aged : Neighbor → ℕ → Neighbor
+aged r dt = record { ingress = r.ingress; pdu = record {
+    chassis = r.pdu.chassis; port = r.pdu.port; ttl = r.pdu.ttl - dt;
+}; }
+
+abbrev pub survivors : List Neighbor → ℕ → Option Neighbor → List Neighbor
+survivors [] _ _ = []
+survivors (r ∷ rs) dt event = let tail = survivors rs dt event in
+    cond (keep r dt event) (aged r dt ∷ tail) tail
+
+abbrev pub finish : List Neighbor → Option Neighbor → Option (List Neighbor)
+finish xs None = Some xs
+finish xs (Some p) = cond (eqb p.ingress 0) None
+    (Some (cond (not (eqb p.pdu.ttl 0) && ltb (length xs) 256) (xs ++ [ p ]) xs))
+
+abbrev pub update : List Neighbor → ℕ → Option Neighbor → Option (List Neighbor)
+update xs dt event = cond (leb (length xs) 256 && valid [] xs)
+    (finish (survivors xs dt event) event) None

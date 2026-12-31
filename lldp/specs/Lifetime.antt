@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], false, length, true, ℕ, ◌++◌,
+    ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lldp.types use Neighbor
+from Rattle.lldp.specs use aged, contains, keep, matches, survivors, update, valid
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use length-append
+from std.Path use refl
+
+pub expired : (r : Neighbor) (xs : List Neighbor) (dt : ℕ) (event : Option Neighbor) →
+    r.pdu.ttl ≤ dt → survivors (r ∷ xs) dt event ≡ survivors xs dt event
+expired r xs dt None elapsed = grind_qf only elapsed
+expired r xs dt (Some p) elapsed = grind_qf only elapsed
+
+pub unrelated : (r p : Neighbor) (xs : List Neighbor) (dt : ℕ) →
+    dt < r.pdu.ttl → matches p r ≡ false →
+    survivors (r ∷ xs) dt (Some p) ≡ aged r dt ∷ survivors xs dt (Some p)
+unrelated r p xs dt live other = grind_qf only (live, other)
+
+pub removed : (xs : List Neighbor) (dt : ℕ) (p : Neighbor) →
+    contains p (survivors xs dt (Some p)) ≡ false
+removed [] dt p = refl
+removed (r ∷ xs) dt p =
+    let tail = removed xs dt p in
+    by_bool (keep r dt (Some p))
+        (λ yes. rw yes (grind_qf only (yes, tail)))
+        λ no. rw no tail
+
+pub bounded : (xs : List Neighbor) (dt : ℕ) (event : Option Neighbor) →
+    length (survivors xs dt event) ≤ length xs
+bounded [] dt event = omega
+bounded (r ∷ xs) dt event =
+    let tail = bounded xs dt event in
+    by_bool (keep r dt event)
+        (λ yes. rw yes (omega only tail))
+        λ no. rw no (omega only tail)
+
+-- A refresh can never lose to capacity, even at the expiry boundary.
+pub slot : (xs : List Neighbor) (dt : ℕ) (p : Neighbor) →
+    contains p xs ≡ true → length (survivors xs dt (Some p)) < length xs
+slot [] dt p hit = absurd (grind_qf only hit)
+slot (r ∷ xs) dt p hit =
+    by_bool (keep r dt (Some p))
+        (λ yes. let tail = slot xs dt p (grind_qf only (hit, yes)) in
+            rw yes (omega only tail))
+        λ no. rw no (omega only (bounded xs dt (Some p)))
+
+pub refresh : (xs : List Neighbor) (dt : ℕ) (p : Neighbor) →
+    length xs ≤ 256 → valid [] xs ≡ true → 0 < p.ingress → 0 < p.pdu.ttl →
+    contains p xs ≡ true → update xs dt (Some p) ≡ Some (survivors xs dt (Some p) ++ [ p ])
+refresh xs dt p size ok port ttl hit =
+    grind_qf only (size, ok, port, ttl, slot xs dt p hit)
+
+pub withdraw : (xs : List Neighbor) (dt : ℕ) (p : Neighbor) →
+    length xs ≤ 256 → valid [] xs ≡ true → 0 < p.ingress → p.pdu.ttl ≡ 0 →
+    update xs dt (Some p) ≡ Some (survivors xs dt (Some p))
+withdraw xs dt p size ok port zero = grind_qf only (size, ok, port, zero)
+
+pub capacity : (xs ys : List Neighbor) (dt : ℕ) (event : Option Neighbor) →
+    update xs dt event ≡ Some ys → length ys ≤ 256
+capacity xs ys dt None ok = grind_qf only (ok, bounded xs dt None)
+capacity xs ys dt (Some p) ok =
+    let rest = survivors xs dt (Some p) in
+    grind_qf only (ok, bounded xs dt (Some p), length-append rest [ p ])
+
+pub insert : (xs : List Neighbor) (dt : ℕ) (p : Neighbor) →
+    length xs ≤ 256 → valid [] xs ≡ true → 0 < p.ingress → 0 < p.pdu.ttl →
+    length (survivors xs dt (Some p)) < 256 →
+    update xs dt (Some p) ≡ Some (survivors xs dt (Some p) ++ [ p ])
+insert xs dt p size ok port ttl room = grind_qf only (size, ok, port, ttl, room)
+
+pub full : (xs : List Neighbor) (dt : ℕ) (p : Neighbor) →
+    length xs ≤ 256 → valid [] xs ≡ true → 0 < p.ingress →
+    length (survivors xs dt (Some p)) ≡ 256 →
+    update xs dt (Some p) ≡ Some (survivors xs dt (Some p))
+full xs dt p size ok port occupied = grind_qf only (size, ok, port, occupied)

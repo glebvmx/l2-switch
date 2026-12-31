@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Mandatory-only LLDPDU with MAC identifiers, without Ethernet padding.
+//! Mandatory-only LLDPDU with MAC identifiers and a bounded neighbor table.
 #![total]
 
 #[derive(Clone, Copy)]
@@ -39,4 +39,82 @@ pub fn encode(p: Lldpdu) -> Vec<u8>
     bytes.extend_from_bytes(&p.ttl.to_be_bytes());
     bytes.extend_from_bytes(&[0, 0]);
     bytes
+}
+
+/// In a saved snapshot, pdu.ttl is the remaining lifetime in seconds.
+#[derive(Clone, Copy)]
+pub struct Neighbor {
+    pub ingress: u16,
+    pub pdu: Lldpdu,
+}
+
+fn mac(a: [u8; 6]) -> u64
+    ensures { result ≡ specs.mac a }
+{
+    u64::from_be_bytes([0, 0, a[0], a[1], a[2], a[3], a[4], a[5]])
+}
+
+fn matches(a: Neighbor, b: Neighbor) -> bool
+    ensures { result ≡ specs.matches a b }
+{
+    a.ingress == b.ingress && mac(a.pdu.chassis) == mac(b.pdu.chassis)
+        && mac(a.pdu.port) == mac(b.pdu.port)
+}
+
+fn contains(key: Neighbor, rows: &[Neighbor]) -> bool
+    ensures { result ≡ specs.contains key rows.now }
+{
+    for &row in rows {
+        if matches(key, row) { return true; }
+    }
+    false
+}
+
+fn valid(rows: &[Neighbor]) -> bool
+    ensures { result ≡ specs.valid [] rows.now }
+{
+    let mut seen = Vec::new();
+    for &row in rows {
+        if row.ingress == 0 || row.pdu.ttl == 0 || contains(row, seen.as_slice()) { return false; }
+        seen.push(row);
+    }
+    true
+}
+
+fn keep(row: Neighbor, elapsed: u32, arrival: Option<Neighbor>) -> bool
+    ensures { result ≡ specs.keep row elapsed arrival }
+{
+    if elapsed >= row.pdu.ttl as u32 { return false; }
+    match arrival {
+        Some(fresh) => !matches(fresh, row),
+        None => true,
+    }
+}
+
+fn survivors(rows: &[Neighbor], elapsed: u32, arrival: Option<Neighbor>) -> Vec<Neighbor>
+    ensures { result ≡ specs.survivors rows.now elapsed arrival }
+{
+    let mut next = Vec::new();
+    for &row in rows {
+        if keep(row, elapsed, arrival) {
+            let mut aged = row;
+            aged.pdu.ttl = (row.pdu.ttl as u32).saturating_sub(elapsed) as u16;
+            next.push(aged);
+        }
+    }
+    next
+}
+
+/// Age a complete snapshot, then process one optional arrival at the new time.
+/// A full table retains live neighbors. Refreshes always free their own slot.
+pub fn update(rows: &[Neighbor], elapsed: u32, arrival: Option<Neighbor>) -> Option<Vec<Neighbor>>
+    ensures { result ≡ specs.update rows.now elapsed arrival }
+{
+    if rows.len() > 256 || !valid(rows) { return None; }
+    let mut next = survivors(rows, elapsed, arrival);
+    if let Some(fresh) = arrival {
+        if fresh.ingress == 0 { return None; }
+        if fresh.pdu.ttl != 0 && next.len() < 256 { next.push(fresh); }
+    }
+    Some(next)
 }

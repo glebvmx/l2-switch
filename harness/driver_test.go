@@ -82,6 +82,7 @@ func TestDriverStream(t *testing.T) {
 	checkRSTP(t, c, s)
 	checkLACP(t, c, s)
 	checkLLDP(t, c, s)
+	checkNeighbors(t, c, s)
 	if after := accepted(c.Snapshot()); len(after.FDB) != 1 || after.FDB[0] != entry ||
 		after.Generation != s.Generation || after.Sequence != s.Sequence || after.Now != s.Now {
 		t.Fatalf("protocol inspection changed state %+v", after)

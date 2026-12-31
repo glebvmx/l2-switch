@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.lldp.crate.given use contains-given, valid-given, survivors-given
+from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌
+use Rattle.lldp.specs as table
+
+abbrev pub contains {𝓁} : contains-given {𝓁, _}
+contains = record {
+    loop-row = λ s. table.contains s.key s.row-iterator ≡ table.contains s.key s.rows.now;
+}
+
+abbrev pub valid {𝓁} : valid-given {𝓁, _}
+valid = record {
+    loop-row = λ s. table.valid s.seen s.row-iterator ≡ table.valid [] s.rows.now;
+}
+
+abbrev pub survivors {𝓁} : survivors-given {𝓁, _}
+survivors = record {
+    loop-row = λ s. s.next ++ table.survivors s.row-iterator s.elapsed s.arrival
+        ≡ table.survivors s.rows.now s.elapsed s.arrival;
+}

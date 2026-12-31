@@ -224,6 +224,7 @@ enum Command<'a> {
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
     InspectLldp(&'a [u8]),
+    Neighbors(Vec<lldp::Neighbor>, u32, Option<(u16, &'a [u8])>),
     InspectLacp(&'a [u8], bool),
     LacpReceive(lacp::Info, &'a [u8], bool),
     LacpStep(lacp::Receive, Option<lacp::Defaults>, bool, &'a [u8]),
@@ -461,6 +462,26 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             }
         }
         59 => Command::InspectLldp(frame(&mut input)?),
+        60 => {
+            let elapsed = word(&mut input)?;
+            let count = short(&mut input)?;
+            if count > MAX_PORTS { return None; }
+            let mut rows = Vec::new();
+            for _i in 0..count {
+                rows.push(lldp::Neighbor {
+                    ingress: short(&mut input)?,
+                    pdu: lldp::Lldpdu {
+                        chassis: chunk::<6>(&mut input)?,
+                        port: chunk::<6>(&mut input)?,
+                        ttl: short(&mut input)?,
+                    },
+                });
+            }
+            let arrival = if flag(&mut input)? {
+                Some((short(&mut input)?, frame(&mut input)?))
+            } else { None };
+            Command::Neighbors(rows, elapsed, arrival)
+        }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
         42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
         50 => {
@@ -1470,6 +1491,31 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                 out.extend_from_bytes(&p.port);
                 out.extend_from_bytes(&(p.ttl as u64).to_be_bytes());
                 out.extend_from_bytes(lldp::encode(p).as_slice());
+            }
+            return Some((state, out));
+        }
+        Command::Neighbors(rows, elapsed, arrival) => {
+            let event = match arrival {
+                None => None,
+                Some((ingress, bytes)) => {
+                    let Some(pdu) = lldp::decode(bytes) else {
+                        let out = header(&state, false, 0);
+                        return Some((state, out));
+                    };
+                    Some(lldp::Neighbor { ingress, pdu })
+                }
+            };
+            let result = lldp::update(rows.as_slice(), elapsed, event);
+            let mut out = header(&state, result.is_some(), 0);
+            if let Some(next) = result {
+                if next.len() > MAX_PORTS as usize { return None; }
+                out.extend_from_bytes(&(next.len() as u16).to_be_bytes());
+                for r in next.as_slice() {
+                    out.extend_from_bytes(&r.ingress.to_be_bytes());
+                    out.extend_from_bytes(&r.pdu.chassis);
+                    out.extend_from_bytes(&r.pdu.port);
+                    out.extend_from_bytes(&r.pdu.ttl.to_be_bytes());
+                }
             }
             return Some((state, out));
         }
