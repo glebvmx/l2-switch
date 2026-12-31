@@ -88,6 +88,14 @@ The local Short_Timeout flag selects [3 seconds when set and 90 seconds otherwis
 
 A decoded arrival runs [recordPDU](#recording-a-received-lacpdu) and reloads the nominal timeout even at zero or when both stored activity bits are clear. Without an arrival, zero seconds or two passive ends cause expiry. The Actor sets Expired, the Partner clears Synchronization and sets Short_Timeout, and the new timer starts at three seconds. The nominal timeout stays intact. Otherwise the supplied sample is unchanged. The caller owns storage and scheduling.
 
+## LACP Expired recovery and defaults
+
+`lacp::step_expired` takes the [Expired snapshot](#lacp-current-expiry) after the caller accounts for elapsed time. It requires version 1, the local Expired bit set and Defaulted clear, a consistent nominal timeout and at most three seconds left. The stored Partner must request short timeout with Synchronization clear. The local Aggregation bit must agree with administrative Aggregation gated by point-to-point operation. A mismatch calls for initialization under [Figure 6-14](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=72), so this step rejects it.
+
+A decoded arrival restores Current through [recordPDU](#recording-a-received-lacpdu) and restarts the receive timer, including at zero. Otherwise a positive timer leaves the sample unchanged even if both ports are passive.
+
+At zero without a decoded arrival, [recordDefault](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=70) restores the administrative Partner with version 1. Entry to Defaulted sets Partner Synchronization. The local Actor clears Expired, sets Defaulted and takes its timeout preference from administration. Local activity and aggregation require both the corresponding administrative bit and point-to-point operation. The Actor keeps its identity and Mux flags. Remaining time stays zero. This step returns only the receive snapshot. The caller must clear selection on entry to Defaulted and handle selection and transmission updates on receipt.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

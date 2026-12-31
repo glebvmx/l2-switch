@@ -40,6 +40,7 @@ grep -Fq 'LACP flags checked 65536 Actor and Partner state pairs and three inval
 grep -Fq 'LACP partner checked 4096 combinations, 112 identity bits, 512 flag variations and four invalid requests' "$out/traces.log"
 grep -Fq 'LACP recordPDU checked 262144 operational snapshots and four invalid requests' "$out/traces.log"
 grep -Fq 'LACP Current checked 147456 transitions, ten invalid snapshots and two malformed requests' "$out/traces.log"
+grep -Fq 'LACP Expired checked 393216 transitions, 18 invalid snapshots and three malformed requests' "$out/traces.log"
 grep -Fq 'RSTP checked all truncations, six byte sweeps and 1024 field vectors' "$out/traces.log"
 grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs' "$out/traces.log"
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"

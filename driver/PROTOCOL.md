@@ -62,6 +62,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 42 | local system ID 8, key 2, port priority 2, port 2, state 1, then opcode 40 fields | Check received Partner information against the local Actor |
 | 43 | Same as opcode 42 | Compute the operational snapshot after recording a received LACPDU |
 | 44 | Opcode 43 result body, seconds remaining 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Current |
+| 45 | Opcode 44 result body, administrative Actor state 1, administrative Partner 15, point-to-point flag 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Expired |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -488,3 +489,12 @@ returns only the negative header. On success the positive header with
 zero outputs precedes the updated snapshot and one byte of remaining
 time. The local Expired flag identifies a transition to Expired.
 The driver leaves the bridge unchanged.
+
+Opcode 45 starts with the 33-byte sample in the opcode 44 response
+format. The administrative Partner uses the opcode 42 field order.
+The point-to-point flag must be 0 or 1. Payload handling, response
+layout and error encoding follow opcode 44. An inconsistent
+[Expired sample](../DESIGN.md#lacp-expired-recovery-and-defaults)
+is rejected even with a valid arrival. In the resulting local state,
+Expired means still waiting, Defaulted means the administrative
+defaults took effect and both bits clear means recovery to Current.

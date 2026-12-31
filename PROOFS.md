@@ -515,6 +515,12 @@ The [Current proofs](lacp/specs/Current.antt) cover rejection of inconsistent sn
 
 The [opcode 44 test](harness/lacp_current_test.go) crosses 64 local states with 256 Partner states, three timer values (zero, one and full) and three inputs (absent, unsupported version and valid). It checks all 147,456 responses byte for byte, plus ten invalid snapshots and two malformed requests. Timekeeping between samples is outside the proof.
 
+## LACP Expired recovery and defaults
+
+The [Expired proofs](lacp/specs/Expired.antt) cover rejection, unchanged samples while waiting and priority of a decoded arrival at any valid timer value. Recovery clears both local receive flags and reloads the nominal timeout. On the [second timeout](DESIGN.md#lacp-expired-recovery-and-defaults) the proofs cover both identities, both flag records, Partner version and zero remaining time.
+
+The [opcode 45 test](harness/lacp_expired_test.go) varies the three administrative Actor bits and point-to-point operation. Each of the 16 configurations admits 32 local and 64 stored Partner states. Four timer values and three payload cases (absent, truncated, valid) give 393,216 comparisons. Valid arrivals include both matching and incorrect echoed keys. The test also checks 18 inconsistent samples and three malformed requests.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
