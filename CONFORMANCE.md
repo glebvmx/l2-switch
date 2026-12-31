@@ -63,16 +63,45 @@ Source review against [802.1Q-2022][q] remains open. The [point-to-point profile
 |---|---|---|---|
 | Keep reception and election but suppress Agreement on shared links | `begin_link_exchange` | [ExchangeTrace][exchange] `link-start`, `shared-link` | [checkWait][link-test] |
 | Wait for discard, issue once from the final sample | `step_exchange`, `release_exchange` | [ExchangeTrace][exchange] `sequence`, `release`, `closed` | [checkWait][link-test] |
-| Preserve a matching offer on loss, cancel it on role change and reject stale captures | `receive_agreement` | [Receipt][receipt] `survivor`, `changed`, `stale`, `once` | [checkReceipt][receipt-test] |
-| Gate rapid transition on the current election and link mode | `agreement_step` | [AgreementStepProof][step] `cancelled`, `accelerated` | [checkAgreementStep][step-test] |
+| A surviving offer is unchanged and has no accepted reply. Role changes cancel the offer and stale captures cannot satisfy it | `receive_agreement` | [Receipt][receipt] `survivor`, `changed`, `stale`, `once` | [checkReceipt][receipt-test] also checks survival on loss |
+| Gate rapid transition on the current election and link mode | `agreement_step` | [AgreementStepProof][step] `cancelled`, `confirmed`, `accelerated` | [checkAgreementStep][step-test] |
 
 The responder receives a Proposal while a second port is learning and forwarding. The harness checks the discard mask and absence of an early frame, then supplies the quiet observation one second later. It passes the resulting 60-byte reply to the proposer. A missing capture followed by a role or medium change closes the offer even if the old reply arrives after restoration. The shared-link run uses the same initial BPDU and checks both release attempts. The controller owns observations, link changes and capture epochs.
+
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/6ea704b1058ef04eac78c88fd1aaa0f8b3df7468/harness/wait_test.go) at `6ea704b1058ef04eac78c88fd1aaa0f8b3df7468` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53003782168). The separate stand run has `results.sha256` digest `a069af28de7bd09772747f8ad8644f17d511653059aaa057244d89710a10256c`.
+
+## Ethernet, VLAN and FDB
+
+Source review against [802.3-2022][ethernet] and [802.1Q-2022][q] remains open for all rows. The baseline above identifies the implementation and proofs. [The new tests](sim/datapath_audit_test.go) send identical inputs to [the Go oracle](sim/oracle_test.go) and the linked driver. [Replay](sim/trace_test.go) compares acceptance, ordered output bytes and the full FDB after each event. On a mismatch it reports the first divergent step and a reduced trace.
+
+| Behavior | Implementation | AnTT proof under the [bridge assumptions](PROOFS.md) | Go comparison |
+|---|---|---|---|
+| Accept a complete Ethernet II header and 0–1500 payload bytes, with at most one C-tag | [parse, serialize](ethernet/src/lib.rt) | [Roundtrip](ethernet/specs/Roundtrip.antt) `parsed-valid`, `wire_roundtrip` | TestEthernetAudit, [TestWire](sim/boundaries_test.go) |
+| Reject reserved group destinations before learning | [addresses, admit](bridge/src/lib.rt) | [Pipeline](bridge/proofs/Pipeline.antt) `ingress-iff` requires the model filter for forwarding. [admit and process](bridge/specs/Lib.antt) specify the learning gate | TestEthernetAudit |
+| Apply PVID to untagged and priority-tagged inputs, enforce membership at both ports | [classify, member](vlan/src/lib.rt) | [Lemmas](vlan/specs/Lemmas.antt) `classified-member`, `classified-delivery` | TestVLANAudit |
+| Emit untagged on access, preserve PCP and DEI on trunks | [egress](vlan/src/lib.rt) | [Lemmas](vlan/specs/Lemmas.antt) `tagged-output`, `untagged-output`, [Wire](bridge/proofs/Wire.antt) `wire-constraints` | TestVLANAudit |
+| Refresh or move an existing key at capacity, leave new keys out, expire at TTL | [learn, age](fdb/src/lib.rt) | [Lemmas](fdb/specs/Lemmas.antt) `replacement`, `full-miss`, `survives`, `expires` | TestFDBAudit, [TestFDBCollisions](sim/boundaries_test.go) |
+| Suppress a blocked hit without flooding, reject stale flushes | [process, manage](bridge/src/lib.rt) | [Pipeline](bridge/proofs/Pipeline.antt) `selection`, `copy-exact`, [Trace](bridge/proofs/Trace.antt) `flush-stale`, `flush-hit` | TestFDBAudit, [TestFlushPort](sim/boundaries_test.go) |
+
+[RFC 9542 §3](https://www.rfc-editor.org/rfc/rfc9542.html#section-3) places the EtherType boundary at 1536. The Ethernet II path rejects 1500 through 1535 and admits 1536. RSTP uses a separate LLC codec. [RFC 894, Frame Format](https://www.rfc-editor.org/rfc/rfc894.html) excludes Ethernet padding from IP Total Length. The 59, 60 and 61 byte captures have identical IP lengths and a visible tail. This interface receives bytes without FCS. It preserves the tail and neither enforces a physical minimum nor generates padding or checks an FCS.
+
+The [historical IEEE group listing](https://www.ieee802.org/1/files/public/docs2018/maint-seaman-public-group-addresses-0918-v01.pdf) distinguishes suffixes of `01:80:c2:00:00`. These labels guide the audit. The model applies one conservative data-path filter regardless of the control protocol.
+
+| Hex suffix | Historical use | Tagged and untagged expectation |
+|---|---|---|
+| 00, 03, 08, 0e | Customer bridge, non-TPMR bridge, provider bridge and nearest bridge respectively | Drop |
+| 01, 04, 02 | MAC control on 01 and 04, slow protocols on 02 | Drop |
+| 07, 0b, 0d | E-LMI, EDE-SS PEP, provider MVRP | Drop |
+| 05, 06, 09, 0a, 0c, 0f | Reserved in that listing | Drop |
+| 10 | Historical bridge management group outside the filter | Flood only to eligible ports |
+
+The VLAN cases exercise all 16 PCP/DEI combinations on VIDs 0, 1, 2, 4094 and 4095. VID 2 is allowed only downstream. The FDB trace refreshes and moves a source at tick 9, checks the other VLAN at 10 and 11, then probes the moved key at 18 and 19. The controller flushes before and after a configuration change. The [Linux comparison](integration/PROFILE.md) covers a narrower profile.
 
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
 |---|---|---|
-| Ethernet, VLAN and FDB | [Ethernet II without FCS](DESIGN.md#data-path), one tag, dynamic learning | Check [802.3-2022][ethernet], [802.1Q-2022][q], RFC 894 and 9542 against the capture point, tag policy, filtering and ageing |
+| Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Extend the Linux comparison to endpoint VIDs and full-size frames. Verify the group filter for the selected bridge type |
 | STP and MSTP | [RST BPDU profile](DESIGN.md#rst-bpdu-profile) | Separate classic interoperability from multiple spanning trees |
 | LACP | [Receive snapshots](PROOFS.md#lacp-expired-recovery-and-defaults) based on a draft | Check [802.1AX-2020][ax] and AXdz, then Defaulted recovery, selection, Mux and link loss |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |

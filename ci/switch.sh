@@ -82,7 +82,10 @@ grep -Fq 'All VLANs checked 128 triangle plans, remote-only VID 4094, parallel c
 grep -Fq 'Staged changes checked 4096 triangle plans, exact blocking confirmations, stale reports and sequence exhaustion' "$out/traces.log"
 grep -Fq 'Port transition checked 4096 pairs of snapshots and 64 endpoint choices each' "$out/traces.log"
 grep -Fq 'Port graph checked 576 endpoint pairs, VLANs, parallel links, stale snapshots and ambiguous wiring' "$out/traces.log"
-for name in BenchmarkKeys DriverStream StagedBridges Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
+grep -Fq 'Ethernet checked 122 tagged and untagged captures' "$out/traces.log"
+grep -Fq 'VLAN checked 243 captures on access and trunks with and without PVID' "$out/traces.log"
+grep -Fq 'FDB checked 28 events across capacity, expiry and generation changes' "$out/traces.log"
+for name in BenchmarkKeys DriverStream StagedBridges Differential Wire EthernetAudit VLANAudit FDBAudit ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
 
