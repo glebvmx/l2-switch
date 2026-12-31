@@ -228,6 +228,7 @@ enum Command<'a> {
     LacpPort(lacp::Receive, lacp::Defaults, bool, bool),
     LacpResume(lacp::Receive, lacp::Defaults, bool, bool, u8, &'a [u8]),
     LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
+    LacpTransmit(lacp::TxClock, lacp::Lacpdu, bool, bool, bool),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -424,6 +425,24 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 _ => return None,
             };
             Command::LacpEntry(local, previous, selection, flag(&mut input)?, frame(&mut input)?)
+        }
+        51 => {
+            let mode = match byte(&mut input)? {
+                0 => lacp::TxMode::NoTx,
+                1 => lacp::TxMode::Fast,
+                2 => lacp::TxMode::Slow,
+                _ => return None,
+            };
+            let clock = lacp::TxClock { mode, remaining: byte(&mut input)?, ntt: flag(&mut input)? };
+            let begin = flag(&mut input)?;
+            let up = flag(&mut input)?;
+            let grant = flag(&mut input)?;
+            let local = lacp::Lacpdu {
+                actor: lacp_info(&mut input)?,
+                partner: lacp_info(&mut input)?,
+                collector_delay: short(&mut input)?,
+            };
+            Command::LacpTransmit(clock, local, begin, up, grant)
         }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
@@ -1358,6 +1377,24 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                 out.push(if entry.ntt { 1 } else { 0 });
                 report_lacp(&mut out, entry.receive.snapshot);
                 out.push(entry.receive.remaining);
+            }
+            return Some((state, out));
+        }
+        Command::LacpTransmit(clock, local, begin, up, grant) => {
+            let result = lacp::transmit(clock, local, begin, up, grant);
+            let mut out = header(&state, result.is_some(), 0);
+            if let Some(tx) = result {
+                out.push(match tx.next.mode {
+                    lacp::TxMode::NoTx => 0,
+                    lacp::TxMode::Fast => 1,
+                    lacp::TxMode::Slow => 2,
+                });
+                out.push(tx.next.remaining);
+                out.push(if tx.next.ntt { 1 } else { 0 });
+                out.push(if tx.packet.is_some() { 1 } else { 0 });
+                if let Some(p) = tx.packet {
+                    out.extend_from_bytes(&lacp::encode(p));
+                }
             }
             return Some((state, out));
         }

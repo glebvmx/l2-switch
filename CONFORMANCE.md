@@ -184,6 +184,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/d57ad15f0b
 
 Source review remains open for [802.1AX-2020][ax] and AXdz. The [draft §6.4.11](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=70) defines two comparisons before recordPDU. [`enter_current`](https://github.com/glebvmx/rattler-switch/blob/c9f3466a48234fec63deefa7484f3166bd9ca1f9/lacp/src/lib.rt) uses the previous Partner for `update_selected` and the local Actor for `update_ntt`. The [Updates proofs](https://github.com/glebvmx/rattler-switch/blob/c9f3466a48234fec63deefa7484f3166bd9ca1f9/lacp/specs/Updates.antt) cover preservation and reset of selection, pending NTT and agreement with the receive sample. [checkLACPUpdates](https://github.com/glebvmx/rattler-switch/blob/c9f3466a48234fec63deefa7484f3166bd9ca1f9/harness/lacp_updates_test.go) checks both directions, invalid input and chained arrivals. The caller must supply an admitted packet and the operational records from before that arrival.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/09534848a9cf9244c50740221dd1a781c188e541/harness/lacp_updates_test.go) at `09534848a9cf9244c50740221dd1a781c188e541` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53012081692). The separate stand run has `results.sha256` digest `fb8736c82408a91dfe05b7aacf90316eed602d62bddef5d2be6bdb5f34bf6ddf`.
+
+## LACP Transmit
+
+Source review remains open for [802.1AX-2020][ax] and AXdz. [Draft §6.4.14 and Figure 6-17](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=81) guide [`transmit`](https://github.com/glebvmx/rattler-switch/blob/4686df3cdf8ab491d82da8fa5646f185ba487bda/lacp/src/lib.rt). The [Transmit proofs](https://github.com/glebvmx/rattler-switch/blob/4686df3cdf8ab491d82da8fa5646f185ba487bda/lacp/specs/Transmit.antt) cover the clock, NTT and grant conditions. [checkLACPTransmit](https://github.com/glebvmx/rattler-switch/blob/4686df3cdf8ab491d82da8fa5646f185ba487bda/harness/lacp_transmit_test.go) checks emitted bytes and carries a pending NTT from the receive machine into transmission. Timing accuracy, rate enforcement and delivery belong to the controller.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -211,7 +217,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration) and [Current entry](#lacp-current-entry) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model periodic transmission, aggregator selection and Mux |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry) and [Transmit](#lacp-transmit) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model aggregator selection and Mux |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |

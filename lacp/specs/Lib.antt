@@ -7,10 +7,12 @@ pub mod Current
 pub mod Expired
 pub mod Port
 pub mod Updates
+pub mod Transmit
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
 from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults, Disabled
 from Rattle.lacp.types use Selection, Unselected, CurrentEntry
+from Rattle.lacp.types use TxClock, TxMode, NoTx, Fast, Slow, TxResult
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -301,3 +303,47 @@ restarted s t =
 abbrev pub resume : Receive → Defaults → Bool → Bool → ℕ → Option Lacpdu → Option Receive
 resume s d begin up t p =
     cond (can_resume s d begin up t) (Some (advance_expired (restarted s t) d p)) None
+
+abbrev pub limit : TxMode → ℕ
+limit NoTx = 0
+limit Fast = 1
+limit Slow = 30
+
+abbrev pub arm_tx : Bool → Bool → TxClock
+arm_tx short pending = record {
+    mode = cond short Fast Slow; remaining = cond short 1 30; ntt = pending;
+}
+
+abbrev pub stopped : TxResult
+stopped = record {
+    next = record { mode = NoTx; remaining = 0; ntt = false; };
+    packet = None;
+}
+
+abbrev pub stop_tx : Lacpdu → Bool → Bool → Bool
+stop_tx p begin up = begin || not up ||
+    not ((read_flags p.actor.state).active || (read_flags p.partner.state).active)
+
+abbrev pub tx_due : TxMode → ℕ → Bool → Bool → Bool
+tx_due NoTx t n short = n
+tx_due Fast t n short = n || eqb t 0
+tx_due Slow t n short = n || eqb t 0 || short
+
+abbrev pub wait_tx : TxMode → TxClock → Bool → TxClock
+wait_tx NoTx t short = arm_tx short t.ntt
+wait_tx Fast t short = cond (not t.ntt && not (eqb t.remaining 0) && not short) (arm_tx false false) t
+wait_tx Slow t short = t
+
+abbrev pub sent : Lacpdu → TxResult
+sent p = record { next = arm_tx (read_flags p.partner.state).short_timeout false; packet = Some p; }
+
+abbrev pub deferred : TxClock → Lacpdu → TxResult
+deferred t p = record { next = wait_tx t.mode t (read_flags p.partner.state).short_timeout; packet = None; }
+
+abbrev pub transmit : TxClock → Lacpdu → Bool → Bool → Bool → Option TxResult
+transmit t p begin up grant =
+    let short = (read_flags p.partner.state).short_timeout in
+    let due = tx_due t.mode t.remaining t.ntt short in
+    cond (leb t.remaining (limit t.mode))
+        (Some (cond (stop_tx p begin up) stopped
+            (cond (due && grant) (sent p) (deferred t p)))) None
