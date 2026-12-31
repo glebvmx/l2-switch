@@ -45,6 +45,7 @@ grep -Fq 'RSTP checked all truncations, six byte sweeps and 1024 field vectors' 
 grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs' "$out/traces.log"
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
 grep -Fq 'RSTP local roles checked all five roles, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
+grep -Fq 'RSTP-ROLES checked 12 arrival orders, role and phase requests, stale rows and root loss' "$out/traces.log"
 grep -Fq 'RSTP sync checked 8192 Proposal cases, stale roles, reflections and 255 ports' "$out/traces.log"
 grep -Fq 'RSTP timers checked rounding, expiry, reselection, Proposal and 512 generated snapshots' "$out/traces.log"
 grep -Fq 'RSTP-TIMERS checked 9 boundary cases and 5 chained arrivals including expiry and delayed recovery' "$out/traces.log"

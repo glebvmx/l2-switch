@@ -6,7 +6,7 @@ This is the switch side of the [network-specs audit][catalog]. Its [RSTP profile
 
 Track four fields independently for each row. `source_review` stays **open** until the published clause, applicable amendments, exceptions and units have been checked. The other columns name the `implementation`, `proof` and `test` symbols. A dash indicates missing evidence. Never infer a pass for an entire protocol from a row.
 
-The [baseline][base] is commit `3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f`. The links below pin its model, checked theorems and existing test sources. [Portable CI][ci] checks the tree and unit tests. The linked driver and differential tests run separately under [stand CI][stand]. The baseline's verified `results.sha256` digest is `faa0baa843dfe46d5059ab8eaf977fcc1c173ee6679d48219c428af1c8636057`. See the [reproduction procedure](evidence/README.md). New scenarios are listed separately from baseline evidence.
+The [baseline][base] is commit `3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f`. The links below pin its model, checked theorems and existing test sources. [Portable CI][ci] checks the tree and unit tests. The linked driver and differential tests run separately under [stand CI][stand]. The baseline's verified `results.sha256` digest is `faa0baa843dfe46d5059ab8eaf977fcc1c173ee6679d48219c428af1c8636057`. See the [reproduction procedure](evidence/README.md). A replay with a separate revision lists its own evidence below.
 
 ## RSTP-TIMERS
 
@@ -20,8 +20,8 @@ Source review is open for **every row**. Trace the historical [timer rules](DESI
 | Reload only rcvd_info_while on accepted receipt | `receive_info` | [Reception][rx] `expired`, `live`, `updated`, `ignored` | [checkReception][rx-test] |
 | Advance each port once and elect after arrival | `receive_frame` | [Arrival][arrival] `once`, `elected` | [checkArrival][arrival-test] |
 | Reload hello_when on periodic service | `wait_agreement` | [Wait][wait] `reload`, `skip` | [checkWait][wait-test] |
-| Decrement tx_count by one per second, enforce hold limit and charge one successful transmission | `tick`, `release_agreement` | [Timers][timers] `tick-add`, [Transmit][tx] `deferred`, `accounting` | [checkTimers][clock-test], [checkAgreementFrame][tx-test] |
-| Apply fd_while only on matching phase confirmation | `confirm_phase` | [Confirmation][confirm] `delay`, `unchanged` | [checkConfirmation][confirm-test] |
+| Decrement tx_count by one per second, enforce hold limit and charge one successful transmission | `tick`, `release_agreement` | [tick][tick] and [Timers][timers] `tick-add`, [Transmit][tx] `deferred`, `accounting` | [checkTimers][clock-test], [checkAgreementFrame][tx-test] |
+| Apply fd_while only on matching phase confirmation | `confirm_phase` | [Confirmation][confirm] `accepted`, `delay`, `unchanged` | [checkConfirmation][confirm-test] |
 | Start or preserve tc_while on an active port | `tc_step` | [TopologyChange][tc] `reload`, `running` | [checkTopologyChange][tc-test] |
 
 The countdown row includes rr_while, rb_while, mdelay_while and edge_delay_while. The model reads the first two during port transitions. The controller supplies all four initial values. Their start and reset rules remain open.
@@ -38,11 +38,25 @@ The countdown row includes rr_while, rb_while, mdelay_while and edge_delay_while
 
 The chained case records at second 0, refreshes at 5 and observes one second left at 10. A truncated capture at 11 coincides with expiry and the first loss of Root. A delayed copy at 12 restores Root. Each comparison includes the action, full priority vector, role, stored information, all clocks and the unchanged bridge header.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/12e938ecdb4fb9e6aa6e1b3551722bc5839e8764/harness/timer_audit_test.go) at `12e938ecdb4fb9e6aa6e1b3551722bc5839e8764` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53002282774). The separate stand run has `results.sha256` digest `693ca40d367edd04adb89a52c25250e3a8a957b785acf5ae30b537edf43154b9`.
+
+## RSTP-ROLES
+
+Source review against [802.1Q-2022][q] remains open. The [historical role rules](DESIGN.md#local-port-roles) describe the current profile. The following symbols share the baseline above.
+
+| Behavior | Implementation in [rstp][rt] | AnTT proof | Go comparison |
+|---|---|---|---|
+| Minimize the full priority vector | `select_root` | [RootChoice][choice] `selected`, `root-port` | [checkRoots][root-test] |
+| Assign a role to each port, including disabled ports | `select_roles` | [Roles][roles] `snapshot`, `disabled`, `root-role` | [checkRoles][roles-test] |
+| Elect on the complete snapshot after each capture | `receive_frame` | [Arrival][arrival] `once`, `elected` | [checkArrival][arrival-test] |
+| Block forwarding on a stale role observation | `port_step` | [Transitions][transitions] `discard`, `forwarding` | [checkTransitions][transition-test] |
+
+[checkRoleAudit](harness/role_audit_test.go) delivers two advertisements for one root in both orders. Port numbers stay sorted throughout. The six pairs of runs vary path costs in both directions, then hold costs equal to test sender Bridge ID, sender Port ID and local port priority. The test compares both final snapshots byte for byte, rejects disabling the winner with stale information and checks failover after its record is removed. Phase probes after each event supply the previous roles with forwarding set. They check controller requests only. The test does not apply them to a bridge.
+
 ## Remaining checks
 
 | Area | Existing boundary | Next check |
 |---|---|---|
-| RSTP-ROLES | [Snapshot election](PROOFS.md#rstp-local-roles) | Replay competing arrivals in both orders, break ties and disable the winner |
 | RSTP-HANDSHAKE | [Point-to-point exchange](PROOFS.md#agreement-exchange) | Delay discard, lose a reply and recheck role, epoch and link type |
 | Ethernet, VLAN and FDB | [Ethernet II without FCS](DESIGN.md#data-path), one tag, dynamic learning | Check [802.3-2022][ethernet], [802.1Q-2022][q], RFC 894 and 9542 against the capture point, tag policy, filtering and ageing |
 | STP and MSTP | [RST BPDU profile](DESIGN.md#rst-bpdu-profile) | Separate classic interoperability from multiple spanning trees |
@@ -77,3 +91,10 @@ For a discrepancy record the source and clause, smallest input trace, expected a
 [tx-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/agreement_frame_test.go
 [confirm-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/confirmation_test.go
 [tc-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/topology_change_test.go
+[tick]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/rstp/specs/Lib.antt#L275
+[choice]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/rstp/specs/RootChoice.antt
+[roles]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/rstp/specs/Roles.antt
+[transitions]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/rstp/specs/Transitions.antt
+[root-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/root_test.go
+[roles-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/roles_test.go
+[transition-test]: https://github.com/glebvmx/rattler-switch/blob/3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f/harness/transitions_test.go
