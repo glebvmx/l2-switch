@@ -501,7 +501,7 @@ The [driver test](harness/lacp_test.go) enumerates all 65,536 pairs in version 1
 
 The [AnTT proofs](lacp/specs/Partner.antt) characterize the [Partner comparison](DESIGN.md#lacp-partner-synchronization) in both directions. They cover an active sender and the two activity flags required for a passive sender. A positive synchronization result requires a synchronized sender and active maintenance. The proofs cover both the exact match required for an aggregatable sender and the solitary exception.
 
-The [opcode 42 test](harness/lacp_partner_test.go) varies five identity mismatches and seven state bits across 4,096 combinations. It also flips each of 112 identity bits separately, checks 512 flag variations and exercises four invalid requests. This is a decision for a supplied local snapshot and payload. It does not update stored Partner information.
+The [opcode 42 test](harness/lacp_partner_test.go) varies five identity mismatches and seven state bits across 4,096 combinations. It also flips each of 112 identity bits separately, checks 512 distinct triples of local, sender and reported state bytes and exercises four invalid requests. This is a decision for a supplied local snapshot and payload. It does not update stored Partner information.
 
 ## Trusted base and limits
 

@@ -58,14 +58,23 @@ func checkLACPPartner(t *testing.T, c *Client, state Response) {
 		echo[i/8] ^= 1 << (i % 8)
 	}
 	// Local and reported Synchronization cannot substitute for the
-	// sender's bit. All other unrelated flags may vary independently.
+	// sender's bit. Shift the reported flags so the two bits masked
+	// out locally (0 and 2) survive at positions 1 and 3 in the echo.
+	variations := make(map[[3]byte]bool)
 	for value := range 256 {
 		local[14] = 4 | byte(value)&^5
-		echo[14] = 4 | ^byte(value)&^5
+		echo[14] = 4 | byte(value<<1)&^5
 		p[18] = 5 | byte(value)&^13
-		check(true, true, false)
-		p[18] |= 8
-		check(true, true, true)
+		for _, sync := range []bool{false, true} {
+			if sync {
+				p[18] |= 8
+			}
+			check(true, true, sync)
+			variations[[3]byte{local[14], p[18], echo[14]}] = true
+		}
+	}
+	if len(variations) != 512 {
+		t.Fatalf("got %d distinct flag combinations, want 512", len(variations))
 	}
 
 	checkRSTPReply(t, c, req[:15], []byte{2})
@@ -73,5 +82,5 @@ func checkLACPPartner(t *testing.T, c *Client, state Response) {
 	checkRSTPReply(t, c, append(req[:], 0), []byte{2})
 	p[1] = 2
 	checkRSTPReply(t, c, req[:], rstpHeader(state, false).buf)
-	t.Logf("LACP partner checked %d combinations, 112 identity bits, 512 flag variations and four invalid requests", cases)
+	t.Logf("LACP partner checked %d combinations, 112 identity bits, %d flag variations and four invalid requests", cases, len(variations))
 }
