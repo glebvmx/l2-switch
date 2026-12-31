@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, true, false, Some, None, ℕ, eqb, ◌≡◌, ◌||◌, ◌&&◌
+from Rattle.lacp.types use Mux, Assignment, Restore, RestoreResult
+from Rattle.lacp.specs use mux_restore, mux_operate, operating, read_flags, permissions
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from std.Path use refl
+
+pub invalid : (m : Mux) (a : Assignment) (b v : Bool) (l : Restore) (p : ℕ) (c : Bool) →
+    mux_restore m a b v l ≡ None → mux_operate m a b v l p c ≡ None
+invalid m a b v l p c bad = rw bad refl
+
+pub blocked : (m : Mux) (a : Assignment) (b v : Bool) (l : Restore) (p : ℕ) (c : Bool) (r : RestoreResult) →
+    mux_restore m a b v l ≡ Some r → r.eligible ≡ false →
+    mux_operate m a b v l p c ≡ Some r
+blocked m a b v l p c r ok stop = rw (ok, stop) refl
+
+pub enabled : (m : Mux) (a : Assignment) (b v : Bool) (l : Restore) (p : ℕ) (c : Bool) (r : RestoreResult) →
+    mux_restore m a b v l ≡ Some r → r.eligible ≡ true →
+    mux_operate m a b v l p c ≡ Some (record {
+        binding = record {
+            next = operating r.binding.next p c; ready = r.binding.ready; action = r.binding.action;
+        };
+        eligible = true;
+    })
+enabled m a b v l p c r ok go = rw (ok, go) refl
+
+pub traffic : (m : Mux) (p : ℕ) (c : Bool) →
+    let f = read_flags (operating m p c).actor_state in
+    (f.synchronization ≡ true) × (f.collecting ≡ (read_flags p).synchronization) ×
+    (f.distributing ≡ (f.collecting && (c || (read_flags p).collecting)))
+traffic m p c =
+    let target = permissions (read_flags m.actor_state) (read_flags p) c in
+    let decoded : read_flags (operating m p c).actor_state ≡ target = (flags-roundtrip target).1 in
+    (grind_qf only decoded, grind_qf only decoded, grind_qf only decoded)
+
+pub changed : (m : Mux) (p : ℕ) (c : Bool) →
+    eqb (operating m p c).actor_state m.actor_state ≡ false → (operating m p c).ntt ≡ true
+changed m p c diff = grind_qf only diff
+
+pub stable : (m : Mux) (p : ℕ) (c : Bool) →
+    eqb (operating m p c).actor_state m.actor_state ≡ true → (operating m p c).ntt ≡ m.ntt
+stable m p c same = grind_qf only same

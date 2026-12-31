@@ -11,6 +11,7 @@ pub mod Transmit
 pub mod Aggregation
 pub mod MuxBinding
 pub mod RestoreGate
+pub mod MuxOperation
 from Rattle.lacp.types use Restore, RestoreResult
 from Rattle.lacp.types use Mux, MuxResult, Attachment, Idle, Attach, Detach, Standby
 from RattleGenerated.Prelude use ltb
@@ -490,3 +491,35 @@ mux_restore m a begin v l =
         (cond (m.attached && not (eqb m.id 0) && not (eqb m.attempt 0) && a.ready &&
             eqb m.id a.id && leb l.interval 32767 && (not l.operational || leb m.wtr_while l.interval))
             (Some (restore_gate m v l)) None)
+
+abbrev pub permissions : Flags → Flags → Bool → Flags
+permissions actor partner coupled = record {
+    active = actor.active; short_timeout = actor.short_timeout; aggregation = actor.aggregation;
+    synchronization = true; collecting = partner.synchronization;
+    distributing = partner.synchronization && (coupled || partner.collecting);
+    defaulted = actor.defaulted; expired = actor.expired;
+}
+
+abbrev pub operating : Mux → ℕ → Bool → Mux
+operating m p c =
+    let state = encode_flags (permissions (read_flags m.actor_state) (read_flags p) c) in
+    record {
+        id = m.id; attempt = m.attempt; attached = m.attached;
+        actor_state = state; ntt = m.ntt || not (eqb state m.actor_state);
+        wtr_while = m.wtr_while; wtr_waiting = m.wtr_waiting;
+    }
+
+abbrev pub apply_partner : RestoreResult → ℕ → Bool → RestoreResult
+apply_partner r p c = cond r.eligible
+    (record {
+        binding = record {
+            next = operating r.binding.next p c; ready = r.binding.ready; action = r.binding.action;
+        };
+        eligible = true;
+    }) r
+
+abbrev pub mux_operate : Mux → Assignment → Bool → Bool → Restore → ℕ → Bool → Option RestoreResult
+mux_operate m a b v l p c = elim (mux_restore m a b v l) [
+    None ↦ None
+  | Some r ↦ Some (apply_partner r p c)
+]

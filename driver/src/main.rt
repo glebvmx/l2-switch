@@ -230,7 +230,8 @@ enum Command<'a> {
     LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
     LacpTransmit(lacp::TxClock, lacp::Lacpdu, bool, bool, bool),
     LacpSelect(lacp::Candidate, Vec<lacp::Aggregator>),
-    LacpMux(lacp::Mux, lacp::Assignment, bool, bool, Option<lacp::Attachment>, Option<lacp::Restore>),
+    LacpMux(lacp::Mux, lacp::Assignment, bool, bool, Option<lacp::Attachment>,
+        Option<lacp::Restore>, Option<(u8, bool)>),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -478,7 +479,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             }
             Command::LacpSelect(port, rows)
         }
-        53 | 54 => {
+        53 | 54 | 55 => {
             let assignment = lacp::Assignment {
                 id: short(&mut input)?,
                 selection: lacp_selection(&mut input)?,
@@ -495,7 +496,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             };
             let begin = flag(&mut input)?;
             let revertive = flag(&mut input)?;
-            let restore = if opcode == 54 {
+            let restore = if opcode != 53 {
                 Some(lacp::Restore {
                     operational: flag(&mut input)?,
                     interval: short(&mut input)?,
@@ -506,7 +507,10 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             let confirmation = if opcode == 53 && flag(&mut input)? {
                 Some(lacp::Attachment { id: short(&mut input)?, attempt: word(&mut input)? })
             } else { None };
-            Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore)
+            let partner = if opcode == 55 {
+                Some((byte(&mut input)?, flag(&mut input)?))
+            } else { None };
+            Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore, partner)
         }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
@@ -1476,10 +1480,15 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             }
             return Some((state, out));
         }
-        Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore) => {
+        Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore, partner) => {
             let mut eligible = None;
             let result = if let Some(link) = restore {
-                if let Some(r) = lacp::mux_restore(mux, assignment, begin, revertive, link) {
+                let recovery = if let Some((flags, coupled)) = partner {
+                    lacp::mux_operate(mux, assignment, begin, revertive, link, flags, coupled)
+                } else {
+                    lacp::mux_restore(mux, assignment, begin, revertive, link)
+                };
+                if let Some(r) = recovery {
                     eligible = Some(r.eligible);
                     Some(r.binding)
                 } else { None }

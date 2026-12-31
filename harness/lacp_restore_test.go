@@ -39,7 +39,8 @@ func checkLACPRestore(t *testing.T, c *Client, state Response, choice [4]byte, o
 	expired := on
 	expired[11] = 1
 	wait := reply(request(again, 0, 1, 3, 3, 0), 0, 1, expired, 0)
-	reply(request(wait, 0, 1, 3, 0, 1), 0, 1, on, 1)
+	released := reply(request(wait, 0, 1, 3, 0, 1), 0, 1, on, 1)
+	checkLACPOperation(t, c, state, choice, released)
 	reply(request(down, 1, 1, 3, 3, 0), 0, 1, on, 1)
 
 	count := 0

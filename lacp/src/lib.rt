@@ -651,3 +651,24 @@ pub fn mux_restore(m: Mux, a: Assignment, begin: bool, revertive: bool, link: Re
     let eligible = link.operational && binding.next.wtr_while == 0 && !binding.next.wtr_waiting;
     Some(RestoreResult { binding, eligible })
 }
+
+/// Use the current operational Partner state from Receive, never raw wire flags.
+/// The controller applies the resulting Actor permissions to this binding.
+pub fn mux_operate(m: Mux, a: Assignment, begin: bool, revertive: bool, link: Restore,
+    partner_state: u8, coupled: bool) -> Option<RestoreResult>
+    ensures { result ≡ specs.mux_operate m a begin revertive link partner_state coupled }
+{
+    let mut r = mux_restore(m, a, begin, revertive, link)?;
+    if !r.eligible { return Some(r); }
+    let partner = read_flags(partner_state);
+    let mut actor = read_flags(r.binding.next.actor_state);
+    actor.synchronization = true;
+    actor.collecting = partner.synchronization;
+    actor.distributing = actor.collecting && (coupled || partner.collecting);
+    let state = encode_flags(actor);
+    if state != r.binding.next.actor_state {
+        r.binding.next.ntt = true;
+        r.binding.next.actor_state = state;
+    }
+    Some(r)
+}
