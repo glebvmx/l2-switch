@@ -324,6 +324,16 @@ Events in the same sample combine by union. A running `tc_while` keeps its post-
 
 Initialize `was_active` to false for a new port. Carry the returned `active` bit and timer for the same port and generation. When evaluating multiple ports, use the same starting snapshot and elapsed interval for all queries, then update each target timer in the once-advanced snapshot. The controller supplies trusted edge status and fresh, single-use receipt and propagation events. A TC bit in stored priority information does not count as a receipt. The controller must invalidate stale events and associate local propagation with a different source port. This step does not select flush targets, clear the FDB, process legacy TCN or acknowledgments, or send BPDUs.
 
+## Confirmed topology changes
+
+Start a new bridge configuration with `rstp::begin_tc(bridge)`. It records all ports as initially inactive. Use `rstp::confirm_tc(history, rows, seconds, pending, sample, hello)` for [phase confirmation](#port-phase-confirmation) with local [rapid topology change detection](#topology-change-signals). The caller must use rapid non-edge commands and a stable mapping of full Port IDs for this history. Start a fresh history when replacing the bridge configuration or reusing IDs. Keep the same history across command generations and role changes within the configuration.
+
+The result contains the phase result, the next history and an optional signal. Supply the returned rows, pending command and history to the next poll. A new command replaces the pending value only. Hello Time uses BPDU units and must be at least 256. Invalid inputs return outer `None`. A pending, cancelled or already closed command gives no signal and preserves history. Timers still advance over the interval once.
+
+On confirmation the model sets the target’s activity from its observed forwarding state and elected role. It writes the target’s `tc_while` alongside the confirmed delay. A confirmed inactive port clears its countdown and permits a later entry. A confirmed active port produces detection, propagation and a new information request only on entry. For example, with Hello Time 512, entry starts an idle timer at 768. A new command confirming Forwarding three seconds later leaves zero ticks and produces no second event.
+
+This path handles local events only. The controller supplies accurate observations and fresh generations, serializes updates and retains history. Receipt and propagation from other ports, scheduling, frame transmission and FDB mutation are separate operations.
+
 ## Topology change targets
 
 `rstp::tc_targets(bridge, rows, seconds, source, inputs)` returns a propagation and FDB flush mask for **one** full source Port ID. Supply one `TcInput` per timed row in the same order, including edge and disabled ports. The function expires stored messages and reselects roles once. Every sample must satisfy the [single-port checks](#topology-change-signals) against that result. A missing source, an extra or missing sample, an ID or role mismatch or any invalid sample rejects the whole request.

@@ -47,6 +47,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 27 | proposing port, length 2, transmitted frame, list of (current proposing port, capture epoch 8, length 2, capture) | Check Agreement receipt on the proposing side |
 | 28 | fields of opcode 13, optional (proposing port, length 2, transmitted frame), Agreement input, length 2, capture | Check receipt and request a phase on the same snapshot |
 | 29 | fields of opcode 28, command generation 8, list of (seconds 4, current generation 8, reported generation 8, observation) | Confirm the requested phase across controller samples |
+| 30 | fields of opcode 13, Hello Time 2, list of (optional (command generation 8, Agreement input), seconds 4, current generation 8, reported generation 8, observation) | Track local topology changes across phase confirmations |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -305,3 +306,19 @@ confirmation or cancellation. The final vector, roles and timed rows include
 all elapsed intervals and any confirmed delay update. With zero samples the
 reply is identical to opcode 28. Invalid timer steps return only the negative
 header. Malformed envelopes return byte 2. Bridge state is unchanged.
+
+Opcode 30 follows [local topology changes](../DESIGN.md#confirmed-topology-changes)
+through 1–256 samples. Start with no active ports or pending command and apply
+the initial opcode 13 interval once. A present command replaces the pending
+command using opcode 28's Agreement input in rapid mode with zero elapsed
+time, no outstanding Proposal and an empty capture. An absent command keeps
+the preceding pending value. Each sample then advances the given interval and
+checks the report as in opcode 29.
+
+After a positive header each sample returns a command-pending flag and an
+optional opcode 15 signal (presence flag, active, detected, propagate, newInfo
+and tcWhile). The signal is present exactly on confirmation, including confirmed
+inactive states. The final vector, roles and timed rows follow the last sample.
+A bad snapshot, invalid command, non-rapid command or Hello Time below 256
+returns only the negative header. Malformed envelopes return byte 2. The trace
+has private history and leaves the persistent bridge unchanged.

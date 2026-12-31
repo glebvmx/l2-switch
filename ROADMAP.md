@@ -31,6 +31,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Agreement receipt](PROOFS.md#agreement-receipt) binds a reply to one outstanding Designated Proposal. A role change closes it. Queued replies from earlier exchanges leave a newer Proposal intact.
   - [Agreement and port transition](PROOFS.md#agreement-and-port-transition) use one timer snapshot and election. A stale or cancelled exchange gives the ordinary transition without Agreement.
   - [Port phase confirmation](PROOFS.md#port-phase-confirmation) tracks one command across samples. Only a matching confirmation can apply the requested delay. A role or generation change closes the command.
-  - Next, feed confirmed transitions into topology change detection. Track the previous confirmed state per port and prevent duplicate events on delayed or repeated reports. Study network-wide loop freedom independently.
+  - [Confirmed topology changes](PROOFS.md#confirmed-topology-changes) carry activity by full Port ID across commands. Only confirmed entry generates a local event. Replays and stale reports leave history intact.
+  - Next, bind a locally detected change to its propagation and FDB flush targets on the same confirmed snapshot. Exclude the source and avoid replaying an earlier event. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

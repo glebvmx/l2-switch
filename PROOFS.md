@@ -318,6 +318,19 @@ The [AnTT theorems](rstp/specs/TopologyChange.antt) cover one [rapid signalling 
 
 The [driver test](harness/topology_change_test.go) checks 2,560 combinations of five roles and nine binary inputs, a sequence with feedback, simultaneous expiry, malformed requests and port limits. The controller supplies the previous active bit, current observations, edge status, event provenance and Hello Time. There is no proof of freshness, delivery or convergence.
 
+## Confirmed topology changes
+
+[AnTT proofs](rstp/specs/ConfirmedTc.antt) connect [local detection](DESIGN.md#confirmed-topology-changes) with the result of [phase confirmation](#port-phase-confirmation).
+
+| Property | Checked result |
+|---|---|
+| Confirmation boundary | `quiet` carries the complete unconfirmed result and history without a signal. `source` requires a confirmed step for every signal. `available` and `commit` recover the target after the delay write and give the exact result for a valid Hello Time. |
+| Port history | `initial` starts inactive. `history` and `detection` store the latest activity under the full Port ID and preserve membership for every other ID. |
+| Single event | `detection` equates detection with entry, and local propagation and new information with detection. `steady` excludes a repeated event even at zero remaining time. |
+| Timer | `timer` preserves the election and every other row. The single replacement changes only the target TC timer in the confirmed snapshot. |
+
+The [opcode 30 tests](harness/confirmed_tc_test.go) compare a Go map of confirmed activity, all signal fields and the final timed snapshot for 1,024 two-port traces. They also cover stale reports, expiry, replay, role changes, invalid inputs and a 256-sample run. The guarantee assumes a single history per bridge configuration, rapid non-edge commands and the controller obligations of phase confirmation. It excludes external TC events, delivery and FDB updates.
+
 ## RSTP topology change targets
 
 The [AnTT proofs](rstp/specs/Targets.antt) cover [one source and a full port snapshot](DESIGN.md#topology-change-targets).
