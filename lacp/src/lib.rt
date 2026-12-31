@@ -171,3 +171,38 @@ pub fn record_pdu(local: Info, p: Lacpdu) -> Recorded
         timeout_seconds: if ours.short_timeout { 3 } else { 90 },
     }
 }
+
+#[derive(Clone, Copy)]
+pub struct Receive {
+    pub snapshot: Recorded,
+    /// Seconds left at the sampling instant, after elapsed time.
+    pub remaining: u8,
+}
+
+/// One evaluation on an operational port in Current. A decoded arrival
+/// takes precedence over both timeout and simultaneous passive activity.
+pub fn step_current(s: Receive, arrival: Option<Lacpdu>) -> Option<Receive>
+    ensures { result ≡ specs.step_current s arrival }
+{
+    let mut next = s.snapshot;
+    let mut ours = read_flags(next.actor.state);
+    let mut peer = read_flags(next.partner.state);
+    let timeout = if ours.short_timeout { 3u8 } else { 90u8 };
+    if next.partner_version != 1 || ours.expired || ours.defaulted
+        || next.timeout_seconds != timeout || s.remaining > timeout {
+        return None;
+    }
+    if let Some(p) = arrival {
+        let snapshot = record_pdu(next.actor, p);
+        return Some(Receive { snapshot, remaining: snapshot.timeout_seconds });
+    }
+    if s.remaining == 0 || (!ours.active && !peer.active) {
+        ours.expired = true;
+        peer.synchronization = false;
+        peer.short_timeout = true;
+        next.actor.state = encode_flags(ours);
+        next.partner.state = encode_flags(peer);
+        return Some(Receive { snapshot: next, remaining: 3 });
+    }
+    Some(s)
+}

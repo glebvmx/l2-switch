@@ -224,6 +224,7 @@ enum Command<'a> {
     InspectRstp(&'a [u8]),
     InspectLacp(&'a [u8], bool),
     LacpReceive(lacp::Info, &'a [u8], bool),
+    LacpCurrent(lacp::Receive, &'a [u8]),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -232,6 +233,16 @@ enum Command<'a> {
     SelectRoles(u64, Vec<(bool, Advertisement<'a>)>),
     Synchronize(u64, Vec<(bool, Advertisement<'a>)>, u16, Vec<rstp::Observed>),
     TickRstp(u64, u32, Vec<(bool, Advertisement<'a>, rstp::Timers)>, TimerQuery<'a>),
+}
+
+fn lacp_info(input: &mut &[u8]) -> Option<lacp::Info> {
+    Some(lacp::Info {
+        system: wide(input)?,
+        key: short(input)?,
+        port_priority: short(input)?,
+        port: short(input)?,
+        state: byte(input)?,
+    })
 }
 
 fn frame<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
@@ -399,15 +410,16 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             }
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
-        42 | 43 => {
-            let local = lacp::Info {
-                system: wide(&mut input)?,
-                key: short(&mut input)?,
-                port_priority: short(&mut input)?,
-                port: short(&mut input)?,
-                state: byte(&mut input)?,
+        42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
+        44 => {
+            let snapshot = lacp::Recorded {
+                actor: lacp_info(&mut input)?,
+                partner: lacp_info(&mut input)?,
+                partner_version: byte(&mut input)?,
+                timeout_seconds: byte(&mut input)?,
             };
-            Command::LacpReceive(local, frame(&mut input)?, opcode == 43)
+            let s = lacp::Receive { snapshot, remaining: byte(&mut input)? };
+            Command::LacpCurrent(s, frame(&mut input)?)
         }
         35 => {
             let vid = short(&mut input)?;
@@ -642,6 +654,18 @@ fn inspect_rstp(state: &State, bytes: &[u8]) -> Option<Vec<u8>> {
     }
     out.extend_from_bytes(&encoded);
     Some(out)
+}
+
+fn report_lacp(out: &mut Vec<u8>, result: lacp::Recorded) {
+    for info in [result.actor, result.partner] {
+        out.extend_from_bytes(&info.system.to_be_bytes());
+        out.extend_from_bytes(&info.key.to_be_bytes());
+        out.extend_from_bytes(&info.port_priority.to_be_bytes());
+        out.extend_from_bytes(&info.port.to_be_bytes());
+        out.push(info.state);
+    }
+    out.push(result.partner_version);
+    out.push(result.timeout_seconds);
 }
 
 fn inspect_lacp(state: &State, bytes: &[u8], flags_only: bool) -> Vec<u8> {
@@ -1272,22 +1296,22 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             let mut out = header(&state, pdu.is_some(), 0);
             if let Some(p) = pdu {
                 if record {
-                    let result = lacp::record_pdu(local, p);
-                    for info in [result.actor, result.partner] {
-                        out.extend_from_bytes(&info.system.to_be_bytes());
-                        out.extend_from_bytes(&info.key.to_be_bytes());
-                        out.extend_from_bytes(&info.port_priority.to_be_bytes());
-                        out.extend_from_bytes(&info.port.to_be_bytes());
-                        out.push(info.state);
-                    }
-                    out.push(result.partner_version);
-                    out.push(result.timeout_seconds);
+                    report_lacp(&mut out, lacp::record_pdu(local, p));
                 } else {
                     let result = lacp::check_partner(local, p);
                     out.push(if result.matches { 1 } else { 0 });
                     out.push(if result.maintained { 1 } else { 0 });
                     out.push(if result.synchronization { 1 } else { 0 });
                 }
+            }
+            return Some((state, out));
+        }
+        Command::LacpCurrent(s, bytes) => {
+            let result = lacp::step_current(s, lacp::decode(bytes));
+            let mut out = header(&state, result.is_some(), 0);
+            if let Some(next) = result {
+                report_lacp(&mut out, next.snapshot);
+                out.push(next.remaining);
             }
             return Some((state, out));
         }

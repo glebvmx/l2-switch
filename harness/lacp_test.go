@@ -69,6 +69,7 @@ func checkLACP(t *testing.T, c *Client, state Response) {
 	checkLACPFlags(t, c, state)
 	checkLACPPartner(t, c, state)
 	checkLACPRecord(t, c, state)
+	checkLACPCurrent(t, c, state)
 }
 
 func checkLACPFlags(t *testing.T, c *Client, state Response) {

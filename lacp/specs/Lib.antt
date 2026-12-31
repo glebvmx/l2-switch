@@ -3,9 +3,10 @@ pub mod Roundtrip
 pub mod StateBits
 pub mod Partner
 pub mod RecordPdu
+pub mod Current
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
-from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
+from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -107,3 +108,54 @@ record_pdu local p = record {
     partner_version = 1;
     timeout_seconds = cond (read_flags local.state).short_timeout 3 90;
 }
+
+abbrev pub valid_current : Receive → Bool
+valid_current s =
+    let r = s.snapshot in
+    let a = read_flags r.actor.state in
+    let timeout = cond a.short_timeout 3 90 in
+    eqb r.partner_version 1 && not a.expired && not a.defaulted &&
+    eqb r.timeout_seconds timeout && leb s.remaining timeout
+
+abbrev pub expires : Receive → Bool
+expires s = eqb s.remaining 0 ||
+    (not (read_flags s.snapshot.actor.state).active && not (read_flags s.snapshot.partner.state).active)
+
+abbrev pub expired_actor : Flags → Flags
+expired_actor f = record {
+    active = f.active; short_timeout = f.short_timeout; aggregation = f.aggregation;
+    synchronization = f.synchronization; collecting = f.collecting; distributing = f.distributing;
+    defaulted = f.defaulted; expired = true;
+}
+
+abbrev pub expired_partner : Flags → Flags
+expired_partner f = record {
+    active = f.active; short_timeout = true; aggregation = f.aggregation;
+    synchronization = false; collecting = f.collecting; distributing = f.distributing;
+    defaulted = f.defaulted; expired = f.expired;
+}
+
+abbrev pub expire : Receive → Receive
+expire s =
+    let r = s.snapshot in
+    record {
+        snapshot = record {
+            actor = with_flags r.actor (expired_actor (read_flags r.actor.state));
+            partner = with_flags r.partner (expired_partner (read_flags r.partner.state));
+            partner_version = r.partner_version;
+            timeout_seconds = r.timeout_seconds;
+        };
+        remaining = 3;
+    }
+
+abbrev pub refresh : Receive → Lacpdu → Receive
+refresh s p =
+    let r = record_pdu s.snapshot.actor p in
+    record { snapshot = r; remaining = r.timeout_seconds; }
+
+abbrev advance : Receive → Option Lacpdu → Receive
+advance s None = cond (expires s) (expire s) s
+advance s (Some p) = refresh s p
+
+abbrev pub step_current : Receive → Option Lacpdu → Option Receive
+step_current s p = cond (valid_current s) (Some (advance s p)) None

@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use false, true, None, Some, Option, ◌≡◌
+from Rattle.lacp.types use Receive, Lacpdu
+from Rattle.lacp.specs use read_flags, step_current, valid_current, expires, expire, refresh, expired_actor, expired_partner
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from Rattle.lacp.specs.RecordPdu use SamePort
+from std.Path use refl
+
+pub rejected : (s : Receive) (p : Option Lacpdu) → valid_current s ≡ false → step_current s p ≡ None
+rejected s p bad = rw bad refl
+
+pub arrival : (s : Receive) (p : Lacpdu) → valid_current s ≡ true → step_current s (Some p) ≡ Some (refresh s p)
+arrival s p ok = rw ok refl
+
+pub timeout : (s : Receive) → valid_current s ≡ true → s.remaining ≡ 0 → step_current s None ≡ Some (expire s)
+timeout s ok zero-time =
+    let due : expires s ≡ true = grind_qf only zero-time in
+    rw (ok, due) refl
+
+pub passive : (s : Receive) → valid_current s ≡ true →
+    (read_flags s.snapshot.actor.state).active ≡ false → (read_flags s.snapshot.partner.state).active ≡ false →
+    step_current s None ≡ Some (expire s)
+passive s ok a b =
+    let due : expires s ≡ true = grind_qf only (a, b) in
+    rw (ok, due) refl
+
+pub unchanged : (s : Receive) → valid_current s ≡ true → expires s ≡ false → step_current s None ≡ Some s
+unchanged s ok pending = rw (ok, pending) refl
+
+pub preserved : (s : Receive) →
+    SamePort (expire s).snapshot.actor s.snapshot.actor × SamePort (expire s).snapshot.partner s.snapshot.partner ×
+    ((expire s).snapshot.partner_version ≡ s.snapshot.partner_version) ×
+    ((expire s).snapshot.timeout_seconds ≡ s.snapshot.timeout_seconds) × ((expire s).remaining ≡ 3)
+preserved s = ((refl, refl, refl, refl), (refl, refl, refl, refl), refl, refl, refl)
+
+pub actor : (s : Receive) →
+    read_flags (expire s).snapshot.actor.state ≡ expired_actor (read_flags s.snapshot.actor.state)
+actor s = (flags-roundtrip (expired_actor (read_flags s.snapshot.actor.state))).1
+
+pub partner : (s : Receive) →
+    read_flags (expire s).snapshot.partner.state ≡ expired_partner (read_flags s.snapshot.partner.state)
+partner s = (flags-roundtrip (expired_partner (read_flags s.snapshot.partner.state))).1
