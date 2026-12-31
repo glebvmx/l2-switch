@@ -38,6 +38,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Ordered flush commands](PROOFS.md#ordered-flush-commands) recheck the generation and link snapshot, then allocate a contiguous sequence range for the entire plan before dispatch.
   - [Combined FDB effect](PROOFS.md#combined-fdb-effect) covers all VLANs. Ordered flushes remove exactly the entries on selected ports. Replaying an original command preserves entries learned later.
   - [Static forwarding graph](PROOFS.md#static-forwarding-graph) checks a supplied one-VLAN snapshot for cycles. Each active wire counts separately, including parallel links.
-  - Next, derive active wires from paired bridge ports in one coherent snapshot. Check VLAN membership and forwarding at both ends, exclude hairpin forwarding and reject ambiguous wiring. Study transitions between snapshots separately.
+  - [Port graph projection](PROOFS.md#port-graph-projection) derives active wires from paired bridge ports for one VLAN and observation round. It checks both endpoints and rejects ambiguous wiring and hairpin ports.
+  - Next, check transitions between two snapshots of the same wiring. Account for intermediate port states when one end changes before the other. Two acyclic snapshots alone do not rule out a transient cycle.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

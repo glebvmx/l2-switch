@@ -409,6 +409,16 @@ The [stream test](harness/flush_effect_test.go) checks exact snapshots after eac
 
 The [Go test](harness/forest_test.go) compares opcode 35 with depth-first search on all 1,024 simple graphs on five vertices and 729 four-vertex graphs with up to two wires per pair. It repeats each case with reordered and reversed wires and checks the 4,096-wire boundary. The proof assumes an externally supplied graph. It does not establish its correspondence to live port states, packet delivery or safety during topology changes.
 
+## Port graph projection
+
+The [AnTT module](topology/specs/Projection.antt) verifies the [projection](DESIGN.md#port-graph-projection) from configuration and STP data into the wire list.
+
+- `forwarding` traces an active status to matching positions and port IDs in the configuration and link snapshot. It requires administrative enablement, forwarding mode, an unblocked link and VLAN membership.
+- `checked` recovers the VID range, coherent views, valid wiring and exact ordered filter. `both` and `eligible` connect selection in both directions to two active, non-hairpin endpoints with compatible tagging.
+- `sound` and `complete` relate input cable positions and selected output wires. The filter retains separate occurrences of parallel links.
+
+[Driver tests](harness/port_graph_test.go) cover 576 endpoint combinations, cyclic and blocked topologies, duplicate endpoints, missing links, stale local counters, mixed stamps and malformed records. The controller remains responsible for remote freshness, correct physical wiring and completeness. The proof covers one snapshot.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

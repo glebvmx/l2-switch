@@ -29,6 +29,7 @@ The test interface carries bounded records between a Go harness and a Rattler pr
 | [policy](policy/src/lib.rt) | Per-direction first match with optional delegation to the published ACL library |
 | [fdb](fdb/src/lib.rt) | Ordered entries for snapshots and a private, verified index for lookup. A successful update removes the previous key and appends the fresh record |
 | [bridge](bridge/src/lib.rt) | Own all mutable state. `init` and `step` are the core API |
+| [topology](topology/src/lib.rt) | Project paired bridge configurations and link snapshots into the RSTP graph |
 | [driver](driver/PROTOCOL.md), [harness](harness/api.go) | Framed test transport and Go client |
 | [sim](sim/trace_test.go), [integration](integration/bridge_linux_test.go) | Independent Go oracle and TAP backend with a Linux bridge reference inside QEMU |
 
@@ -391,6 +392,16 @@ Call `rstp::forwarding_forest(vid, wires)` for a single fixed VLAN (1–4094). S
 Each bridge initially represents its own component. For each wire, replay the prior component renamings on both endpoints. Equal representatives mean that this wire closes a cycle. Otherwise append a renaming from the first representative to the second. The scan uses linear space and quadratic time in the number of wires. It accepts disconnected forests and the empty graph.
 
 For example, links A–B and B–C pass. Adding C–A fails. Adding a second A–B wire also fails, even if written B–A. A wire back to the same bridge fails on its own. An accepted graph certifies only the supplied snapshot. The caller is responsible for mapping port states to wires. This check neither activates ports nor predicts what happens during reconfiguration.
+
+## Port graph projection
+
+Use `topology::capture` once per bridge with its ID, a shared observation stamp, VID and the generation, sequence, configuration and links of one immutable bridge state. Each bridge needs an accepted configuration and a full STP snapshot in configuration order. Generations and sequence numbers are local to a bridge. The controller supplies current remote data and the complete list of physical cables. It must discard the round if a participating state changes during collection.
+
+Pass those views and cables to `topology::project`. The bridge IDs must be unique and every view must match the requested stamp and VLAN. Each cable end identifies a bridge and a configured port. Unknown ports, repeated endpoints and hairpin on any wired port invalidate the whole request, including inactive cables. Different ports may connect the same two bridges.
+
+A port contributes only when enabled, unblocked, forwarding and a member of the VLAN. Both ends must qualify. Two qualifying ports must agree on tagging. Access sends untagged traffic and trunk sends tagged traffic, so an active mixed pair falls outside this bidirectional model and invalidates the request. The model assumes consistent VLAN classification across the network and excludes VLAN translation. ACLs, isolation and learned destinations can further restrict delivery.
+
+Pass the returned wires to [the static graph check](#static-forwarding-graph). A valid projection may contain a cycle. For example, two forwarding trunk cables between the same bridges yield two wires. Blocking a single endpoint of one cable leaves just one wire. The check is read-only and does not cover transitions between snapshots.
 
 ## FDB representation after v0.1.0
 

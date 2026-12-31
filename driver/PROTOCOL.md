@@ -53,6 +53,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 33 | fields of opcode 32, configuration generation 8, list of (RSTP Port ID 2, bridge port ID 2) | Plan FDB flushes against the current bridge configuration |
 | 34 | configuration generation 8, list of bridge port IDs (2 each) | Prepare ordered FlushPort commands for one plan |
 | 35 | VID 2, list of (bridge ID 8, bridge ID 8) | Check a fixed VLAN forwarding graph for cycles |
+| 36 | VID 2, stamp 8, local bridge ID 8, expected generation 8, expected sequence 8, list of remote bridges, list of cables | Derive and check the graph from port snapshots |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -378,3 +379,18 @@ Its endpoints are unordered. Separate records for the same pair represent
 parallel links. The reply contains only the normal header with zero outputs.
 Acceptance requires VID 1–4094 and an acyclic graph. A malformed record or
 more than 4096 wires returns byte 2.
+
+Opcode 36 applies [port graph projection](../DESIGN.md#port-graph-projection).
+The local configuration and links come from the persistent bridge. The
+expected generation and sequence must match its current counters.
+
+- A remote bridge carries bridge ID 8, stamp 8, generation 8, sequence 8,
+  capacity 4, TTL 8, list of ports and list of links. Use the same records
+  as opcodes 1 and 3. Remote counters must be nonzero. The controller
+  supplies their freshness and one common stamp across all bridges.
+- A cable carries two endpoints, each a bridge ID 8 and port ID 2.
+
+A valid request returns the positive header with zero outputs, an acyclic
+flag and a list of active wires in opcode 35 format, in cable order.
+A cycle clears the flag. An invalid snapshot or wiring returns only the
+negative header. Malformed requests return byte 2. The bridge is unchanged.
