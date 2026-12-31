@@ -37,6 +37,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [FDB flush planning](PROOFS.md#fdb-flush-planning) maps the confirmed target mask to configured bridge ports. A stale generation, missing port or duplicate binding invalidates the entire plan.
   - [Ordered flush commands](PROOFS.md#ordered-flush-commands) recheck the generation and link snapshot, then allocate a contiguous sequence range for the entire plan before dispatch.
   - [Combined FDB effect](PROOFS.md#combined-fdb-effect) covers all VLANs. Ordered flushes remove exactly the entries on selected ports. Replaying an original command preserves entries learned later.
-  - Next, study network-wide loop freedom independently. Start with a fixed forwarding snapshot for one VLAN and model parallel links explicitly. Treat changes between snapshots separately.
+  - [Static forwarding graph](PROOFS.md#static-forwarding-graph) checks a supplied one-VLAN snapshot for cycles. Each active wire counts separately, including parallel links.
+  - Next, derive active wires from paired bridge ports in one coherent snapshot. Check VLAN membership and forwarding at both ends, exclude hairpin forwarding and reject ambiguous wiring. Study transitions between snapshots separately.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

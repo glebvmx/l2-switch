@@ -384,6 +384,14 @@ After all [ordered commands](#ordered-flush-commands) complete without interveni
 
 After completion, each original command is stale even if the bridge has learned the same key again. Its sequence has already been consumed or the configuration generation has changed. This guarantee applies to the original command bytes within one bridge lifetime. Discard commands across a reset.
 
+## Static forwarding graph
+
+Call `rstp::forwarding_forest(vid, wires)` for a single fixed VLAN (1–4094). Supply the complete undirected graph of active inter-bridge links for that VLAN. Give each bridge a distinct 64-bit identifier and include each physical wire once, in either direction. Omit blocked links. The model assumes point-to-point links, consistent VLAN classification, no hairpin forwarding and no changes during the snapshot. Isolated bridges need no records.
+
+Each bridge initially represents its own component. For each wire, replay the prior component renamings on both endpoints. Equal representatives mean that this wire closes a cycle. Otherwise append a renaming from the first representative to the second. The scan uses linear space and quadratic time in the number of wires. It accepts disconnected forests and the empty graph.
+
+For example, links A–B and B–C pass. Adding C–A fails. Adding a second A–B wire also fails, even if written B–A. A wire back to the same bridge fails on its own. An accepted graph certifies only the supplied snapshot. The caller is responsible for mapping port states to wires. This check neither activates ports nor predicts what happens during reconfiguration.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

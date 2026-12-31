@@ -400,6 +400,15 @@ The [driver tests](harness/confirmed_targets_test.go) cover 3,072 masks across f
 
 The [stream test](harness/flush_effect_test.go) checks exact snapshots after each command, with two VLANs, moves into and out of the selected ports and the same MAC on different VLANs. It retries the original commands out of order after relearning and again with a new generation and a lower sequence.
 
+## Static forwarding graph
+
+[AnTT proofs](rstp/specs/Forest.antt) relate the [Rattle scan](DESIGN.md#static-forwarding-graph) to an independent cut condition. For every wire in input order, there must be a labelling that assigns equal labels to the endpoints of every earlier wire and different labels to the new endpoints.
+
+- `checked` constructs these labels for every accepted input and establishes the VLAN range. `accepted` proves the converse for valid VLANs.
+- `cycle` rejects any wire whose endpoints are connected by a walk through earlier wires. Each hop identifies a wire position and a direction. A self-loop needs zero hops and a parallel pair needs one. In any cycle the last listed wire has such a walk.
+
+The [Go test](harness/forest_test.go) compares opcode 35 with depth-first search on all 1,024 simple graphs on five vertices and 729 four-vertex graphs with up to two wires per pair. It repeats each case with reordered and reversed wires and checks the 4,096-wire boundary. The proof assumes an externally supplied graph. It does not establish its correspondence to live port states, packet delivery or safety during topology changes.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

@@ -52,6 +52,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 32 | fields of opcode 31 | Apply a local TC to the selected recipient timers |
 | 33 | fields of opcode 32, configuration generation 8, list of (RSTP Port ID 2, bridge port ID 2) | Plan FDB flushes against the current bridge configuration |
 | 34 | configuration generation 8, list of bridge port IDs (2 each) | Prepare ordered FlushPort commands for one plan |
+| 35 | VID 2, list of (bridge ID 8, bridge ID 8) | Check a fixed VLAN forwarding graph for cycles |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -370,3 +371,10 @@ count zero. A stale or zero generation, more than 255 IDs, duplicate or
 unknown IDs, missing links for a nonempty plan or insufficient sequence
 space returns only the negative header. Malformed requests, including
 counts above 256, return byte 2.
+
+Opcode 35 inspects a [static forwarding graph](../DESIGN.md#static-forwarding-graph)
+without changing the persistent bridge. Include every active wire once.
+Its endpoints are unordered. Separate records for the same pair represent
+parallel links. The reply contains only the normal header with zero outputs.
+Acceptance requires VID 1–4094 and an acyclic graph. A malformed record or
+more than 4096 wires returns byte 2.
