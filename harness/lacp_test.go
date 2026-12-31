@@ -66,4 +66,38 @@ func checkLACP(t *testing.T, c *Client, state Response) {
 		check(packet[:])
 	}
 	t.Logf("LACP v1 checked %d truncations, two oversized payloads and %d single-byte cases", len(packet), sweeps)
+	checkLACPFlags(t, c, state)
+}
+
+func checkLACPFlags(t *testing.T, c *Client, state Response) {
+	t.Helper()
+	var request [3 + 110]byte
+	request[0], request[2] = 41, 110
+	p := request[3:]
+	p[0], p[1] = 1, 1
+	p[2], p[3], p[22], p[23], p[42], p[43] = 1, 20, 2, 20, 3, 16
+	pairs := 0
+	for actor := range 256 {
+		for partner := range 256 {
+			p[18], p[38] = byte(actor), byte(partner)
+			want := rstpHeader(state, true)
+			for _, value := range []int{actor, partner} {
+				for bit := range 8 {
+					want.flag(value&(1<<bit) != 0)
+				}
+				want.octet(byte(value))
+			}
+			checkRSTPReply(t, c, request[:], want.buf)
+			pairs++
+		}
+	}
+	// A short record is malformed. A complete record with an unsupported
+	// version or payload size must return only a negative header.
+	checkRSTPReply(t, c, request[:len(request)-1], []byte{2})
+	reject := rstpHeader(state, false)
+	p[1] = 2
+	checkRSTPReply(t, c, request[:], reject.buf)
+	p[1], request[2] = 1, 109
+	checkRSTPReply(t, c, request[:len(request)-1], reject.buf)
+	t.Logf("LACP flags checked %d Actor and Partner state pairs and three invalid requests", pairs)
 }

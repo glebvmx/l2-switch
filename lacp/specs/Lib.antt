@@ -1,8 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Roundtrip
+pub mod StateBits
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, length, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌
-from Rattle.lacp.types use Info, Lacpdu
+    Bool, List, None, Option, Some, [], cond, eqb, length, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
+from Rattle.lacp.types use Flags, Info, Lacpdu
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -39,3 +40,23 @@ abbrev pub wire : Lacpdu → List ℕ
 wire p = [ 1, 1 ] ++ block 1 p.actor ++ block 2 p.partner ++
     [ 3, 16 ] ++ big_endian 2 p.collector_delay ++ ten ++ [ 0, 0 ] ++
     [ 0, 0 ] ++ ten ++ ten ++ ten ++ ten ++ ten
+
+abbrev pub read_flags : ℕ → Flags
+read_flags n = record {
+    active = eqb (n % 2) 1;
+    short_timeout = eqb (n / 2 % 2) 1;
+    aggregation = eqb (n / 4 % 2) 1;
+    synchronization = eqb (n / 8 % 2) 1;
+    collecting = eqb (n / 16 % 2) 1;
+    distributing = eqb (n / 32 % 2) 1;
+    defaulted = eqb (n / 64 % 2) 1;
+    expired = eqb (n / 128 % 2) 1;
+}
+
+abbrev pub bit : Bool → ℕ
+bit b = cond b 1 0
+
+abbrev pub encode_flags : Flags → ℕ
+encode_flags f = bit f.active + 2 * bit f.short_timeout + 4 * bit f.aggregation
+    + 8 * bit f.synchronization + 16 * bit f.collecting + 32 * bit f.distributing
+    + 64 * bit f.defaulted + 128 * bit f.expired

@@ -69,3 +69,47 @@ pub fn encode(p: Lacpdu) -> [u8; 110]
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]
 }
+
+/// The same bit positions apply to Actor_State and Partner_State.
+/// Preserve every combination independently of protocol state.
+#[derive(Clone, Copy)]
+pub struct Flags {
+    pub active: bool,
+    pub short_timeout: bool,
+    pub aggregation: bool,
+    pub synchronization: bool,
+    pub collecting: bool,
+    pub distributing: bool,
+    pub defaulted: bool,
+    pub expired: bool,
+}
+
+pub fn read_flags(n: u8) -> Flags
+    ensures { result ≡ specs.read_flags n }
+{
+    Flags {
+        active: n % 2 == 1,
+        short_timeout: n / 2 % 2 == 1,
+        aggregation: n / 4 % 2 == 1,
+        synchronization: n / 8 % 2 == 1,
+        collecting: n / 16 % 2 == 1,
+        distributing: n / 32 % 2 == 1,
+        defaulted: n / 64 % 2 == 1,
+        expired: n / 128 % 2 == 1,
+    }
+}
+
+fn bit(value: bool) -> u8
+    ensures { result ≡ specs.bit value }
+    ensures bound { result < 2 }
+{
+    if value { 1 } else { 0 }
+}
+
+pub fn encode_flags(f: Flags) -> u8
+    ensures { result ≡ specs.encode_flags f }
+{
+    bit(f.active) + 2 * bit(f.short_timeout) + 4 * bit(f.aggregation)
+        + 8 * bit(f.synchronization) + 16 * bit(f.collecting)
+        + 32 * bit(f.distributing) + 64 * bit(f.defaulted) + 128 * bit(f.expired)
+}

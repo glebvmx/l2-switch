@@ -1,0 +1,53 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, eqb, false, true, ℕ, ◌/◌, ◌%◌, ◌<◌, ◌≡◌
+from Rattle.lacp.types use Flags
+from Rattle.lacp.specs use bit, read_flags, encode_flags
+from std.Path use ap, refl, ◌∙◌
+
+bit-limit : (b : Bool) → bit b < 2
+bit-limit false = omega
+bit-limit true = omega
+
+bit-back : (b : Bool) → eqb (bit b) 1 ≡ b
+bit-back false = refl
+bit-back true = refl
+
+pub flags-roundtrip : (f : Flags) → (encode_flags f < 256) × (read_flags (encode_flags f) ≡ f)
+flags-roundtrip f =
+    let a = bit-limit f.active in
+    let b = bit-limit f.short_timeout in
+    let c = bit-limit f.aggregation in
+    let d = bit-limit f.synchronization in
+    let e = bit-limit f.collecting in
+    let g = bit-limit f.distributing in
+    let h = bit-limit f.defaulted in
+    let j = bit-limit f.expired in
+    let n = encode_flags f in
+    let bound : n < 256 = omega in
+    let active : n % 2 ≡ bit f.active = omega in
+    let timeout : n / 2 % 2 ≡ bit f.short_timeout = omega in
+    let aggregate : n / 4 % 2 ≡ bit f.aggregation = omega in
+    let sync : n / 8 % 2 ≡ bit f.synchronization = omega in
+    let collect : n / 16 % 2 ≡ bit f.collecting = omega in
+    let distribute : n / 32 % 2 ≡ bit f.distributing = omega in
+    let defaulted : n / 64 % 2 ≡ bit f.defaulted = omega in
+    let expired : n / 128 % 2 ≡ bit f.expired = omega in
+    (bound, λ i. record {
+        active = (ap (λ x. eqb x 1) active ∙ bit-back f.active) i;
+        short_timeout = (ap (λ x. eqb x 1) timeout ∙ bit-back f.short_timeout) i;
+        aggregation = (ap (λ x. eqb x 1) aggregate ∙ bit-back f.aggregation) i;
+        synchronization = (ap (λ x. eqb x 1) sync ∙ bit-back f.synchronization) i;
+        collecting = (ap (λ x. eqb x 1) collect ∙ bit-back f.collecting) i;
+        distributing = (ap (λ x. eqb x 1) distribute ∙ bit-back f.distributing) i;
+        defaulted = (ap (λ x. eqb x 1) defaulted ∙ bit-back f.defaulted) i;
+        expired = (ap (λ x. eqb x 1) expired ∙ bit-back f.expired) i;
+    })
+
+one-bit : (n : ℕ) → bit (eqb (n % 2) 1) ≡ n % 2
+one-bit n = grind_qf
+
+pub octet-roundtrip : (n : ℕ) → n < 256 → encode_flags (read_flags n) ≡ n
+octet-roundtrip n ok =
+    rw (one-bit n, one-bit (n / 2), one-bit (n / 4), one-bit (n / 8),
+        one-bit (n / 16), one-bit (n / 32), one-bit (n / 64), one-bit (n / 128)) omega
