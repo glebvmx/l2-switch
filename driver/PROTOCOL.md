@@ -60,6 +60,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 40 | length 2, LACPDU bytes (up to 4096) | Inspect a version 1 payload without changing the bridge |
 | 41 | Same as opcode 40 | Inspect Actor and Partner state flags without changing the bridge |
 | 42 | local system ID 8, key 2, port priority 2, port 2, state 1, then opcode 40 fields | Check received Partner information against the local Actor |
+| 43 | Same as opcode 42 | Compute the operational snapshot after recording a received LACPDU |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -469,3 +470,10 @@ three flags in order, [matches, maintained and synchronization](../DESIGN.md#lac
 A mismatch is a valid comparison. An unsupported payload returns only
 the negative header and malformed requests return byte 2. This operation
 leaves the bridge unchanged.
+
+Opcode 43 uses the same input and rejection rules as opcode 42. On success
+the positive header with zero outputs precedes two 15-byte records, updated
+local Actor first and operational Partner second. Each uses the local field
+order and widths of opcode 42. Two more bytes give the Partner version
+and receive timeout in seconds. The driver returns the [snapshot](../DESIGN.md#recording-a-received-lacpdu)
+to the caller without storing it or advancing time.

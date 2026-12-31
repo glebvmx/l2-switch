@@ -503,6 +503,12 @@ The [AnTT proofs](lacp/specs/Partner.antt) characterize the [Partner comparison]
 
 The [opcode 42 test](harness/lacp_partner_test.go) varies five identity mismatches and seven state bits across 4,096 combinations. It also flips each of 112 identity bits separately, checks 512 distinct triples of local, sender and reported state bytes and exercises four invalid requests. This is a decision for a supplied local snapshot and payload. It does not update stored Partner information.
 
+## Recording a received LACPDU
+
+The [RecordPdu proofs](lacp/specs/RecordPdu.antt) apply the [state bit inverses](#lacp-state-bits) to both output octets. They establish the local and remote identities, Partner version, clearing of local Defaulted and Expired, use of the checked Synchronization bit and preservation of the remaining flags. They cover both timeout choices from the local Actor.
+
+The [opcode 43 test](harness/lacp_record_test.go) compares every byte of the [operational snapshot](DESIGN.md#recording-a-received-lacpdu) for all 65,536 pairs of local and sender state octets. It independently varies key agreement and reported activity, giving 262,144 snapshots. Four invalid requests cover malformed records and unsupported payloads. The proof concerns one update, independent of scheduling and storage.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

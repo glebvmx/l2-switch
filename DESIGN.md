@@ -74,6 +74,14 @@ The codec preserves every combination. These reported bits alone cannot authoriz
 
 The result describes the bit to record for the peer. The caller still owns freshness, operational state, timers and forwarding decisions.
 
+## Recording a received LACPDU
+
+`lacp::record_pdu(local, p)` returns a new operational snapshot for one decoded version 1 payload. It follows [recordPDU in the IEEE P802.1AX-Rev/D1.0 draft, §6.4.11](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=69) for this profile.
+
+The local Actor keeps its identity and clears Defaulted and Expired. Its other flags stay intact. The new Partner has version 1 and takes the received Actor's identity and flags, replacing only Synchronization with the [checked result](#lacp-partner-synchronization) for the same local port and packet. A mismatch can clear Synchronization while the sender's information is still recorded.
+
+The local Short_Timeout flag selects [3 seconds when set and 90 seconds otherwise](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=61). The caller commits the returned snapshot and manages the receive timer. The function does not run a clock, select an aggregator or enable forwarding.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

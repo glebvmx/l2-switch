@@ -50,6 +50,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 - LACP. The [version 1 payload codec](PROOFS.md#lacp-version-1-payload) reads Actor, Partner and Collector fields and emits canonical bytes.
   - [State bits](PROOFS.md#lacp-state-bits) preserve all eight flags in both directions for Actor and Partner.
   - [Partner synchronization](PROOFS.md#lacp-partner-synchronization) checks the local Actor against the received Partner, active maintenance and the solitary link exception.
-  - Next, record the received Actor as the operational Partner using the checked synchronization bit, clear local Defaulted and Expired, and select the receive timeout.
+  - [Recording a received LACPDU](PROOFS.md#recording-a-received-lacpdu) updates the operational Partner, clears local Defaulted and Expired and selects the receive timeout.
+  - Next, model the transition from Current to Expired on timeout or loss of activity, including a PDU arriving at the expiry boundary.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
