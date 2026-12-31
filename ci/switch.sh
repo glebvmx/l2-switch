@@ -53,6 +53,7 @@ grep -Fq 'RSTP Agreement checked early and repeated takes, Root, Alternate and f
 grep -Fq 'RSTP Agreement frame checked Root, Alternate, self, age rounding, TC and rejection' "$out/traces.log"
 grep -Fq 'RSTP transmit checked hold limits, Hello expiry, target accounting and deferred plans' "$out/traces.log"
 grep -Fq 'RSTP wait checked periodic Hello, budget, cancellation, retries and 256 steps' "$out/traces.log"
+grep -Fq 'RSTP exchange checked mixed samples, final Root flags, cancellation and 256 steps' "$out/traces.log"
 for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done

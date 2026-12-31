@@ -236,6 +236,20 @@ Only a still-ready plan services an expired Hello timer on the target, including
 
 This local periodic action serves an existing Agreement only. It neither schedules unrelated BPDUs nor sends packets. The controller supplies coherent samples, serializes events and ends the round on a new capture or configuration change.
 
+## Agreement exchange
+
+Start with `rstp::begin_exchange` on one capture and one complete sample. The opaque `Exchange` stores the round, the target observation and a fixed `ExchangeConfig` (source MAC, Max Age, Hello Time, Forward Delay and TxHoldCount). Inspect the plan with `exchange_view`. Pass each successor to the next call.
+
+| Current plan | `step_exchange` | `release_exchange` |
+|---|---|---|
+| Pending | Poll for discard completion | No frame |
+| Ready | Wait only under the [deferred Agreement guard](#deferred-agreement) | Apply the transmit and frame checks |
+| Absent | Reject the step | No frame |
+
+Each successful step replaces the stored observation with the target's entry from that sample. A wait can require fresh discard polling. For example, if the last tick opens the transmit budget but another port has resumed learning, poll again after it stops learning. A poll that completes discard with an expired Hello timer still needs a zero-second wait to service it.
+
+Release takes no external observation. It uses the initial sample when no step ran. A failed release preserves the exchange. A successful release charges the port and closes the exchange. Cancellation retains the last election and timed rows. A rejected step returns outer `None`. Use `end_exchange` to consume the exchange and recover its snapshot. A new capture or configuration change ends the controller's current sequence.
+
 ## Port state transitions
 
 `rstp::port_step(bridge, rows, seconds, controls)` evaluates one non-edge port. It runs the [timer step](#port-timers) first, then looks up the observation's full Port ID in the updated snapshot. An invalid snapshot, an absent target or an effective reload delay below one second (256 units) returns `None`. Success returns the newly selected role, requested phase and next `fd_while`.

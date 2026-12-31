@@ -227,6 +227,18 @@ The [AnTT proofs](rstp/specs/Wait.antt) cover one [wait step](DESIGN.md#deferred
 
 The [Go cases](harness/wait_test.go) compare the complete residual state, including a timer reload while the budget remains exhausted. The proof assumes a current sample and consistent configuration across calls. Longer wait sequences are tested up to 256 steps. Eventual transmission and general periodic BPDU generation remain open.
 
+## Agreement exchange
+
+The [AnTT proofs](rstp/specs/ExchangeTrace.antt) follow the [exchange API](DESIGN.md#agreement-exchange) over finite lists of elapsed intervals and observations.
+
+| Property | Checked result |
+|---|---|
+| Sample binding | `start` binds the original target and configuration to the initial sample. `sequence` preserves both across any number of accepted steps and identifies the final lookup, including an empty trace. |
+| Wire state | `release` locates the transmitting port in that sample and ties the decoded Agreement, Learning and Forwarding bits and the full Port ID to a successful release. Its successor has no plan. |
+| Cancellation | `closed` makes release an identity with no frame and rejects every nonempty suffix from a planless exchange, including after issue. |
+
+[Opcode 26 tests](harness/wait_test.go) compare both release attempts, the complete wire frame and residual snapshot. They include renewed discard while waiting, timer service, changing Root flags, cancellation, invalid continuation and the 256-sample limit. The proof covers one threaded exchange. It assumes the controller supplies current observations and cannot prevent replay of the original input as a separate exchange.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.

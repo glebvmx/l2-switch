@@ -27,6 +27,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Agreement frames](PROOFS.md#agreement-frame) bind the advertised fields and timers to the selected root and confirmed transmitting port. The padded frame round trips through the codec.
   - [Agreement transmit eligibility](PROOFS.md#agreement-transmit-eligibility) checks the Hello timer and transmit hold count. Deferral preserves the plan. Success updates only the transmitting port.
   - [Deferred Agreement](PROOFS.md#deferred-agreement) rechecks the offer, roles and observations on each wait and services Hello expiry on the target before a retry.
-  - Next, compose discard polling, transmit waits and release over a single event sequence. Bind the final transmit observation to that sequence and prove that cancellation cannot revive a plan. Study network-wide loop freedom independently.
+  - [Agreement exchange](PROOFS.md#agreement-exchange) combines discard polls and transmit waits. Release uses the last target observation. Cancellation and successful release close the exchange permanently.
+  - Next, model receipt of an Agreement at the proposing port. Bind acceptance to its outstanding Proposal and reject a stale reply after a role change. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
