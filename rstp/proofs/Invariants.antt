@@ -2,11 +2,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use component-given, forwarding_forest-given
+from Rattle.rstp.specs use component as label, scan_wires
 from Rattle.rstp.crate.given use bound-given, mapped-given
 from Rattle.rstp.specs use bound as assigned, bindings_ok, flush_ids
 from Rattle.rstp.crate.given use apply_propagation-given
 from Rattle.rstp.specs use propagated_rows, recipient_info
-from RattleGenerated.Prelude use eqb, length
+from RattleGenerated.Prelude use eqb, length, []
 from Rattle.rstp.crate.given use target_inputs-given
 from Rattle.rstp.specs use current_targets, target_rows
 from Rattle.rstp.crate.given use was_active-given, remember-given
@@ -173,4 +175,14 @@ mapped = record {
             ≡ bindings_ok 0 s.rows.now s.configured.now s.bindings.now)
         × (eqb (length s.row-iterator) (length s.mask.now) ≡ eqb (length s.rows.now) (length s.targets.now))
         × (s.ports ++ flush_ids s.rest.now s.mask.now ≡ flush_ids s.bindings.now s.targets.now);
+}
+
+abbrev pub component {𝓁} : component-given {𝓁, _}
+component = record {
+    loop-m = λ s. label s.m-iterator s.node ≡ label s.merges.now s.start;
+}
+
+abbrev pub forwarding_forest {𝓁} : forwarding_forest-given {𝓁, _}
+forwarding_forest = record {
+    loop-w = λ s. scan_wires s.merges s.w-iterator ≡ scan_wires [] s.wires.now;
 }

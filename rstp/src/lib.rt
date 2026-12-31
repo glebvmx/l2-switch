@@ -1509,3 +1509,39 @@ pub fn plan_flush(current: u64, configured: &[u16], generation: u64,
         bindings, step.targets.as_slice())?;
     Some(FlushPlan { generation, ports })
 }
+
+/// One active bidirectional inter-bridge link. Parallel links occupy
+/// separate positions even when their bridge IDs coincide pairwise.
+#[derive(Clone, Copy)]
+pub struct Wire {
+    pub a: u64,
+    pub b: u64,
+}
+
+// Each merge renames one component. Replay the renames in insertion order.
+fn component(merges: &[Wire], start: u64) -> u64
+    ensures { result ≡ specs.component merges.now start }
+{
+    let mut node = start;
+    for &m in merges {
+        if node == m.a { node = m.b; }
+    }
+    node
+}
+
+/// Supply all forwarding links for one fixed VLAN snapshot. An edge
+/// inside an existing component closes a cycle, including a second wire
+/// between the same bridges. Local hairpin forwarding must be disabled.
+pub fn forwarding_forest(vid: u16, wires: &[Wire]) -> bool
+    ensures { result ≡ specs.forwarding_forest vid wires.now }
+{
+    if vid == 0 || vid >= 4095 { return false; }
+    let mut merges = Vec::new();
+    for &w in wires {
+        let a = component(merges.as_slice(), w.a);
+        let b = component(merges.as_slice(), w.b);
+        if a == b { return false; }
+        merges.push(Wire { a, b });
+    }
+    true
+}

@@ -1,0 +1,114 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, [], Some, cond, take, true, false, refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.rstp.types use Wire
+from Rattle.rstp.specs use component, rename, merge, scan_wires, forwarding_forest
+from std.Path use ap, sym, ◌∙◌
+
+-- A cut separating the next wire's ends must cross no earlier wire.
+-- A cycle's last wire cannot have such a cut, regardless of wire order.
+abbrev pub Agrees : List Wire → (ℕ → ℕ) → Type 0
+Agrees [] f = true ≡ true
+Agrees (w ∷ ws) f = (f w.a ≡ f w.b) × Agrees ws f
+
+abbrev pub Forest : List Wire → List Wire → Type 0
+Forest seen [] = true ≡ true
+Forest seen (w ∷ ws) = ((f : ℕ → ℕ) × Agrees seen f × (f w.a ≢ f w.b))
+    × Forest (w ∷ seen) ws
+
+extend : (ms : List Wire) (m : Wire) (x : ℕ) →
+    component (ms ++ [ m ]) x ≡ rename m (component ms x)
+extend [] m x = refl
+extend (n ∷ ns) m x = extend ns m (rename n x)
+
+preserve : (ws ms : List Wire) (m : Wire) → Agrees ws (component ms) →
+    Agrees ws (component (ms ++ [ m ]))
+preserve [] ms m old = refl
+preserve (w ∷ ws) ms m old =
+    (extend ms m w.a ∙ ap (rename m) old.0 ∙ sym (extend ms m w.b), preserve ws ms m old.1)
+
+sound : (seen ms ws : List Wire) → Agrees seen (component ms) →
+    scan_wires ms ws ≡ true → Forest seen ws
+sound seen ms [] old hit = refl
+sound seen ms (w ∷ ws) old hit =
+    let m = merge ms w in
+    let joined : component (ms ++ [ m ]) w.a ≡ component (ms ++ [ m ]) w.b =
+        grind_qf only (extend ms m w.a, extend ms m w.b, hit) in
+    ((component ms, old, grind_qf only hit),
+        sound (w ∷ seen) (ms ++ [ m ]) ws (joined, preserve seen ms m old) (grind_qf only hit))
+
+-- Conversely, every labelling constant across earlier wires is unchanged
+-- by replacing a vertex with its representative.
+abbrev Stable : List Wire → List Wire → Type 0
+Stable seen ms = (f : ℕ → ℕ) → Agrees seen f → (x : ℕ) → f (component ms x) ≡ f x
+
+stable : (seen ms : List Wire) (w : Wire) → Stable seen ms →
+    Stable (w ∷ seen) (ms ++ [ merge ms w ])
+stable seen ms w old f agree x =
+    let m = merge ms w in
+    let same : f m.a ≡ f m.b = old f agree.1 w.a ∙ agree.0 ∙ sym (old f agree.1 w.b) in
+    grind_qf only (extend ms m x, same, old f agree.1 x)
+
+complete : (seen ms ws : List Wire) → Stable seen ms → Forest seen ws → scan_wires ms ws ≡ true
+complete seen ms [] old forest = refl
+complete seen ms (w ∷ ws) old forest =
+    let cut = forest.0 in
+    let different : component ms w.a ≢ component ms w.b =
+        λ eq. cut.2 (sym (old cut.0 cut.1 w.a) ∙ ap cut.0 eq ∙ old cut.0 cut.1 w.b) in
+    let rest = complete (w ∷ seen) (ms ++ [ merge ms w ]) ws (stable seen ms w old) forest.1 in
+    grind_qf only (different, rest)
+
+pub checked : (vid : ℕ) (ws : List Wire) → forwarding_forest vid ws ≡ true →
+    (0 < vid) × (vid < 4095) × Forest [] ws
+checked vid ws hit = (grind_qf only hit, grind_qf only hit,
+    sound [] [] ws refl (grind_qf only hit))
+
+pub accepted : (vid : ℕ) (ws : List Wire) → 0 < vid → vid < 4095 → Forest [] ws →
+    forwarding_forest vid ws ≡ true
+accepted vid ws lo hi forest =
+    let safe = complete [] [] ws (λ f agree x. refl) forest in
+    grind_qf only (lo, hi, safe)
+
+-- Expose the cut at any wire position in the original input order.
+cut_at : (seen ws : List Wire) (i : ℕ) (w : Wire) →
+    Forest seen ws → get_elem? ws i ≡ Some w →
+    (f : ℕ → ℕ) × Agrees seen f × Agrees (take i ws) f × (f w.a ≢ f w.b)
+cut_at seen [] i w forest at = absurd (grind_qf only at)
+cut_at seen (v ∷ vs) zero w forest at =
+    let cut = forest.0 in (cut.0, cut.1, refl, grind_qf only (at, cut.2))
+cut_at seen (v ∷ vs) (suc i) w forest at =
+    let cut = cut_at (v ∷ seen) vs i w forest.1 at in
+    (cut.0, cut.1.1, (cut.1.0, cut.2), cut.3)
+
+-- Each hop may traverse its wire in either direction. Zero hops cover a
+-- self-loop. One hop on another wire covers a parallel pair.
+abbrev pub Walk : List Wire → ℕ → ℕ → List ℕ → Type 0
+Walk ws a b [] = a ≡ b
+Walk ws a b (x ∷ xs) =
+    ((i : ℕ) × (w : Wire) × (rev : Bool) × (get_elem? ws i ≡ Some w)
+        × (a ≡ cond rev w.b w.a) × (x ≡ cond rev w.a w.b)) × Walk ws x b xs
+
+ends : (ws : List Wire) (f : ℕ → ℕ) (i : ℕ) (w : Wire) →
+    Agrees ws f → get_elem? ws i ≡ Some w → f w.a ≡ f w.b
+ends [] f i w ok at = absurd (grind_qf only at)
+ends (v ∷ vs) f zero w ok at = grind_qf only (ok.0, at)
+ends (v ∷ vs) f (suc i) w ok at = ends vs f i w ok.1 at
+
+along : (ws : List Wire) (f : ℕ → ℕ) (a b : ℕ) (xs : List ℕ) →
+    Agrees ws f → Walk ws a b xs → f a ≡ f b
+along ws f a b [] ok path = ap f path
+along ws f a b (x ∷ xs) ok path =
+    let hop = path.0 in
+    let first : f a ≡ f x = grind_qf only (hop.4, hop.5, ends ws f hop.0 hop.1 ok hop.3) in
+    first ∙ along ws f x b xs ok path.1
+
+pub cycle : (vid : ℕ) (ws : List Wire) (i : ℕ) (w : Wire) (xs : List ℕ) →
+    get_elem? ws i ≡ Some w → Walk (take i ws) w.a w.b xs → forwarding_forest vid ws ≡ false
+cycle vid ws i w xs at path =
+    by_bool (forwarding_forest vid ws)
+      (λ hit. let cut = cut_at [] ws i w (checked vid ws hit).2 at in
+          absurd (cut.3 (along (take i ws) cut.0 w.a w.b xs cut.2 path)))
+      λ miss. miss

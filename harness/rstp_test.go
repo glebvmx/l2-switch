@@ -106,6 +106,7 @@ func checkRSTP(t *testing.T, c *Client, state Response) {
 	checkTimers(t, c, state, [36]byte(packet))
 	checkTransitions(t, c, state, [36]byte(packet))
 	checkTopologyChange(t, c, state, [36]byte(packet))
+	checkForest(t, c, state)
 	checkConfirmedTc(t, c, state, [36]byte(packet))
 	checkTargets(t, c, state, [36]byte(packet))
 	checkFraming(t, c, state, [36]byte(packet))

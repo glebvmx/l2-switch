@@ -25,6 +25,7 @@ pub mod ConfirmedTc
 pub mod ConfirmedTargets
 pub mod Propagation
 pub mod FlushMap
+pub mod Forest
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -41,7 +42,7 @@ from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.rstp.types use AgreementInput, AgreementStep
 from Rattle.rstp.types use PhaseRequest, PhaseSample, PhaseResult
-from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort, TcPropagation, PortBinding, FlushPlan
+from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort, TcPropagation, PortBinding, FlushPlan, Wire
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -1037,3 +1038,21 @@ plan_flush current cfg gen bs d = cond (not (eqb current 0) && eqb gen current &
     (elim (mapped d.confirmation.phase.rows cfg bs d.targets) [
         None ↦ None | Some ids ↦ Some record { generation = gen; ports = ids; }
     ]) None
+
+abbrev pub rename : Wire → ℕ → ℕ
+rename m x = cond (eqb x m.a) m.b x
+
+abbrev pub component : List Wire → ℕ → ℕ
+component [] x = x
+component (m ∷ ms) x = component ms (rename m x)
+
+abbrev pub merge : List Wire → Wire → Wire
+merge ms w = record { a = component ms w.a; b = component ms w.b; }
+
+abbrev pub scan_wires : List Wire → List Wire → Bool
+scan_wires ms [] = true
+scan_wires ms (w ∷ ws) = let m = merge ms w in
+    not (eqb m.a m.b) && scan_wires (ms ++ [ m ]) ws
+
+abbrev pub forwarding_forest : ℕ → List Wire → Bool
+forwarding_forest vid ws = ltb 0 vid && ltb vid 4095 && scan_wires [] ws
