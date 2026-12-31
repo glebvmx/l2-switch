@@ -354,6 +354,14 @@ Only a local detection in this call enables the [target rule](#topology-change-t
 
 Carry the returned phase and history forward. A bad snapshot returns outer `None` without partial results. Use the same checkpoint recovery procedure as for `confirm_tc`. This operation selects recipients only. Applying the mask, mapping IDs and issuing ordered flushes remain controller work.
 
+## Confirmed TC propagation
+
+Call `rstp::propagate_tc` with the same inputs as [confirmed target selection](#confirmed-topology-change-targets). This combined step performs confirmation, target selection and one hop of propagation. Use it once per sample. The call consumes the pending command and history and follows the same validation and recovery rules as `confirm_targets`.
+
+The result keeps the original target mask for FDB flush planning. A second vector, `new_info`, records recipient requests in the same row order. A selected recipient with zero remaining `tc_while` starts Hello Time plus 256 ticks and requests new information. A positive remainder continues unchanged. For example, after a one-second interval, recipients starting with 256 and 257 ticks have zero and one tick left. With Hello Time 512, propagation sets the first timer to 768 and leaves the second at one. Both remain flush targets. Only the first requests new information.
+
+Carry the rows in `confirmation.phase.rows`, the pending command and history into the next sample. The source keeps its own signal, including its own `new_info`. Propagation neither creates another source event nor records a recipient phase confirmation. A future independent local entry can still trigger detection. The controller retains pending transmission requests across samples, sends frames and performs any FDB flushes separately.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

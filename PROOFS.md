@@ -355,6 +355,18 @@ The [AnTT module](rstp/specs/ConfirmedTargets.antt) relates the [combined operat
 
 The [driver tests](harness/confirmed_targets_test.go) cover 3,072 masks across five elected roles, delayed and duplicate reports, re-entry, mixed stamps, expiry, invalid observations, malformed requests and 255 ports. The guarantee assumes accurate controller observations and fresh stamps. It covers selection only. It does not establish delivery or FDB mutation.
 
+## Confirmed TC propagation
+
+[AnTT proofs](rstp/specs/Propagation.antt) connect [one propagation step](DESIGN.md#confirmed-tc-propagation) to the exact result of confirmed target selection.
+
+| Property | Checked result |
+|---|---|
+| Composition | `complete` applies every accepted plan. `checked` recovers its original mask and preserves source history, signal, election, pending command and confirmation flag. |
+| Position and timer | `width` and `position` align output rows and recipient requests with the original rows and mask. `timer` preserves unselected rows and running timers. Only a selected idle row starts Hello Time plus 256 ticks and requests new information. |
+| No echo | `no_echo` relates each selected position to a different stamped port and to the existing active-port signal with propagation alone. Its detection and propagation flags are both false. |
+
+[Driver tests](harness/confirmed_targets_test.go) compare opcode 31 and opcode 32 with a Go oracle, including 3,072 masks, 192 timer combinations, expiry, re-entry, independent sources, replay and 255 ports. These results cover a single local propagation step. They do not establish delivery, FDB mutation or network-wide convergence.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

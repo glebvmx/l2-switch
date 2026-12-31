@@ -33,6 +33,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Port phase confirmation](PROOFS.md#port-phase-confirmation) tracks one command across samples. Only a matching confirmation can apply the requested delay. A role or generation change closes the command.
   - [Confirmed topology changes](PROOFS.md#confirmed-topology-changes) carry activity by full Port ID across commands. Only confirmed entry generates a local event. Replays and stale reports leave history intact.
   - [Confirmed topology change targets](PROOFS.md#confirmed-topology-change-targets) select propagation and FDB flush recipients from one stamped observation round. The mask excludes the source and is empty on replay.
-  - Next, apply the propagation mask to recipient TC timers and new information requests on that same snapshot. Preserve running timers and prevent propagation from echoing back. Study network-wide loop freedom independently.
+  - [Confirmed TC propagation](PROOFS.md#confirmed-tc-propagation) starts idle recipient timers and requests new information on the same snapshot. Running timers keep their remaining time. Propagation cannot echo back.
+  - Next, map the flush mask to configured bridge ports for the current configuration generation. Reject stale, incomplete or duplicate mappings before issuing flushes. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

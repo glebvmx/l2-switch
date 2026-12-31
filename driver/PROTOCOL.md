@@ -49,6 +49,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 29 | fields of opcode 28, command generation 8, list of (seconds 4, current generation 8, reported generation 8, observation) | Confirm the requested phase across controller samples |
 | 30 | fields of opcode 13, Hello Time 2, list of (optional (command generation 8, Agreement input), seconds 4, current generation 8, reported generation 8, observation) | Track local topology changes across phase confirmations |
 | 31 | fields of opcode 30 with each sample extended by snapshot stamp 8, list of (stamp 8, observation, edge flag) | Select propagation and flush targets at each confirmation |
+| 32 | fields of opcode 31 | Apply a local TC to the selected recipient timers |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -337,3 +338,11 @@ An incoherent snapshot, a stamp mismatch or a conflict with a confirmed source
 returns only the negative header, even after earlier valid samples. A coherent
 sample with no detection yields all zero flags. Malformed envelopes return
 byte 2. No propagation or flush is executed.
+
+Opcode 32 uses the same request and rejection rules as opcode 31. It applies
+[one hop of TC propagation](../DESIGN.md#confirmed-tc-propagation) to each
+sample. The source signal and target flags retain their opcode 31 layout.
+Immediately after the target flags, read one recipient newInfo flag per timed
+row in the same order. The source's own newInfo stays in its optional signal.
+The final rows include recipient timer updates. The trace never transmits
+frames or flushes the persistent bridge.

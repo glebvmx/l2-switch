@@ -59,6 +59,7 @@ grep -Fq 'RSTP Agreement step checked 1536 guard cases, stale epochs, expiry and
 grep -Fq 'RSTP confirmation checked 1920 report cases, expiry, cancellation, replay and 256 samples' "$out/traces.log"
 grep -Fq 'RSTP confirmed TC checked 1024 two-port traces, stale reports, expiry and 256 samples' "$out/traces.log"
 grep -Fq 'RSTP confirmed targets checked 3072 masks, mixed stamps, replay, expiry and 255 ports' "$out/traces.log"
+grep -Fq 'RSTP propagation checked 3072 masks, 192 timer cases, no echo and 255 ports' "$out/traces.log"
 for name in BenchmarkKeys DriverStream Differential Wire ManagementAndFDB FDBCollisions FlushPort ACL Topology; do
     grep -q "^--- PASS: Test$name (" "$out/traces.log"
 done
