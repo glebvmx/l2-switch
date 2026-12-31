@@ -497,6 +497,12 @@ The [StateBits proofs](lacp/specs/StateBits.antt) cover the shared [Actor and Pa
 
 The [driver test](harness/lacp_test.go) enumerates all 65,536 pairs in version 1 payloads. It independently checks each flag with Go bit masks and compares both re-encoded bytes. It also distinguishes a truncated request from unsupported payload lengths and versions. These checks cover representation only.
 
+## LACP partner synchronization
+
+The [AnTT proofs](lacp/specs/Partner.antt) characterize the [Partner comparison](DESIGN.md#lacp-partner-synchronization) in both directions. They cover an active sender and the two activity flags required for a passive sender. A positive synchronization result requires a synchronized sender and active maintenance. The proofs cover both the exact match required for an aggregatable sender and the solitary exception.
+
+The [opcode 42 test](harness/lacp_partner_test.go) varies five identity mismatches and seven state bits across 4,096 combinations. It also flips each of 112 identity bits separately, checks 512 flag variations and exercises four invalid requests. This is a decision for a supplied local snapshot and payload. It does not update stored Partner information.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

@@ -37,6 +37,7 @@ go test -trimpath -mod=readonly -count=1 -v ./harness ./harness/bench ./sim | te
 grep -Fq 'first seed 1, 1000 traces, 51000 individual transitions and snapshots' "$out/traces.log"
 grep -Fq 'LACP v1 checked 110 truncations, two oversized payloads and 28160 single-byte cases' "$out/traces.log"
 grep -Fq 'LACP flags checked 65536 Actor and Partner state pairs and three invalid requests' "$out/traces.log"
+grep -Fq 'LACP partner checked 4096 combinations, 112 identity bits, 512 flag variations and four invalid requests' "$out/traces.log"
 grep -Fq 'RSTP checked all truncations, six byte sweeps and 1024 field vectors' "$out/traces.log"
 grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs' "$out/traces.log"
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"

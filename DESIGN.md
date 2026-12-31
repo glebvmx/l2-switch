@@ -64,6 +64,16 @@ The Actor and Partner state octets at offsets 18 and 38 share the [bit layout in
 
 The codec preserves every combination. These reported bits alone cannot authorize forwarding or establish local synchronization.
 
+## LACP partner synchronization
+
+`lacp::check_partner(local, p)` evaluates the synchronization rule in [IEEE P802.1AX-Rev/D1.0, §6.4.11, recordPDU](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=69). Supply the current operational information for the local port and one decoded version 1 payload. The received Actor is the sender. The received Partner describes the sender's view of the local port.
+
+- `matches` compares the received Partner with the local Actor. The system identifier including priority, key, port priority, port number and Aggregation bit must agree.
+- `maintained` is true for an active sender. For a passive sender, the local port must be active and the received Partner must report that activity.
+- `synchronization` requires the sender's Synchronization bit and active maintenance. If the sender advertises Aggregation, a match is also required. A solitary sender can therefore yield synchronization even when the reported Partner differs.
+
+The result describes the bit to record for the peer. The caller still owns freshness, operational state, timers and forwarding decisions.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

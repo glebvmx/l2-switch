@@ -59,6 +59,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 39 | Opcode 36 fields, start 8, checkpoint 8, end 8, list of plans | Confirm a complete final STP observation |
 | 40 | length 2, LACPDU bytes (up to 4096) | Inspect a version 1 payload without changing the bridge |
 | 41 | Same as opcode 40 | Inspect Actor and Partner state flags without changing the bridge |
+| 42 | local system ID 8, key 2, port priority 2, port 2, state 1, then opcode 40 fields | Check received Partner information against the local Actor |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -460,3 +461,11 @@ the positive header with zero outputs precedes two nine-byte blocks, Actor
 first and Partner second. Each block contains eight individual flags in
 [increasing mask order](../DESIGN.md#lacp-state-bits), followed by the
 re-encoded state octet.
+
+Opcode 42 takes the local port's operational fields followed by the length
+and received LACPDU. The system ID includes priority in the high 16 bits.
+On successful decoding the positive header with zero outputs precedes
+three flags in order, [matches, maintained and synchronization](../DESIGN.md#lacp-partner-synchronization).
+A mismatch is a valid comparison. An unsupported payload returns only
+the negative header and malformed requests return byte 2. This operation
+leaves the bridge unchanged.
