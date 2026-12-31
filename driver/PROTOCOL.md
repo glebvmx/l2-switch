@@ -57,6 +57,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 37 | Opcode 36 fields, target stamp 8, list of target bridges | Check arbitrary endpoint order on the same cables |
 | 38 | Opcode 36 fields, release flag, start 8, checkpoint 8, end 8, list of plans | Prepare one phase of an STP change |
 | 39 | Opcode 36 fields, start 8, checkpoint 8, end 8, list of plans | Confirm a complete final STP observation |
+| 40 | length 2, LACPDU bytes (up to 4096) | Inspect a version 1 payload without changing the bridge |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -444,3 +445,11 @@ at its original generation and original sequence + 2. The driver also
 rechecks the plan across all VLANs. It returns only the normal header
 with zero outputs. A stale, incomplete or unsafe round clears acceptance.
 Malformed input returns byte 2. This read-only check issues no commands.
+
+Opcode 40 takes a [fixed-size LACPDU](../DESIGN.md#lacp-version-1-payload)
+starting at the Slow Protocols subtype. A malformed envelope returns byte 2.
+An unsupported payload returns only a negative header with zero outputs.
+On success the positive header with zero outputs precedes eleven unsigned
+eight-byte numbers. Actor and Partner each supply the combined system
+identifier, key, port priority, port number and state, in that order.
+Collector delay follows. The final 110 bytes are the canonical encoding.

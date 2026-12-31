@@ -47,5 +47,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Tagged broadcast relay](PROOFS.md#tagged-broadcast-relay) checks forwarding paths and unique host delivery across all three processes on both VLANs after every command.
   - [Learned unicast during a staged change](PROOFS.md#learned-unicast-during-a-staged-change) checks stale FDB hits, port flushes and independent relearning on both VLANs.
   - [Interrupted flush dispatch](PROOFS.md#interrupted-flush-dispatch) checks missing commands and replies after final confirmation, then rejects replay after relearning.
-- LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
+- LACP. The [version 1 payload codec](PROOFS.md#lacp-version-1-payload) reads Actor, Partner and Collector fields and emits canonical bytes.
+  - Next, model all eight Actor and Partner state bits and verify the mapping in both directions.
+- LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

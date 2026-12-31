@@ -485,6 +485,12 @@ The writer reads both bridges before resuming. It compares generation, sequence,
 
 The harness models loss at the writer boundary while keeping the driver streams synchronized. It assumes one writer, live processes and no intervening frames or ticks during recovery. It does not test reconnects or durable recovery after a crash.
 
+## LACP version 1 payload
+
+The [total codec](lacp/src/lib.rt) has contracts against the [wire model](lacp/specs/Lib.antt). The [AnTT proofs](lacp/specs/Roundtrip.antt) establish a 110-byte encoding, recovery of every field within its machine width after encoding and rejection when the length, subtype or version check fails. The [profile](DESIGN.md#lacp-version-1-payload) permits noncanonical input.
+
+The [linked driver test](harness/lacp_test.go) compares decoded numbers and canonical output against independent Go expectations. It covers all shorter lengths, two oversized inputs, all 256 values at each of 110 offsets and both extremes of the data fields. This covers payload syntax. It leaves state interpretation, partner selection and link aggregation to later work.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

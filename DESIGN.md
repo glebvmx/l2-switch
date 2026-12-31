@@ -39,6 +39,14 @@ A state transition runs to completion under one owner. There is no shared config
 
 After the first link snapshot, the controller may issue `FlushPort(generation, sequence, id)` without frame bytes. Snapshots and flushes share one strictly increasing sequence. Gaps are allowed. Even a successful flush on an empty port consumes its number. A replay cannot erase entries learned after the original command. At the maximum sequence a new configuration generation is required. A flush removes exactly the entries still pointing to the selected port in every VLAN, even if blocked. It leaves link states and time unchanged. Subsequent misses follow the normal flooding rules. The controller chooses the port and orders each flush relative to snapshots and frames. Multiple commands are separate transitions.
 
+## LACP version 1 payload
+
+The [codec](lacp/src/lib.rt) handles one fixed 110-byte profile of the payload in the [IEEE P802.1AX-Rev/D1.0 draft, §6.4.2.3](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=55). It starts with subtype 1 and version 1. Ethernet headers and FCS are outside the interface. Exact size is a local profile restriction.
+
+Actor and Partner data begin at offsets 4 and 24. Each contains a 64-bit system identifier (priority above the MAC address), a 16-bit key, 16-bit port priority, 16-bit port number and an eight-bit state. Collector delay at offset 44 is a 16-bit count of ten-microsecond units. All multibyte numbers use network order.
+
+The decoder reads fixed positions and ignores the TLV type and length octets, including those of the terminator, following the [version 1 receive rule in §6.4.11](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=69). It also ignores reserved octets and padding. The encoder writes type/length pairs 1/20, 2/20, 3/16 and 0/0, zeroes all reserved bytes and appends 50 zero bytes. A decode followed by an encode can therefore change ignored bytes.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.
