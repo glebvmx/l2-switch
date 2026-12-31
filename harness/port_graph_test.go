@@ -160,5 +160,12 @@ func checkPortGraph(t *testing.T, c *Client) {
 	}
 	reject(good)
 	check(request(s, 10, []peerView{peer}, ab))
+	// A blocked endpoint must not hide a forbidden hairpin on either side.
+	peer.ports[1].Hairpin = true
+	reject(request(s, 10, []peerView{peer}, ab))
+	peer.ports[1].Hairpin = false
+	a.ports[0].Hairpin = true
+	apply(a)
+	reject(request(s, 10, []peerView{peer}, ab))
 	t.Log("Port graph checked 576 endpoint pairs, VLANs, parallel links, stale snapshots and ambiguous wiring")
 }
