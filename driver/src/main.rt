@@ -223,6 +223,7 @@ enum Command<'a> {
     Snapshot,
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
+    InspectLldp(&'a [u8]),
     InspectLacp(&'a [u8], bool),
     LacpReceive(lacp::Info, &'a [u8], bool),
     LacpStep(lacp::Receive, Option<lacp::Defaults>, bool, &'a [u8]),
@@ -459,6 +460,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 Command::Stage(g, release, start, checkpoint, end, plans)
             }
         }
+        59 => Command::InspectLldp(frame(&mut input)?),
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
         42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
         50 => {
@@ -1460,6 +1462,17 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             return Some((state, out));
         }
         Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
+        Command::InspectLldp(bytes) => {
+            let pdu = lldp::decode(bytes);
+            let mut out = header(&state, pdu.is_some(), 0);
+            if let Some(p) = pdu {
+                out.extend_from_bytes(&p.chassis);
+                out.extend_from_bytes(&p.port);
+                out.extend_from_bytes(&(p.ttl as u64).to_be_bytes());
+                out.extend_from_bytes(lldp::encode(p).as_slice());
+            }
+            return Some((state, out));
+        }
         Command::InspectLacp(bytes, flags_only) => {
             let out = inspect_lacp(&state, bytes, flags_only);
             return Some((state, out));

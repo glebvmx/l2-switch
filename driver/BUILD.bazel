@@ -8,6 +8,7 @@ rattle_binary(
         "//bridge:bridge",
         "//fdb:fdb",
         "//lacp:lacp",
+        "//lldp:lldp",
         "//policy:policy",
         "//ports:ports",
         "//rstp:rstp",

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Mandatory-only LLDPDU with MAC identifiers, without Ethernet padding.
+#![total]
+
+#[derive(Clone, Copy)]
+pub struct Lldpdu {
+    pub chassis: [u8; 6],
+    pub port: [u8; 6],
+    pub ttl: u16,
+}
+
+/// Match both octets of every TLV header, including the ninth length bit.
+pub fn decode(xs: &[u8]) -> Option<Lldpdu>
+    ensures { result ≡ specs.decode xs.now }
+{
+    if xs.len() != 24
+        || xs[0] != 2 || xs[1] != 7 || xs[2] != 4
+        || xs[9] != 4 || xs[10] != 7 || xs[11] != 3
+        || xs[18] != 6 || xs[19] != 2
+        || xs[22] != 0 || xs[23] != 0 {
+        return None;
+    }
+    Some(Lldpdu {
+        chassis: *xs[3..].first_chunk::<6>().unwrap(),
+        port: *xs[12..].first_chunk::<6>().unwrap(),
+        ttl: u16::from_be_bytes([xs[20], xs[21]]),
+    })
+}
+
+pub fn encode(p: Lldpdu) -> Vec<u8>
+    ensures { result ≡ specs.wire p }
+{
+    let mut bytes = Vec::with_capacity(24);
+    bytes.extend_from_bytes(&[2, 7, 4]);
+    bytes.extend_from_bytes(&p.chassis);
+    bytes.extend_from_bytes(&[4, 7, 3]);
+    bytes.extend_from_bytes(&p.port);
+    bytes.extend_from_bytes(&[6, 2]);
+    bytes.extend_from_bytes(&p.ttl.to_be_bytes());
+    bytes.extend_from_bytes(&[0, 0]);
+    bytes
+}

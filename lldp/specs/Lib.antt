@@ -1,0 +1,25 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub mod Roundtrip
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, length, take, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+from Rattle.lldp.types use Lldpdu
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.List use get_or
+
+abbrev pub accepts : List ℕ → Bool
+accepts xs = eqb (length xs) 24 &&
+    eqb (get_or xs 0 0) 2 && eqb (get_or xs 1 0) 7 && eqb (get_or xs 2 0) 4 &&
+    eqb (get_or xs 9 0) 4 && eqb (get_or xs 10 0) 7 && eqb (get_or xs 11 0) 3 &&
+    eqb (get_or xs 18 0) 6 && eqb (get_or xs 19 0) 2 &&
+    eqb (get_or xs 22 0) 0 && eqb (get_or xs 23 0) 0
+
+abbrev pub decode : List ℕ → Option Lldpdu
+decode xs = cond (accepts xs) (Some (record {
+    chassis = take 6 (drop 3 xs);
+    port = take 6 (drop 12 xs);
+    ttl = of_big_endian [ get_or xs 20 0, get_or xs 21 0 ];
+})) None
+
+abbrev pub wire : Lldpdu → List ℕ
+wire p = [ 2, 7, 4 ] ++ p.chassis ++ [ 4, 7, 3 ] ++ p.port ++
+    [ 6, 2 ] ++ big_endian 2 p.ttl ++ [ 0, 0 ]

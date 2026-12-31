@@ -1,0 +1,27 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Some, [], false, length, ℕ, ◌<◌, ◌∷◌, ◌≡◌
+from Rattle.lldp.types use Lldpdu
+from Rattle.lldp.specs use accepts, decode, wire
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from std.Path use refl
+
+-- Quantify all six octets of each identifier independently.
+abbrev packet : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Lldpdu
+packet a b c d e f g h j k l m t = record {
+    chassis = [ a, b, c, d, e, f ]; port = [ g, h, j, k, l, m ]; ttl = t;
+}
+
+pub size : (a b c d e f g h j k l m t : ℕ) → length (wire (packet a b c d e f g h j k l m t)) ≡ 24
+size a b c d e f g h j k l m t = refl
+
+word16 : (n : ℕ) → n < 65536 → of_big_endian (big_endian 2 n) ≡ n
+word16 n fits = omega only fits
+
+pub roundtrip : (a b c d e f g h j k l m t : ℕ) → t < 65536 →
+    decode (wire (packet a b c d e f g h j k l m t)) ≡ Some (packet a b c d e f g h j k l m t)
+roundtrip a b c d e f g h j k l m t fits = λ i.
+    Some (packet a b c d e f g h j k l m (word16 t fits i))
+
+pub reject : (xs : List ℕ) → accepts xs ≡ false → decode xs ≡ None
+reject xs bad = rw bad refl
