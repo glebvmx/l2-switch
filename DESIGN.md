@@ -155,6 +155,18 @@ Supply a complete inventory of up to 255 aggregators in strictly increasing nonz
 
 The controller serializes decisions on fresh snapshots. Reserve the returned row and commit the port state together before selecting another port. Record an exclusive claim if either Aggregation bit is clear, otherwise a shared claim for the operational Partner. Discard stale results and wait for detachment and Ready clearance after a change. The function cannot verify completeness of the inventory or perform an attachment.
 
+## LACP Mux binding
+
+Run `lacp::mux_binding` on the current [assignment](#lacp-aggregator-selection) before evaluating attached states. The [draft Mux diagram](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=78) distinguishes starting attachment from completing it. This profile adds a per-port attempt counter for asynchronous controller reports.
+
+* BEGIN or withdrawal of a Ready selection (Unselected or Standby) takes precedence over any receipt. Disable collection and distribution and detach or cancel the old binding. Clear Ready, the target ID, attached, the three Actor Mux bits and the restoration timer. Retain Wtr_Waiting only in non-revertive mode. Set NTT and preserve the attempt counter.
+* An unbound port waits while Ready is clear. Selected and Ready with a nonzero ID start one attachment if Wtr_Waiting is clear. Increment the attempt without wrapping. A pending port retains its target and attempt on a poll.
+* A receipt must identify the pending request by both ID and attempt. The reservation must still have the same ID, Selected and Ready. Confirmation sets attached and leaves Synchronization, Collecting and Distributing clear. An already attached port needs no further receipt.
+
+Before attachment completes, all three Mux bits and the restoration timer must be zero. A pending or completed binding needs a nonzero attempt. A changed target, duplicate receipt, inconsistent state or exhausted counter rejects the step. Keep the last committed state on rejection. Use withdrawal to change targets.
+
+The controller serializes steps per port, preserves the counter across BEGIN and restarts, and routes receipts to the issuing port. Commit a pending binding before dispatching Attach. Revoke the previous operation and disable forwarding before releasing its reservation on Detach. The controller must prevent delayed physical effects from superseded attempts. Link restoration and enabling traffic require separate attached-state decisions.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.
