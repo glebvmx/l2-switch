@@ -54,7 +54,7 @@ The [bridge specification](bridge/specs/Lib.antt) and [trace proofs](bridge/proo
 | Membership | Under the state invariant, `flush-hit` removes a hit exactly when its current port matches. Every other hit keeps the entire entry, including its timestamp. `flush-miss` preserves absence. Both quantify over VID and MAC. |
 | Composition | `preserved`, `reachable` and `projection` include this event. The control projection tracks the shared sequence. The [pipeline](bridge/proofs/Pipeline.antt) covers the silent command and the rejection of accompanying frame bytes. |
 
-The controller supplies the decision and target. The separate [RSTP target calculation](#rstp-topology-change-targets) covers selection within a confirmed snapshot. Mapping to bridge ports and issuing the commands remain controller responsibilities. A sequence of port flushes has no joint atomicity guarantee.
+The controller supplies the decision and target. The separate [RSTP target calculation](#rstp-topology-change-targets) covers selection within a confirmed snapshot. The controller supplies the [port mapping](#fdb-flush-planning) and dispatches the [ordered commands](#ordered-flush-commands). A sequence of port flushes has no joint atomicity guarantee.
 
 ## RST BPDU codec after v0.1.0
 
@@ -378,6 +378,18 @@ The [driver tests](harness/confirmed_targets_test.go) cover 3,072 masks across f
 | Selection | `position` matches the full local ID, establishes configured membership and equates membership in the result with the target bit at that position. |
 
 [Opcode 33 tests](harness/flush_map_test.go) exercise the bridge snapshot, reverse order, a live recipient timer, replay, malformed inputs and reconfiguration with unchanged IDs. The controller supplies the physical mapping and must keep the sample in its original configuration. These claims cover planning only.
+
+## Ordered flush commands
+
+[AnTT proofs](bridge/proofs/FlushCommands.antt) cover [command preparation](DESIGN.md#ordered-flush-commands) and a single writer's uninterrupted execution through the bridge transition.
+
+| Property | Checked result |
+|---|---|
+| Admission | `stale` and `exhausted` reject a mismatched generation or insufficient sequence space. `empty` covers a current empty plan. `ready` constructs the list for a valid snapshot, distinct linked ports and sufficient space. |
+| Numbering | `checked` recovers the current generation, range bound and exact command list. `position` assigns the port at zero-based index i the sequence number s + i + 1. |
+| Execution | `accepted` proves every command succeeds in order starting from the preparation state. The final sequence increases by the list length. Generation, links and time are preserved. |
+
+[Driver tests](harness/flush_commands_test.go) pass the plan bytes from opcode 33 into opcode 34, then dispatch the returned opcode 7 bodies. They cover two configurations, 255 ports, exact fit at the maximum sequence, exhaustion, replay and malformed requests. The proof assumes no intervening events. It gives no atomicity guarantee for transport failures.
 
 ## Trusted base and limits
 

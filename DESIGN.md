@@ -370,6 +370,14 @@ The controller owns the physical association and keeps it fixed for the configur
 
 The plan contains the generation and the selected bridge IDs in timed row order. It uses `targets`, so a running recipient timer cannot suppress a flush. A valid quiet sample returns an empty list. Planning leaves the bridge unchanged. The controller must still check the generation at dispatch and order flushes in the same sequence space as link updates.
 
+## Ordered flush commands
+
+Under the single writer, pass the [plan](#fdb-flush-planning) to `bridge::flush_commands(&state, plan.generation, plan.ports.as_slice())`. The writer must keep the plan tied to its original sample and discard it after a reset or configuration change. The bridge checks the current nonzero generation even for an empty plan. An empty plan succeeds without needing a link snapshot or consuming a number.
+
+A nonempty plan requires an accepted link snapshot and up to 255 distinct IDs present in it. The whole range must fit above the last sequence used by either UpdateSTP or FlushPort. For example, at sequence 41 a plan for ports 42 and 7 yields commands numbered 42 and 43 in that order. Any failure returns `None` without exposing a prefix.
+
+The returned list reserves the numbers within this writer's operation. Preparation leaves the bridge unchanged. Dispatch each event through `bridge::step` with no frame bytes, keeping exclusive ownership throughout. Each command commits separately. Stop on rejection. On a lost reply, reconcile the writer checkpoint and actual bridge state before proceeding. Regenerating commands from an old plan with fresh numbers can erase entries learned later.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

@@ -51,6 +51,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 31 | fields of opcode 30 with each sample extended by snapshot stamp 8, list of (stamp 8, observation, edge flag) | Select propagation and flush targets at each confirmation |
 | 32 | fields of opcode 31 | Apply a local TC to the selected recipient timers |
 | 33 | fields of opcode 32, configuration generation 8, list of (RSTP Port ID 2, bridge port ID 2) | Plan FDB flushes against the current bridge configuration |
+| 34 | configuration generation 8, list of bridge port IDs (2 each) | Prepare ordered FlushPort commands for one plan |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -356,3 +357,16 @@ generation (8 bytes) and a list of bridge port IDs (2 bytes each) in target
 order. A quiet sample has a zero count. A stale, incomplete or duplicate
 mapping returns only the negative header. Malformed records return byte 2.
 The bridge generation, sequence and FDB remain unchanged.
+
+Opcode 34 takes one sample's plan from opcode 33, starting at the
+configuration generation. The normal header has zero outputs. On success
+a two-byte count and that many 19-byte opcode 7 request bodies follow.
+Each body contains opcode 7, generation, sequence and port ID. Supply the
+usual four-byte length separately when dispatching each body.
+
+[Preparation](../DESIGN.md#ordered-flush-commands) uses the live bridge
+sequence and leaves the bridge unchanged. A current empty plan returns
+count zero. A stale or zero generation, more than 255 IDs, duplicate or
+unknown IDs, missing links for a nonempty plan or insufficient sequence
+space returns only the negative header. Malformed requests, including
+counts above 256, return byte 2.
