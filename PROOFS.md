@@ -530,6 +530,12 @@ The [Defaulted proofs](lacp/specs/Expired.antt) establish acceptance of the admi
 
 The [cycle test](harness/lacp_defaulted_test.go) compares each driver response with a Go expectation and passes the returned body to the next step. It crosses 16 administrative configurations, eight combinations of Mux flags and 256 administrative Partner states. Each of 32,768 cycles starts at the Current timeout, counts down the Expired timer, enters Defaulted, waits through absent and truncated input, recovers and checks that Current accepts the result. The test also covers 28 inconsistent samples and three malformed requests.
 
+## LACP Initialize and PortDisabled
+
+The [Port proofs](lacp/specs/Port.antt) separate BEGIN, a changed effective Aggregation bit, stable link loss and the operational case. The first two return the [administrative result](#lacp-expired-recovery-and-defaults) with Partner Synchronization cleared and an Unselected request. The latter two preserve selection. The `retained` and `unsynced` lemmas describe the final disable operation on either input. The caller supplies the current sample and link indication and applies the [controller actions](DESIGN.md#lacp-initialize-and-portdisabled).
+
+The [opcode 48 test](harness/lacp_port_test.go) compares 16 administrative configurations, 256 local flag bytes and all four BEGIN and link combinations. It carries driver responses through loss, a medium change while down, a repeated indication, point-to-point restoration and BEGIN. Five malformed requests exercise all flag positions and the request length.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

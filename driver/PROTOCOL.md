@@ -65,6 +65,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 45 | Opcode 44 result body, administrative Actor state 1, administrative Partner 15, point-to-point flag 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate one receive step from Expired |
 | 46 | Fields of opcode 26, point-to-point flag 1 | Run an Agreement exchange with explicit link type |
 | 47 | Same as opcode 45 | Evaluate one receive step from Defaulted |
+| 48 | First 50 bytes of opcode 45, BEGIN flag 1, operational flag 1 | Check global Receive transitions before handling any LACPDU |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -513,3 +514,11 @@ Opcode 47 uses the request and result layout of opcode 45. Pass the
 remaining and the same administrative settings. An inconsistent sample
 is rejected before recovery. Absent or undecodable payloads preserve
 the sample. A decoded LACPDU restores Current and reloads the timer.
+
+Opcode 48 takes the 33-byte receive sample and 17 administrative bytes
+before the two flags. No packet follows. All three flags including the
+point-to-point indication are strict booleans. A well-formed request
+returns an accepted header followed by 0 for no override, or 1 for
+[PortDisabled](../DESIGN.md#lacp-initialize-and-portdisabled). Only the
+latter carries an Unselected request flag and the resulting 33-byte
+sample. A clear request flag preserves the caller's selection.

@@ -168,6 +168,10 @@ Source review remains open for [802.1AX-2020][ax] and 802.1AXdz-2025. [Figure 6-
 
 Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5c30e04af23004b01d83c140031370e34ee31069/harness/lacp_defaulted_test.go) at `5c30e04af23004b01d83c140031370e34ee31069` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53006445203). The separate stand run has `results.sha256` digest `a653d01de1324c633055307b7c2fedd70ff79d5f2db3c1734188f537b1f9393e`.
 
+### LACP global transitions
+
+Source review remains open under the same draft limitations. [`port_disabled`](https://github.com/glebvmx/rattler-switch/blob/a10c9b667c315a9373e98f12c6d3a9a189bfeb9d/lacp/src/lib.rt) evaluates BEGIN and changes to effective Aggregation before link loss. The [Port proof](https://github.com/glebvmx/rattler-switch/blob/a10c9b667c315a9373e98f12c6d3a9a189bfeb9d/lacp/specs/Port.antt) covers initialization on both link indications, plain loss with retained selection, the absence of an override on a stable operational port and clearing Partner Synchronization. [checkLACPPort](https://github.com/glebvmx/rattler-switch/blob/a10c9b667c315a9373e98f12c6d3a9a189bfeb9d/harness/lacp_port_test.go) compares all three results. The controller must discard queued captures on PortDisabled and apply the selection request. The test interface carries no selection state or buffered packet.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -195,7 +199,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model Initialize, PortDisabled and reconfiguration before selection, transmission and Mux |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery) and [global transitions](#lacp-global-transitions) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model link restoration before selection, transmission and Mux |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |

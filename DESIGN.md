@@ -102,6 +102,12 @@ At zero without a decoded arrival, [recordDefault](https://1.ieee802.org/wp-cont
 
 With no decoded arrival, the sample stays unchanged. On arrival, [recordPDU](#recording-a-received-lacpdu) restores Current and reloads the timeout. This follows the [draft Receive diagram](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=72). The controller must handle configuration changes, link loss, selection and transmission separately. The sample checks cannot detect a change that leaves the same effective defaults.
 
+## LACP Initialize and PortDisabled
+
+Evaluate `lacp::port_disabled` before processing a capture. The [draft Receive diagram, Figure 6-14](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=72) gives initialization priority over loss of the physical link. BEGIN or a difference between operational Aggregation and administrative Aggregation gated by point-to-point operation invokes [the administrative defaults](#lacp-expired-recovery-and-defaults). The result requests Unselected and immediately enters PortDisabled with Partner Synchronization clear. This also applies on a live link.
+
+With matching Aggregation and no BEGIN, an inoperable link clears only Partner Synchronization. The previous selection and peer identity survive. The retained timer is inert while disabled. In both cases the caller must discard the pending capture. The controller owns selection, the disabled state and the link indication. An operational link without initialization returns no override. That result alone cannot authorize forwarding or resume a disabled timer. Administrative changes outside the Aggregation comparison require a controller decision about BEGIN.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

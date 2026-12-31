@@ -60,6 +60,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Current expiry](PROOFS.md#lacp-current-expiry) handles timeout and two passive ends, giving a decoded arrival priority at the expiry boundary.
   - [Expired recovery and defaults](PROOFS.md#lacp-expired-recovery-and-defaults) restore Current on receipt or apply administrative defaults at the second timeout.
   - [Defaulted recovery](PROOFS.md#lacp-defaulted-recovery) closes the Current → Expired → Defaulted → Current sequence.
-  - Next, model Initialize and PortDisabled, including configuration changes and loss of the physical link. Selection, transmission and Mux follow.
+  - [Initialize and PortDisabled](PROOFS.md#lacp-initialize-and-portdisabled) distinguish BEGIN and effective Aggregation changes from physical link loss.
+  - Next, resume from PortDisabled through Expired. Then model selection updates, transmission and Mux.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
