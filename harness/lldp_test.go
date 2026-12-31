@@ -87,6 +87,12 @@ func checkLLDP(t *testing.T, c *Client, state Response) {
 	}
 	check(append(p[:], 0), false)
 	check(append(p[:], make([]byte, 22)...), false)
+	// The largest legal envelope reaches the codec. One more byte
+	// must fail framing even when all declared bytes are present.
+	check(append(p[:], make([]byte, 4096-len(p))...), false)
+	oversize := encoder{buf: []byte{59}}
+	oversize.short(4097)
+	checkRSTPReply(t, c, append(oversize.buf, make([]byte, 4097)...), []byte{2})
 	swapped := p
 	copy(swapped[:9], p[9:18])
 	copy(swapped[9:18], p[:9])
