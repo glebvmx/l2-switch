@@ -34,6 +34,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Confirmed topology changes](PROOFS.md#confirmed-topology-changes) carry activity by full Port ID across commands. Only confirmed entry generates a local event. Replays and stale reports leave history intact.
   - [Confirmed topology change targets](PROOFS.md#confirmed-topology-change-targets) select propagation and FDB flush recipients from one stamped observation round. The mask excludes the source and is empty on replay.
   - [Confirmed TC propagation](PROOFS.md#confirmed-tc-propagation) starts idle recipient timers and requests new information on the same snapshot. Running timers keep their remaining time. Propagation cannot echo back.
-  - Next, map the flush mask to configured bridge ports for the current configuration generation. Reject stale, incomplete or duplicate mappings before issuing flushes. Study network-wide loop freedom independently.
+  - [FDB flush planning](PROOFS.md#fdb-flush-planning) maps the confirmed target mask to configured bridge ports. A stale generation, missing port or duplicate binding invalidates the entire plan.
+  - Next, turn the plan into ordered FlushPort commands. Recheck the configuration generation and reserve enough sequence numbers for all recipients before issuing the first command. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

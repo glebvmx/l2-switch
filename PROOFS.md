@@ -367,6 +367,18 @@ The [driver tests](harness/confirmed_targets_test.go) cover 3,072 masks across f
 
 [Driver tests](harness/confirmed_targets_test.go) compare opcode 31 and opcode 32 with a Go oracle, including 3,072 masks, 192 timer combinations, expiry, re-entry, independent sources, replay and 255 ports. These results cover a single local propagation step. They do not establish delivery, FDB mutation or network-wide convergence.
 
+## FDB flush planning
+
+[AnTT proofs](rstp/specs/FlushMap.antt) relate [the plan](DESIGN.md#fdb-flush-planning) to the target bits of a supplied propagation result.
+
+| Property | Checked claim |
+|---|---|
+| Generation | `stale` rejects a mismatched generation. `checked` recovers the current nonzero generation and the exact ordered filter of the bindings. |
+| Coverage | `checked` and `width` give equal lengths for configured IDs, bindings, timed rows and target bits. `unique` excludes equal bridge IDs at different positions. |
+| Selection | `position` matches the full local ID, establishes configured membership and equates membership in the result with the target bit at that position. |
+
+[Opcode 33 tests](harness/flush_map_test.go) exercise the bridge snapshot, reverse order, a live recipient timer, replay, malformed inputs and reconfiguration with unchanged IDs. The controller supplies the physical mapping and must keep the sample in its original configuration. These claims cover planning only.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

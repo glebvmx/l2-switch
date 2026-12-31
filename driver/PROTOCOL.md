@@ -50,6 +50,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 30 | fields of opcode 13, Hello Time 2, list of (optional (command generation 8, Agreement input), seconds 4, current generation 8, reported generation 8, observation) | Track local topology changes across phase confirmations |
 | 31 | fields of opcode 30 with each sample extended by snapshot stamp 8, list of (stamp 8, observation, edge flag) | Select propagation and flush targets at each confirmation |
 | 32 | fields of opcode 31 | Apply a local TC to the selected recipient timers |
+| 33 | fields of opcode 32, configuration generation 8, list of (RSTP Port ID 2, bridge port ID 2) | Plan FDB flushes against the current bridge configuration |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -346,3 +347,12 @@ Immediately after the target flags, read one recipient newInfo flag per timed
 row in the same order. The source's own newInfo stays in its optional signal.
 The final rows include recipient timer updates. The trace never transmits
 frames or flushes the persistent bridge.
+
+Opcode 33 appends one [mapping](../DESIGN.md#fdb-flush-planning) after
+the entire opcode 32 trace. Supply one binding per timed row in order,
+including the source. The list accepts at most 256 records for decoding.
+After each sample's recipient newInfo flags, the reply adds the configuration
+generation (8 bytes) and a list of bridge port IDs (2 bytes each) in target
+order. A quiet sample has a zero count. A stale, incomplete or duplicate
+mapping returns only the negative header. Malformed records return byte 2.
+The bridge generation, sequence and FDB remain unchanged.

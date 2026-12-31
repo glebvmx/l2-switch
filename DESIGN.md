@@ -362,6 +362,14 @@ The result keeps the original target mask for FDB flush planning. A second vecto
 
 Carry the rows in `confirmation.phase.rows`, the pending command and history into the next sample. The source keeps its own signal, including its own `new_info`. Propagation neither creates another source event nor records a recipient phase confirmation. A future independent local entry can still trigger detection. The controller retains pending transmission requests across samples, sends frames and performs any FDB flushes separately.
 
+## FDB flush planning
+
+Call `rstp::plan_flush` on the [propagation result](#confirmed-tc-propagation) before committing the sample. Read the current generation and all configured port IDs from the same bridge state. The controller supplies a generation and one `PortBinding` per timed row, in row order. Each binding pairs a full RSTP Port ID (including priority) with a configured bridge port ID. For example, rows 0x8001 and 0x9002 may map to ports 42 and 7 respectively. A mask of false, true then selects port 7.
+
+The controller owns the physical association and keeps it fixed for the configuration's lifetime. Discard pending samples and mappings on reconfiguration, even when the IDs are unchanged. The model checks the nonzero generation independently of the phase generation and observation stamp. It requires complete coverage of 1–255 ports, increasing RSTP port numbers, exact local IDs and distinct configured destinations. All bindings participate, even on replay. A mismatch returns `None`. Recover from the pre-sample checkpoint without applying a partial result.
+
+The plan contains the generation and the selected bridge IDs in timed row order. It uses `targets`, so a running recipient timer cannot suppress a flush. A valid quiet sample returns an empty list. Planning leaves the bridge unchanged. The controller must still check the generation at dispatch and order flushes in the same sequence space as link updates.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.
