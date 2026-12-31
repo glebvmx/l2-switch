@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, true, false, None, Some, leb, eqb, ◌≡◌, ◌&&◌
+from Rattle.lacp.types use TxClock, Lacpdu, NoTx, Fast, Slow
+from Rattle.lacp.specs use read_flags, transmit, stop_tx, limit, tx_due, stopped, sent, deferred, wait_tx, arm_tx
+from std.Path use refl
+
+pub invalid : (t : TxClock) (p : Lacpdu) (b up g : Bool) →
+    leb t.remaining (limit t.mode) ≡ false → transmit t p b up g ≡ None
+invalid t p b up g bad = rw bad refl
+
+pub reset : (t : TxClock) (p : Lacpdu) (b up g : Bool) →
+    leb t.remaining (limit t.mode) ≡ true → stop_tx p b up ≡ true →
+    transmit t p b up g ≡ Some stopped
+reset t p b up g ok stop = rw (ok, stop) refl
+
+pub emit : (t : TxClock) (p : Lacpdu) →
+    leb t.remaining (limit t.mode) ≡ true → stop_tx p false true ≡ false →
+    tx_due t.mode t.remaining t.ntt (read_flags p.partner.state).short_timeout ≡ true →
+    transmit t p false true true ≡ Some (sent p)
+emit t p ok live due = rw (ok, live, due) refl
+
+pub blocked : (t : TxClock) (p : Lacpdu) →
+    leb t.remaining (limit t.mode) ≡ true → stop_tx p false true ≡ false →
+    transmit t p false true false ≡ Some (deferred t p)
+blocked t p ok live =
+    let no : (tx_due t.mode t.remaining t.ntt (read_flags p.partner.state).short_timeout && false) ≡ false =
+            grind_qf in
+    rw (ok, live, no) refl
+
+pub quiet : (t : TxClock) (p : Lacpdu) (g : Bool) →
+    leb t.remaining (limit t.mode) ≡ true → stop_tx p false true ≡ false →
+    tx_due t.mode t.remaining t.ntt (read_flags p.partner.state).short_timeout ≡ false →
+    transmit t p false true g ≡ Some (deferred t p)
+quiet t p g ok live idle = rw (ok, live, idle) refl
+
+pub pending : (t : TxClock) (short : Bool) → t.ntt ≡ true →
+    ((wait_tx NoTx t short).ntt ≡ true) × (wait_tx Fast t short ≡ t) × (wait_tx Slow t short ≡ t)
+pending t short n = (n, rw n refl, refl)
+
+pub accelerate : (t : TxClock) → tx_due Slow t.remaining t.ntt true ≡ true
+accelerate t = grind_qf
+
+pub passive : (p : Lacpdu) → (read_flags p.actor.state).active ≡ false →
+    (read_flags p.partner.state).active ≡ false → stop_tx p false true ≡ true
+passive p a b = rw (a, b) refl
+
+pub reload : (p : Lacpdu) →
+    ((sent p).packet ≡ Some p) × ((sent p).next.ntt ≡ false) ×
+    ((read_flags p.partner.state).short_timeout ≡ true →
+        ((sent p).next.mode ≡ Fast) × ((sent p).next.remaining ≡ 1)) ×
+    ((read_flags p.partner.state).short_timeout ≡ false →
+        ((sent p).next.mode ≡ Slow) × ((sent p).next.remaining ≡ 30))
+reload p = (refl, refl, λ short. rw short (refl, refl), λ long. rw long (refl, refl))
+
+pub slow-down : (t : TxClock) → t.ntt ≡ false → eqb t.remaining 0 ≡ false →
+    wait_tx Fast t false ≡ arm_tx false false
+slow-down t n left = rw (n, left) refl

@@ -378,3 +378,63 @@ pub fn resume(s: Receive, admin: Defaults, begin: bool, operational: bool,
     next.partner.state = encode_flags(peer);
     advance_expired(Receive { snapshot: next, remaining: 3 - elapsed }, admin, arrival)
 }
+
+#[derive(Clone, Copy)]
+pub enum TxMode { NoTx, Fast, Slow }
+
+#[derive(Clone, Copy)]
+pub struct TxClock {
+    pub mode: TxMode,
+    /// Whole seconds left after the caller accounts for elapsed time.
+    pub remaining: u8,
+    pub ntt: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct TxResult {
+    pub next: TxClock,
+    pub packet: Option<Lacpdu>,
+}
+
+fn arm_tx(short: bool, ntt: bool) -> TxClock
+    ensures { result ≡ specs.arm_tx short ntt }
+{
+    if short {
+        TxClock { mode: TxMode::Fast, remaining: 1, ntt }
+    } else {
+        TxClock { mode: TxMode::Slow, remaining: 30, ntt }
+    }
+}
+
+/// One transmit decision. The caller grants an opportunity only when
+/// it can commit the packet and clock together within the rate limit.
+pub fn transmit(t: TxClock, local: Lacpdu, begin: bool, operational: bool, opportunity: bool) -> Option<TxResult>
+    ensures { result ≡ specs.transmit t local begin operational opportunity }
+{
+    let limit = match t.mode {
+        TxMode::NoTx => 0u8,
+        TxMode::Fast => 1,
+        TxMode::Slow => 30,
+    };
+    if t.remaining > limit { return None; }
+    let peer = read_flags(local.partner.state);
+    if begin || !operational || (!read_flags(local.actor.state).active && !peer.active) {
+        let next = TxClock { mode: TxMode::NoTx, remaining: 0, ntt: false };
+        return Some(TxResult { next, packet: None });
+    }
+    let short = peer.short_timeout;
+    let due = match t.mode {
+        TxMode::NoTx => t.ntt,
+        TxMode::Fast => t.ntt || t.remaining == 0,
+        TxMode::Slow => t.ntt || t.remaining == 0 || short,
+    };
+    if due && opportunity {
+        return Some(TxResult { next: arm_tx(short, false), packet: Some(local) });
+    }
+    let next = match t.mode {
+        TxMode::NoTx => arm_tx(short, t.ntt),
+        TxMode::Fast => if !due && !short { arm_tx(false, false) } else { t },
+        TxMode::Slow => t,
+    };
+    Some(TxResult { next, packet: None })
+}

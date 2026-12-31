@@ -88,7 +88,8 @@ func checkLACPUpdates(t *testing.T, c *Client, state Response) {
 	copy(req[31:33], first[:2])
 	copy(req[1:31], first[2:32])
 	copy(echo, local)
-	check()
+	corrected := check()
+	checkLACPTransmit(t, c, state, corrected)
 
 	for _, index := range []int{31, 32} {
 		saved := req[index]
