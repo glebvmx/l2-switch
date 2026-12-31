@@ -344,6 +344,16 @@ The source's `tc_step` determines whether to propagate. A quiet source yields a 
 
 Read the mask in snapshot order. For simultaneous sources evaluate each against the same starting snapshot and interval. Each mask excludes its own source. The controller owns event scheduling and must avoid applying the elapsed interval twice. It maps RSTP Port IDs to configured bridge IDs, checks the configuration generation and issues any [flush commands](PROOFS.md#port-flush-after-v010) separately with increasing sequence numbers. The calculation never changes the FDB, timers or links. It does not handle flushing on other transitions such as a port going down.
 
+## Confirmed topology change targets
+
+Call `rstp::confirm_targets` with the [local confirmation](#confirmed-topology-changes) arguments, the current snapshot stamp and a slice of `TargetPort` records. Supply a fresh stamp for the observation round and one record per port in timed row order. Each record carries its observation, edge status and stamp. The stamp identifies a controller sample across ports. A command generation identifies a single request across samples. The controller owns stamp freshness and the accuracy of observations.
+
+The call returns the entire `TcConfirmation` and one propagation and FDB flush mask. It uses the post-confirmation rows and election directly. All stamps must match the supplied stamp. All observations must match the full IDs and elected roles, have completed selection, have no update pending and never show forwarding without learning. These checks apply even on a quiet poll. A confirmed source must also be non-edge with the same phase as the report. A stale report can disagree with the current snapshot because it cannot produce a signal.
+
+Only a local detection in this call enables the [target rule](#topology-change-targets). Each true bit identifies another non-edge Root or Designated port observed forwarding in this round. Prior local history controls detection at the source. Recipient eligibility comes from the current observations, independently of earlier commands. A pending command, cancellation, replay or confirmation of continued activity returns an all-false mask.
+
+Carry the returned phase and history forward. A bad snapshot returns outer `None` without partial results. Use the same checkpoint recovery procedure as for `confirm_tc`. This operation selects recipients only. Applying the mask, mapping IDs and issuing ordered flushes remain controller work.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

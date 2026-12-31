@@ -48,6 +48,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 28 | fields of opcode 13, optional (proposing port, length 2, transmitted frame), Agreement input, length 2, capture | Check receipt and request a phase on the same snapshot |
 | 29 | fields of opcode 28, command generation 8, list of (seconds 4, current generation 8, reported generation 8, observation) | Confirm the requested phase across controller samples |
 | 30 | fields of opcode 13, Hello Time 2, list of (optional (command generation 8, Agreement input), seconds 4, current generation 8, reported generation 8, observation) | Track local topology changes across phase confirmations |
+| 31 | fields of opcode 30 with each sample extended by snapshot stamp 8, list of (stamp 8, observation, edge flag) | Select propagation and flush targets at each confirmation |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -322,3 +323,17 @@ inactive states. The final vector, roles and timed rows follow the last sample.
 A bad snapshot, invalid command, non-rapid command or Hello Time below 256
 returns only the negative header. Malformed envelopes return byte 2. The trace
 has private history and leaves the persistent bridge unchanged.
+
+Opcode 31 adds [confirmed target selection](../DESIGN.md#confirmed-topology-change-targets).
+Append the current snapshot stamp and port list immediately after each
+opcode 30 report observation. Include one current observation per timed
+row in order, including the source and edge ports. The list accepts up to
+256 records so the model can reject the oversized case. Stamps are distinct
+from command generations.
+
+After each pending flag and optional signal, the reply adds one target flag
+per timed row in order. The final vector, roles and rows follow all samples.
+An incoherent snapshot, a stamp mismatch or a conflict with a confirmed source
+returns only the negative header, even after earlier valid samples. A coherent
+sample with no detection yields all zero flags. Malformed envelopes return
+byte 2. No propagation or flush is executed.

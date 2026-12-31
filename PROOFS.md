@@ -343,6 +343,18 @@ The [AnTT proofs](rstp/specs/Targets.antt) cover [one source and a full port sna
 
 The [driver test](harness/targets_test.go) checks 24,576 masks on six ports, rejection of invalid samples even for a quiet source, role reselection, port limits and malformed envelopes. The surrounding stream test checks that the FDB and sequence remain unchanged. The proof assumes controller-supplied event history and observations. It does not cover delivery, translation to configured IDs, application of flushes or global loop freedom.
 
+## Confirmed topology change targets
+
+The [AnTT module](rstp/specs/ConfirmedTargets.antt) relates the [combined operation](DESIGN.md#confirmed-topology-change-targets) to local confirmation and the existing target rule.
+
+| Property | Checked result |
+|---|---|
+| Same sample | `checked` recovers the exact confirmation, matching stamps, coherent observations and mask calculation on the returned rows and election. `complete` proves the converse for a bounded snapshot. |
+| Signal and mask | `quiet` gives the all-false mask on a missing signal or absent detection. `entry` gives the exact mask for a matching source. `width` identifies its length with the confirmed row count. |
+| Selected bit | `detected` and `safety` require confirmation, earlier inactivity, a current detection and a matching source. At the selected position there is a different, non-edge, learning and forwarding Root or Designated port with the supplied stamp. |
+
+The [driver tests](harness/confirmed_targets_test.go) cover 3,072 masks across five elected roles, delayed and duplicate reports, re-entry, mixed stamps, expiry, invalid observations, malformed requests and 255 ports. The guarantee assumes accurate controller observations and fresh stamps. It covers selection only. It does not establish delivery or FDB mutation.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
