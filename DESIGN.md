@@ -378,6 +378,12 @@ A nonempty plan requires an accepted link snapshot and up to 255 distinct IDs pr
 
 The returned list reserves the numbers within this writer's operation. Preparation leaves the bridge unchanged. Dispatch each event through `bridge::step` with no frame bytes, keeping exclusive ownership throughout. Each command commits separately. Stop on rejection. On a lost reply, reconcile the writer checkpoint and actual bridge state before proceeding. Regenerating commands from an old plan with fresh numbers can erase entries learned later.
 
+## Combined FDB effect
+
+After all [ordered commands](#ordered-flush-commands) complete without intervening events, each (VID, MAC) lookup depends on the port recorded immediately before the first flush. A hit on any selected port disappears. Every other hit retains its entire entry and a miss stays absent. For example, one MAC on port 10 in VLAN 20 and port 20 in VLAN 10 loses only its VLAN 20 entry when the plan selects ports 30 and 10.
+
+After completion, each original command is stale even if the bridge has learned the same key again. Its sequence has already been consumed or the configuration generation has changed. This guarantee applies to the original command bytes within one bridge lifetime. Discard commands across a reset.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

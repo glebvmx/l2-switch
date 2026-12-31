@@ -36,6 +36,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Confirmed TC propagation](PROOFS.md#confirmed-tc-propagation) starts idle recipient timers and requests new information on the same snapshot. Running timers keep their remaining time. Propagation cannot echo back.
   - [FDB flush planning](PROOFS.md#fdb-flush-planning) maps the confirmed target mask to configured bridge ports. A stale generation, missing port or duplicate binding invalidates the entire plan.
   - [Ordered flush commands](PROOFS.md#ordered-flush-commands) recheck the generation and link snapshot, then allocate a contiguous sequence range for the entire plan before dispatch.
-  - Next, verify the combined FDB effect of dispatching the ordered commands. Check that only entries on selected ports disappear across VLANs and that replay preserves entries learned later. Study network-wide loop freedom independently.
+  - [Combined FDB effect](PROOFS.md#combined-fdb-effect) covers all VLANs. Ordered flushes remove exactly the entries on selected ports. Replaying an original command preserves entries learned later.
+  - Next, study network-wide loop freedom independently. Start with a fixed forwarding snapshot for one VLAN and model parallel links explicitly. Treat changes between snapshots separately.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

@@ -391,6 +391,15 @@ The [driver tests](harness/confirmed_targets_test.go) cover 3,072 masks across f
 
 [Driver tests](harness/flush_commands_test.go) pass the plan bytes from opcode 33 into opcode 34, then dispatch the returned opcode 7 bodies. They cover two configurations, 255 ports, exact fit at the maximum sequence, exhaustion, replay and malformed requests. The proof assumes no intervening events. It gives no atomicity guarantee for transport failures.
 
+## Combined FDB effect
+
+[AnTT proofs](bridge/proofs/FlushEffect.antt) compose the [single-port results](#port-flush-after-v010) over a prepared command list. They assume the bridge invariant and uninterrupted execution through the last command, as established by `FlushCommands.accepted`.
+
+- `lookup` quantifies over VID and MAC. The resulting lookup equals `retain` applied to the original lookup. This preserves misses and all fields of entries whose current port is absent from the plan.
+- `replay` allows any subsequent trace of bridge events, including learning, MAC moves and reconfiguration. Reissuing any member of the completed list returns a silent rejection and leaves the entire later state intact. A driver reset starts a new lifetime outside that trace.
+
+The [stream test](harness/flush_effect_test.go) checks exact snapshots after each command, with two VLANs, moves into and out of the selected ports and the same MAC on different VLANs. It retries the original commands out of order after relearning and again with a new generation and a lower sequence.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
