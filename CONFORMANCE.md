@@ -238,6 +238,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5fc86a951a
 
 Source review remains open for [802.1AX-2020][ax], AXdz and IEEE 802.1Q. [TestLAGRecovery](harness/lag_recovery_test.go) connects [Mux operation](#lacp-mux-operation), [RSTP election](#rstp-election-on-lag-changes), phase confirmation and [logical bridge updates](#logical-lag-link) in one driver session. The [trace and proof limits](PROOFS.md#lag-recovery-e2e) distinguish the tested controller sequence from the individual AnTT results.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/6aebc6df644f7b113eaa05c703d1b7756295051f/harness/lag_recovery_test.go) at `6aebc6df644f7b113eaa05c703d1b7756295051f` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53027390331). The separate stand run has `results.sha256` digest `c3913b46ad4ac553f13e25fefb9c6ee2fde7b867598c1b0b94b7d20f2bc8726e`.
+
+## LLDP mandatory TLVs
+
+Source review remains open for IEEE 802.1AB and applicable amendments. The IEEE working group contributions on [single-frame LLDP](https://www.ieee802.org/1/files/public/docs2025/new-bottorff-lldp-for-lsvr-0425-v00.pdf#page=3) and [MAC identifier subtypes](https://www.ieee802.org/1/files/public/docs2022/60802-Dorr-LLDP-0322-v01.pdf#page=3) inform the [local profile](DESIGN.md#lldp-mandatory-tlvs). [`decode` and `encode`](https://github.com/glebvmx/rattler-switch/blob/d84a008fae2244d77cb8ec47bd8d61c40a6397eb/lldp/src/lib.rt) handle only the mandatory sequence with MAC identifiers. [Roundtrip](https://github.com/glebvmx/rattler-switch/blob/d84a008fae2244d77cb8ec47bd8d61c40a6397eb/lldp/specs/Roundtrip.antt) covers size, field recovery and rejection. [checkLLDP](https://github.com/glebvmx/rattler-switch/blob/d84a008fae2244d77cb8ec47bd8d61c40a6397eb/harness/lldp_test.go) compares a separate TLV parser with the executable.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -266,7 +272,8 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
 | LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit), [aggregator selection](#lacp-aggregator-selection), [Mux binding](#lacp-mux-binding), [wait-to-restore](#lacp-wait-to-restore), [Mux operation](#lacp-mux-operation), [LAG availability](#lag-availability), [logical LAG link](#logical-lag-link) and [RSTP election](#rstp-election-on-lag-changes) based on a draft. [LAG recovery E2E](#lag-recovery-e2e) tested | Check [802.1AX-2020][ax] and AXdz |
-| Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
+| LLDP | [Mandatory TLVs](#lldp-mandatory-tlvs) with MAC identifiers | Neighbor lifetime, optional TLVs and Ethernet framing |
+| Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |
 

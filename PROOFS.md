@@ -604,6 +604,12 @@ One survivor keeps port 7 forwarding. Last loss moves traffic to port 9. Wait-to
 
 AnTT covers the individual transitions linked above. This trace tests their composition with simulated controller observations and fixed port bindings. It does not prove the controller or exercise physical member selection.
 
+## LLDP mandatory TLVs
+
+The [total codec](lldp/src/lib.rt) implements the [wire model](lldp/specs/Lib.antt). For two six-octet identifiers, [Roundtrip](lldp/specs/Roundtrip.antt) proves the 24-byte size and recovery of both identifiers and every TTL below 65536 after encoding. The rejection lemma covers inputs that fail the profile predicate. These claims concern the [mandatory-only profile](DESIGN.md#lldp-mandatory-tlvs).
+
+The [Go oracle](harness/lldp_test.go) walks declared TLV lengths and compares acceptance, both identifiers, the widened TTL and exact encoded bytes. It checks every truncation, every single-byte substitution, shutdown and maximum TTL, swapped identifiers, duplicates, optional TLVs, padding and bad stream framing. The surrounding driver test checks that inspection preserves the bridge snapshot.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

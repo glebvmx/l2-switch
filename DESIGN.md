@@ -222,6 +222,19 @@ Use `rstp::lag_election` for one [logical LAG link](#logical-lag-link). The cont
 
 Carry outstanding commands separately across ordinary timer polls. After confirmation, use the existing synchronization and phase transitions before allowing traffic through `bridge::update_lag`. This election does not itself apply a bridge snapshot.
 
+## LLDP mandatory TLVs
+
+The [codec](lldp/src/lib.rt) accepts a 24-byte LLDPDU with four consecutive TLVs. Each two-byte header contains a seven-bit type and a nine-bit length. The length counts only the value.
+
+| Type | Length | Value |
+|---|---|---|
+| 1 Chassis ID | 7 | Subtype 4 and six MAC octets |
+| 2 Port ID | 7 | Subtype 3 and six MAC octets |
+| 3 Time To Live | 2 | Unsigned seconds in network byte order, including zero |
+| 0 End | 0 | Empty |
+
+This local profile preserves identifier octets without checking address policy or uniqueness. It rejects other subtypes, optional TLVs, duplicates, reordered fields and trailing bytes. A caller must isolate the LLDPDU from the Ethernet envelope, padding and FCS. Inspection neither admits frames to the bridge nor maintains neighbor state.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

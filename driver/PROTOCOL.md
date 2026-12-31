@@ -76,6 +76,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 56 | Aggregator ID 2, enabled 1, count 2, member rows | Query LAG availability |
 | 57 | Generation 8, sequence 8, list of links, opcode 56 body | Commit a full STP snapshot with one logical LAG |
 | 58 | Opcode 13 body, full Port ID 2, logical port ID 2, port admin 1, aggregator enabled 1, delay 2, command generation 8, list of opcode 56 member rows, list of opcode 29 samples | Re-elect RSTP roles on a LAG change and poll discard |
+| 59 | Payload length 2, LLDPDU | Inspect mandatory LLDP TLVs with MAC identifiers |
 
 Opcodes 3, 7 and 57 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -627,3 +628,9 @@ opcode 29. With no request, samples only age the snapshot. A decoded
 invalid membership disables the target. A failed election or timer step
 returns the negative header alone. Framing errors return byte 2.
 The query leaves the bridge unchanged.
+
+Opcode 59 reads one [minimal LLDPDU](../DESIGN.md#lldp-mandatory-tlvs).
+A positive header precedes the Chassis ID MAC (6), Port ID MAC (6), TTL
+in seconds widened to 8 bytes and the re-encoded LLDPDU (24). An unsupported
+or malformed payload returns only the negative header. Invalid framing,
+including a declared length above 4096, returns byte 2. Bridge state is unchanged.
