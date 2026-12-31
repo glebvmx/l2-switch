@@ -24,6 +24,7 @@ pub mod Confirmation
 pub mod ConfirmedTc
 pub mod ConfirmedTargets
 pub mod Propagation
+pub mod FlushMap
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -40,7 +41,7 @@ from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.rstp.types use AgreementInput, AgreementStep
 from Rattle.rstp.types use PhaseRequest, PhaseSample, PhaseResult
-from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort, TcPropagation
+from Rattle.rstp.types use TcHistory, TcConfirmation, TargetPort, TcPropagation, PortBinding, FlushPlan
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -1008,3 +1009,31 @@ propagate_tc h xs s q a hello stamp ps = elim (confirm_targets h xs s q a hello 
         None ↦ None | Some result ↦ Some (propagated plan.0 plan.1 result.0 result.1)
     ]
 ]
+
+abbrev pub bound : List PortBinding → ℕ → Bool
+bound [] id = false
+bound (b ∷ bs) id = eqb b.port id || bound bs id
+
+abbrev pub bindings_ok : ℕ → List TimedPort → List ℕ → List PortBinding → Bool
+bindings_ok prev [] cfg [] = true
+bindings_ok prev [] cfg (_ ∷ _) = false
+bindings_ok prev (_ ∷ _) cfg [] = false
+bindings_ok prev (x ∷ xs) cfg (b ∷ bs) = ltb prev (b.local % 4096) &&
+    eqb b.local x.port.local && not (eqb b.port 0) && was_active cfg b.port &&
+    not (bound bs b.port) && bindings_ok (b.local % 4096) xs cfg bs
+
+abbrev pub flush_ids : List PortBinding → List Bool → List ℕ
+flush_ids [] _ = []
+flush_ids (_ ∷ _) [] = []
+flush_ids (b ∷ bs) (t ∷ ts) = cond t (b.port ∷ flush_ids bs ts) (flush_ids bs ts)
+
+abbrev pub mapped : List TimedPort → List ℕ → List PortBinding → List Bool → Option (List ℕ)
+mapped xs cfg bs ts = cond (bindings_ok 0 xs cfg bs && eqb (length xs) (length ts))
+    (Some (flush_ids bs ts)) None
+
+abbrev pub plan_flush : ℕ → List ℕ → ℕ → List PortBinding → TcPropagation → Option FlushPlan
+plan_flush current cfg gen bs d = cond (not (eqb current 0) && eqb gen current &&
+    ltb 0 (length cfg) && leb (length cfg) 255 && eqb (length bs) (length cfg))
+    (elim (mapped d.confirmation.phase.rows cfg bs d.targets) [
+        None ↦ None | Some ids ↦ Some record { generation = gen; ports = ids; }
+    ]) None

@@ -75,7 +75,7 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 	}
 	// The oracle uses a map keyed by full ID. Only a confirmed sample
 	// updates activity. Compare every event and the entire final snapshot.
-	checkAt := func(xs []clockRow, initial uint32, hello uint16, events ...event) {
+	oracle := func(state Response, ids []uint16, xs []clockRow, initial uint32, hello uint16, events ...event) []byte {
 		t.Helper()
 		next := slices.Clone(xs)
 		for i, x := range next {
@@ -83,6 +83,15 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 		}
 		active := map[uint16]bool{}
 		want := rstpHeader(state, true)
+		flush := func(ports []uint16) {
+			if ids != nil {
+				want.wide(state.Generation)
+				want.short(uint16(len(ports)))
+				for _, id := range ports {
+					want.short(id)
+				}
+			}
+		}
 		for _, p := range events {
 			for i, x := range next {
 				next[i] = x.after(p.elapsed, nil, ignored)
@@ -94,6 +103,7 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 				if p.propagate {
 					want.buf = append(want.buf, make([]byte, len(p.ports))...)
 				}
+				flush(nil)
 				continue
 			}
 			id := p.report.local
@@ -117,10 +127,14 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 			want.flag(entry)
 			want.word(timers[1])
 			var starts []byte
+			var ports []uint16
 			for j, port := range p.ports {
 				eligible := (port.role == 1 || port.role == 2) && !port.edge && port.forward
 				selected := entry && i != j && eligible
 				want.flag(selected)
+				if selected && ids != nil {
+					ports = append(ports, ids[j])
+				}
 				if p.propagate {
 					var request byte
 					if selected && next[j].values[1] == 0 {
@@ -131,6 +145,7 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 				}
 			}
 			want.buf = append(want.buf, starts...)
+			flush(ports)
 		}
 		ports := make([]rolePort, len(next))
 		for i, x := range next {
@@ -140,7 +155,11 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 		for _, x := range next {
 			x.appendRow(&want)
 		}
-		checkRSTPReply(t, c, encode(xs, initial, hello, events), want.buf)
+		return want.buf
+	}
+	checkAt := func(xs []clockRow, initial uint32, hello uint16, events ...event) {
+		t.Helper()
+		checkRSTPReply(t, c, encode(xs, initial, hello, events), oracle(state, nil, xs, initial, hello, events...))
 	}
 
 	check := func(xs []clockRow, hello uint16, events ...event) {
@@ -251,5 +270,6 @@ func checkConfirmedTc(t *testing.T, c *Client, state Response, packet [36]byte) 
 	checkRSTPReply(t, c, encode(rows, 0, 512, nil), []byte{2})
 	checkRSTPReply(t, c, encode(rows, 0, 512, append(long, first)), []byte{2})
 	checkConfirmedTargets(t, c, state, packet, first, check, encode)
+	checkFlushMap(t, c, state, packet, first, encode, oracle)
 	t.Log("RSTP confirmed TC checked 1024 two-port traces, stale reports, expiry and 256 samples")
 }

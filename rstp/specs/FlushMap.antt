@@ -1,0 +1,75 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], true, false, length, ℕ, ◌%◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use zero, suc
+from Rattle.rstp.types use PortBinding, FlushPlan, TcPropagation, TimedPort
+from Rattle.rstp.specs use plan_flush, mapped, bindings_ok, flush_ids, bound, was_active
+from native.List use get_elem?
+
+pub checked : (current : ℕ) (cfg : List ℕ) (gen : ℕ) (bs : List PortBinding)
+    (d : TcPropagation) (p : FlushPlan) → plan_flush current cfg gen bs d ≡ Some p →
+    (current ≢ 0) × (gen ≡ current) × (p.generation ≡ current)
+    × (length bs ≡ length cfg) × (0 < length cfg) × (length cfg ≤ 255)
+    × (bindings_ok 0 d.confirmation.phase.rows cfg bs ≡ true)
+    × (length d.confirmation.phase.rows ≡ length d.targets)
+    × (p.ports ≡ flush_ids bs d.targets)
+checked current cfg gen bs d p hit =
+    let ok : mapped d.confirmation.phase.rows cfg bs d.targets ≡ Some p.ports = grind_qf only hit in
+    (grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit,
+     grind_qf only hit, grind_qf only hit, grind_qf only ok, grind_qf only ok, grind_qf only ok)
+
+pub stale : (current : ℕ) (cfg : List ℕ) (gen : ℕ) (bs : List PortBinding) (d : TcPropagation) →
+    gen ≢ current → plan_flush current cfg gen bs d ≡ None
+stale current cfg gen bs d old = grind_qf only old
+
+-- A selected ID occurs in the output. A clear bit excludes it even when
+-- another row is selected. Distinctness is needed in both directions.
+absent : (bs : List PortBinding) (ts : List Bool) (id : ℕ) →
+    bound bs id ≡ false → was_active (flush_ids bs ts) id ≡ false
+absent [] ts id miss = grind_qf
+absent (_ ∷ _) [] id miss = grind_qf
+absent (b ∷ bs) (t ∷ ts) id miss =
+    let rest = absent bs ts id (grind_qf only miss) in
+    grind_qf only (miss, rest)
+
+member : (bs : List PortBinding) (i : ℕ) (b : PortBinding) →
+    get_elem? bs i ≡ Some b → bound bs b.port ≡ true
+member [] i b at = absurd (grind_qf only at)
+member (c ∷ cs) zero b at = grind_qf only at
+member (c ∷ cs) (suc i) b at = grind_qf only (member cs i b at)
+
+pub position : (prev : ℕ) (xs : List TimedPort) (cfg : List ℕ) (bs : List PortBinding)
+    (ts : List Bool) (i : ℕ) (x : TimedPort) (b : PortBinding) (t : Bool) →
+    bindings_ok prev xs cfg bs ≡ true → get_elem? xs i ≡ Some x →
+    get_elem? bs i ≡ Some b → get_elem? ts i ≡ Some t →
+    (b.local ≡ x.port.local) × (was_active cfg b.port ≡ true)
+    × (was_active (flush_ids bs ts) b.port ≡ t)
+position prev [] cfg bs ts i x b t ok row at bit = absurd (grind_qf only row)
+position prev (_ ∷ _) cfg [] ts i x b t ok row at bit = absurd (grind_qf only at)
+position prev (_ ∷ _) cfg (_ ∷ _) [] i x b t ok row at bit = absurd (grind_qf only bit)
+position prev (y ∷ ys) cfg (c ∷ cs) (s ∷ ss) zero x b t ok row at bit =
+    let miss = absent cs ss c.port (grind_qf only ok) in
+    (grind_qf only (ok, row, at), grind_qf only (ok, at), grind_qf only (miss, at, bit))
+position prev (y ∷ ys) cfg (c ∷ cs) (s ∷ ss) (suc i) x b t ok row at bit =
+    let w = position (c.local % 4096) ys cfg cs ss i x b t (grind_qf only ok) row at bit in
+    let distinct : c.port ≢ b.port = grind_qf only (ok, member cs i b at) in
+    (w.0, w.1, grind_qf only (w.2, distinct))
+
+pub width : (prev : ℕ) (xs : List TimedPort) (cfg : List ℕ) (bs : List PortBinding) →
+    bindings_ok prev xs cfg bs ≡ true → length xs ≡ length bs
+width prev [] cfg [] ok = grind_qf
+width prev [] cfg (_ ∷ _) ok = absurd (grind_qf only ok)
+width prev (_ ∷ _) cfg [] ok = absurd (grind_qf only ok)
+width prev (x ∷ xs) cfg (b ∷ bs) ok =
+    grind_qf only (width (b.local % 4096) xs cfg bs (grind_qf only ok))
+
+pub unique : (prev : ℕ) (xs : List TimedPort) (cfg : List ℕ) (bs : List PortBinding)
+    (i j : ℕ) (b c : PortBinding) → bindings_ok prev xs cfg bs ≡ true →
+    i < j → get_elem? bs i ≡ Some b → get_elem? bs j ≡ Some c → b.port ≢ c.port
+unique prev xs cfg [] i j b c ok lt at later = absurd (grind_qf only at)
+unique prev [] cfg (_ ∷ _) i j b c ok lt at later = absurd (grind_qf only ok)
+unique prev (_ ∷ _) cfg (_ ∷ _) i zero b c ok lt at later = absurd (grind_qf only lt)
+unique prev (x ∷ xs) cfg (a ∷ bs) zero (suc j) b c ok lt at later =
+    grind_qf only (ok, at, member bs j c later)
+unique prev (x ∷ xs) cfg (a ∷ bs) (suc i) (suc j) b c ok lt at later =
+    unique (a.local % 4096) xs cfg bs i j b c (grind_qf only ok) (grind_qf only lt) at later

@@ -1451,3 +1451,61 @@ pub fn propagate_tc(history: TcHistory, rows: &[TimedPort], seconds: u32,
     confirmation.phase.rows = next;
     Some(TcPropagation { confirmation, targets, new_info })
 }
+
+#[derive(Clone, Copy)]
+pub struct PortBinding {
+    pub local: u16,
+    pub port: u16,
+}
+
+#[derive(Drop)]
+pub struct FlushPlan {
+    pub generation: u64,
+    pub ports: Vec<u16>,
+}
+
+fn bound(bindings: &[PortBinding], port: u16) -> bool
+    ensures { result ≡ specs.bound bindings.now port }
+{
+    for &b in bindings {
+        if b.port == port { return true; }
+    }
+    false
+}
+
+// Validate every binding, including the source and unselected recipients.
+fn mapped(rows: &[TimedPort], configured: &[u16], bindings: &[PortBinding],
+    targets: &[bool]) -> Option<Vec<u16>>
+    ensures { result ≡ specs.mapped rows.now configured.now bindings.now targets.now }
+{
+    let mut rest = bindings;
+    let mut mask = targets;
+    let mut previous = 0;
+    let mut ports = Vec::new();
+    for &row in rows {
+        let (b, tail) = rest.split_first()?;
+        let (target, more) = mask.split_first()?;
+        let number = b.local % 4096;
+        if number <= previous || b.local != row.port.local || b.port == 0
+            || !was_active(configured, b.port) || bound(tail, b.port) { return None; }
+        if *target { ports.push(b.port); }
+        previous = number;
+        rest = tail;
+        mask = more;
+    }
+    if !rest.is_empty() || !mask.is_empty() { return None; }
+    Some(ports)
+}
+
+/// Read current and configured from the same bridge state. The mapping
+/// belongs to that configuration, independently of phase and poll stamps.
+pub fn plan_flush(current: u64, configured: &[u16], generation: u64,
+    bindings: &[PortBinding], step: &TcPropagation) -> Option<FlushPlan>
+    ensures { result ≡ specs.plan_flush current configured.now generation bindings.now step.now }
+{
+    if current == 0 || generation != current || configured.is_empty()
+        || configured.len() > 255 || bindings.len() != configured.len() { return None; }
+    let ports = mapped(step.confirmation.phase.rows.as_slice(), configured,
+        bindings, step.targets.as_slice())?;
+    Some(FlushPlan { generation, ports })
+}

@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use bound-given, mapped-given
+from Rattle.rstp.specs use bound as assigned, bindings_ok, flush_ids
 from Rattle.rstp.crate.given use apply_propagation-given
 from Rattle.rstp.specs use propagated_rows, recipient_info
 from RattleGenerated.Prelude use eqb, length
@@ -157,4 +159,18 @@ apply_propagation = record {
         × (s.next ++ propagated_rows s.row-iterator s.rest.now s.hello
             ≡ propagated_rows s.rows.now s.targets.now s.hello)
         × (s.requests ++ recipient_info s.row-iterator s.rest.now ≡ recipient_info s.rows.now s.targets.now);
+}
+
+abbrev pub bound {𝓁} : bound-given {𝓁, _}
+bound = record {
+    loop-b = λ s. assigned s.b-iterator s.port ≡ assigned s.bindings.now s.port;
+}
+
+abbrev pub mapped {𝓁} : mapped-given {𝓁, _}
+mapped = record {
+    loop-row = λ s.
+        (bindings_ok s.previous s.row-iterator s.configured.now s.rest.now
+            ≡ bindings_ok 0 s.rows.now s.configured.now s.bindings.now)
+        × (eqb (length s.row-iterator) (length s.mask.now) ≡ eqb (length s.rows.now) (length s.targets.now))
+        × (s.ports ++ flush_ids s.rest.now s.mask.now ≡ flush_ids s.bindings.now s.targets.now);
 }
