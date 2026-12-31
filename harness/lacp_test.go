@@ -67,6 +67,7 @@ func checkLACP(t *testing.T, c *Client, state Response) {
 	}
 	t.Logf("LACP v1 checked %d truncations, two oversized payloads and %d single-byte cases", len(packet), sweeps)
 	checkLACPFlags(t, c, state)
+	checkLACPPartner(t, c, state)
 }
 
 func checkLACPFlags(t *testing.T, c *Client, state Response) {

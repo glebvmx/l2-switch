@@ -113,3 +113,29 @@ pub fn encode_flags(f: Flags) -> u8
         + 8 * bit(f.synchronization) + 16 * bit(f.collecting)
         + 32 * bit(f.distributing) + 64 * bit(f.defaulted) + 128 * bit(f.expired)
 }
+
+#[derive(Clone, Copy)]
+pub struct PartnerCheck {
+    pub matches: bool,
+    pub maintained: bool,
+    pub synchronization: bool,
+}
+
+/// Evaluate the synchronization part of recordPDU for a local operational
+/// Actor and one received PDU. The received Partner describes us.
+pub fn check_partner(local: Info, p: Lacpdu) -> PartnerCheck
+    ensures { result ≡ specs.check_partner local p }
+{
+    let ours = read_flags(local.state);
+    let peer = read_flags(p.actor.state);
+    let reported = read_flags(p.partner.state);
+    let matches = local.system == p.partner.system && local.key == p.partner.key
+        && local.port_priority == p.partner.port_priority && local.port == p.partner.port
+        && ours.aggregation == reported.aggregation;
+    let maintained = peer.active || (ours.active && reported.active);
+    PartnerCheck {
+        matches,
+        maintained,
+        synchronization: peer.synchronization && maintained && (matches || !peer.aggregation),
+    }
+}

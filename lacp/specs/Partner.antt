@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use true, false, ◌≡◌
+from Rattle.lacp.types use Info, Lacpdu
+from Rattle.lacp.specs use read_flags, matches, maintained, check_partner
+
+pub identity : (a b : Info) → matches a b ≡ true →
+    (a.system ≡ b.system) × (a.key ≡ b.key) × (a.port_priority ≡ b.port_priority) ×
+    (a.port ≡ b.port) × ((read_flags a.state).aggregation ≡ (read_flags b.state).aggregation)
+identity a b ok = (grind_qf only ok, grind_qf only ok, grind_qf only ok,
+    grind_qf only ok, grind_qf only ok)
+
+pub match : (a b : Info) → a.system ≡ b.system → a.key ≡ b.key →
+    a.port_priority ≡ b.port_priority → a.port ≡ b.port →
+    (read_flags a.state).aggregation ≡ (read_flags b.state).aggregation → matches a b ≡ true
+match a b s k r n g = grind_qf only (s, k, r, n, g)
+
+pub passive-peer : (a : Info) (p : Lacpdu) → (read_flags p.actor.state).active ≡ false →
+    maintained a p ≡ true →
+    ((read_flags a.state).active ≡ true) × ((read_flags p.partner.state).active ≡ true)
+passive-peer a p passive ok = (grind_qf only (passive, ok), grind_qf only (passive, ok))
+
+pub active-peer : (a : Info) (p : Lacpdu) → (read_flags p.actor.state).active ≡ true →
+    maintained a p ≡ true
+active-peer a p active = grind_qf only active
+
+pub acknowledged : (a : Info) (p : Lacpdu) → (read_flags a.state).active ≡ true →
+    (read_flags p.partner.state).active ≡ true → maintained a p ≡ true
+acknowledged a p active seen = grind_qf only (active, seen)
+
+pub required : (a : Info) (p : Lacpdu) → (check_partner a p).synchronization ≡ true →
+    ((read_flags p.actor.state).synchronization ≡ true) × (maintained a p ≡ true) ×
+    ((read_flags p.actor.state).aggregation ≡ true → matches a p.partner ≡ true)
+required a p ok = (grind_qf only ok, grind_qf only ok, λ agg. grind_qf only (ok, agg))
+
+pub aligned : (a : Info) (p : Lacpdu) → (read_flags p.actor.state).synchronization ≡ true →
+    maintained a p ≡ true → matches a p.partner ≡ true → (check_partner a p).synchronization ≡ true
+aligned a p sync live ok = grind_qf only (sync, live, ok)
+
+pub solitary : (a : Info) (p : Lacpdu) → (read_flags p.actor.state).synchronization ≡ true →
+    maintained a p ≡ true → (read_flags p.actor.state).aggregation ≡ false →
+    (check_partner a p).synchronization ≡ true
+solitary a p sync live single = grind_qf only (sync, live, single)

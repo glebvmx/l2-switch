@@ -223,6 +223,7 @@ enum Command<'a> {
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
     InspectLacp(&'a [u8], bool),
+    CheckPartner(lacp::Info, &'a [u8]),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -398,6 +399,16 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             }
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
+        42 => {
+            let local = lacp::Info {
+                system: wide(&mut input)?,
+                key: short(&mut input)?,
+                port_priority: short(&mut input)?,
+                port: short(&mut input)?,
+                state: byte(&mut input)?,
+            };
+            Command::CheckPartner(local, frame(&mut input)?)
+        }
         35 => {
             let vid = short(&mut input)?;
             let count = short(&mut input)?;
@@ -1254,6 +1265,17 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         Command::Replay(n, id, bytes) => return Some(replay(state, n, id, bytes)),
         Command::InspectLacp(bytes, flags_only) => {
             let out = inspect_lacp(&state, bytes, flags_only);
+            return Some((state, out));
+        }
+        Command::CheckPartner(local, bytes) => {
+            let pdu = lacp::decode(bytes);
+            let mut out = header(&state, pdu.is_some(), 0);
+            if let Some(p) = pdu {
+                let result = lacp::check_partner(local, p);
+                out.push(if result.matches { 1 } else { 0 });
+                out.push(if result.maintained { 1 } else { 0 });
+                out.push(if result.synchronization { 1 } else { 0 });
+            }
             return Some((state, out));
         }
         Command::InspectRstp(bytes) => {

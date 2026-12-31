@@ -1,9 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Roundtrip
 pub mod StateBits
+pub mod Partner
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, length, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
-from Rattle.lacp.types use Flags, Info, Lacpdu
+    Bool, List, None, Option, Some, [], cond, eqb, length, not, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
+from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
 
@@ -60,3 +61,20 @@ abbrev pub encode_flags : Flags → ℕ
 encode_flags f = bit f.active + 2 * bit f.short_timeout + 4 * bit f.aggregation
     + 8 * bit f.synchronization + 16 * bit f.collecting + 32 * bit f.distributing
     + 64 * bit f.defaulted + 128 * bit f.expired
+
+abbrev pub matches : Info → Info → Bool
+matches local reported = eqb local.system reported.system && eqb local.key reported.key &&
+    eqb local.port_priority reported.port_priority && eqb local.port reported.port &&
+    eqb (bit (read_flags local.state).aggregation) (bit (read_flags reported.state).aggregation)
+
+abbrev pub maintained : Info → Lacpdu → Bool
+maintained local p = (read_flags p.actor.state).active ||
+    ((read_flags local.state).active && (read_flags p.partner.state).active)
+
+abbrev pub check_partner : Info → Lacpdu → PartnerCheck
+check_partner local p = record {
+    matches = matches local p.partner;
+    maintained = maintained local p;
+    synchronization = (read_flags p.actor.state).synchronization && maintained local p &&
+        (matches local p.partner || not (read_flags p.actor.state).aggregation);
+}
