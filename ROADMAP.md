@@ -39,6 +39,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Combined FDB effect](PROOFS.md#combined-fdb-effect) covers all VLANs. Ordered flushes remove exactly the entries on selected ports. Replaying an original command preserves entries learned later.
   - [Static forwarding graph](PROOFS.md#static-forwarding-graph) checks a supplied one-VLAN snapshot for cycles. Each active wire counts separately, including parallel links.
   - [Port graph projection](PROOFS.md#port-graph-projection) derives active wires from paired bridge ports for one VLAN and observation round. It checks both endpoints and rejects ambiguous wiring and hairpin ports.
-  - Next, check transitions between two snapshots of the same wiring. Account for intermediate port states when one end changes before the other. Two acyclic snapshots alone do not rule out a transient cycle.
+  - [Port graph transitions](PROOFS.md#port-graph-transitions) check arbitrary endpoint order on fixed wiring, including cables active only during a change.
+  - Next, split unsafe changes into a blocking phase and an enabling phase. Require current confirmation of the intermediate blocking state before enabling any new forwarding port.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

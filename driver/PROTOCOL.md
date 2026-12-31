@@ -54,6 +54,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 34 | configuration generation 8, list of bridge port IDs (2 each) | Prepare ordered FlushPort commands for one plan |
 | 35 | VID 2, list of (bridge ID 8, bridge ID 8) | Check a fixed VLAN forwarding graph for cycles |
 | 36 | VID 2, stamp 8, local bridge ID 8, expected generation 8, expected sequence 8, list of remote bridges, list of cables | Derive and check the graph from port snapshots |
+| 37 | Opcode 36 fields, target stamp 8, list of target bridges | Check arbitrary endpoint order on the same cables |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -394,3 +395,14 @@ A valid request returns the positive header with zero outputs, an acyclic
 flag and a list of active wires in opcode 35 format, in cable order.
 A cycle clears the flag. An invalid snapshot or wiring returns only the
 negative header. Malformed requests return byte 2. The bridge is unchanged.
+
+Opcode 37 checks [port graph transitions](../DESIGN.md#port-graph-transitions).
+Append a strictly later stamp and the target snapshots in remote bridge
+format, including the local bridge if wired. The initial local state still
+comes from the persistent bridge. Target counters must be nonzero. The
+controller supplies a coherent target plan for the same endpoint IDs.
+
+The reply uses opcode 36 format. Its list includes each cable that can
+forward for any combination of the two endpoint states. A clear flag means
+a cycle is possible. Invalid combinations reject the entire request even
+if both snapshots alone are valid. No changes are applied.

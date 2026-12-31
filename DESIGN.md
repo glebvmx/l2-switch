@@ -403,6 +403,14 @@ A port contributes only when enabled, unblocked, forwarding and a member of the 
 
 Pass the returned wires to [the static graph check](#static-forwarding-graph). A valid projection may contain a cycle. For example, two forwarding trunk cables between the same bridges yield two wires. Blocking a single endpoint of one cable leaves just one wire. The check is read-only and does not cover transitions between snapshots.
 
+## Port graph transitions
+
+Use `topology::envelope(start, end, vid, old, new, cables)` before changing ports on fixed wiring. Supply two coherent rounds with increasing stamps and one common cable list. Both rounds must resolve every wired endpoint. The controller owns the physical wiring, bridge identities, observation freshness and the target plan. The projection assumptions above apply throughout.
+
+For each cable, check all four pairs of old and new endpoint states. Any invalid pair rejects the request, including an intermediate tagging mismatch. Include the cable once if any pair forwards. For example, suppose A–B and B–C forward throughout. On C–A only C forwards initially and only A forwards at the end. Enabling A before blocking C closes a temporary cycle even though C–A is absent from both snapshots.
+
+Run `rstp::forwarding_forest` on the result. A pass covers every order in which ports switch atomically between their two supplied states. A cycle means unrestricted ordering is unsafe. A controller with a confirmed blocking phase can check each phase separately. Additional states within a port, recabling, VLAN translation and changes outside the plan require separate checks.
+
 ## FDB representation after v0.1.0
 
 The released linear table defines the order of snapshots. Development builds keep the same order and a second copy of each entry in one of 257 chains. Taking the MAC modulo 257 before adding the VID keeps the arithmetic within a 64-bit word. A lookup scans one chain and compares the full pair. All keys can collide, so the worst case remains linear.

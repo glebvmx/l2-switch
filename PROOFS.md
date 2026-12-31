@@ -419,6 +419,16 @@ The [AnTT module](topology/specs/Projection.antt) verifies the [projection](DESI
 
 [Driver tests](harness/port_graph_test.go) cover 576 endpoint combinations, cyclic and blocked topologies, duplicate endpoints, missing links, stale local counters, mixed stamps and malformed records. The controller remains responsible for remote freshness, correct physical wiring and completeness. The proof covers one snapshot.
 
+## Port graph transitions
+
+The [AnTT transition proof](topology/specs/Transition.antt) connects the [maximum graph](DESIGN.md#port-graph-transitions) on fixed cables to the static forest theorem.
+
+- `covered` shows each old/new endpoint combination is valid on a checked cable and any forwarding combination contributes its wire.
+- `thin` restricts the cut for each retained wire to earlier retained wires. It preserves cable order and multiplicity.
+- `safe` shows that accepting the maximum graph implies acceptance of every intermediate graph selected by independent endpoint choices. It assumes atomic port changes and the two supplied rounds. It gives no guarantee of convergence or enforcement by the controller.
+
+The [driver tests](harness/port_graph_test.go) enumerate all 4,096 transitions on a triangle and 64 intermediate choices per transition. They also check mixed tagging, parallel cables, stale counters, invalid targets and malformed records.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
