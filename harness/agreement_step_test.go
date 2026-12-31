@@ -8,6 +8,13 @@ import (
 	"testing"
 )
 
+type stepSample struct {
+	control
+	epoch, captured uint64
+	p2p, open       bool
+	frame           []byte
+}
+
 // Build the proposing bridge's election from a separate upstream port.
 // The target is the second row and has a different timer from the first.
 func checkAgreementStep(t *testing.T, c *Client, state Response, sent proposalPort, offer [36]byte, root, alternate []byte) {
@@ -21,14 +28,8 @@ func checkAgreementStep(t *testing.T, c *Client, state Response, sent proposalPo
 	target := clockRow{rolePort{advertisement{offer, sent.obs.local, 2}, true, false},
 		[9]uint32{257, 0, 257, 0, 257, 0, 99, 128, 2}}
 	rows := []clockRow{up, target}
-	type sample struct {
-		control
-		epoch, captured uint64
-		p2p, open       bool
-		frame           []byte
-	}
-	current := sample{control{observation: sent.obs, delay: 512, rapid: true}, sent.epoch, sent.epoch, true, true, root}
-	request := func(xs []clockRow, seconds uint32, a sample) []byte {
+	current := stepSample{control{observation: sent.obs, delay: 512, rapid: true}, sent.epoch, sent.epoch, true, true, root}
+	request := func(xs []clockRow, seconds uint32, a stepSample) []byte {
 		e := encoder{buf: timerRequest(sent.bridge, xs, seconds)}
 		e.buf[0] = 28
 		e.flag(a.open)
@@ -50,7 +51,7 @@ func checkAgreementStep(t *testing.T, c *Client, state Response, sent proposalPo
 		e.short(uint16(len(a.frame)))
 		return append(e.buf, a.frame...)
 	}
-	check := func(xs []clockRow, seconds uint32, a sample, agreed, pending bool) {
+	check := func(xs []clockRow, seconds uint32, a stepSample, agreed, pending bool) {
 		t.Helper()
 		next := slices.Clone(xs)
 		ports := make([]rolePort, len(xs))
@@ -110,11 +111,11 @@ func checkAgreementStep(t *testing.T, c *Client, state Response, sent proposalPo
 		a.frame = bad
 		check(rows, 1, a, false, true)
 	}
-	for _, change := range []func(*sample){
-		func(a *sample) { a.role = 1 },
-		func(a *sample) { a.selected = false },
-		func(a *sample) { a.updating = true },
-		func(a *sample) { a.epoch++ },
+	for _, change := range []func(*stepSample){
+		func(a *stepSample) { a.role = 1 },
+		func(a *stepSample) { a.selected = false },
+		func(a *stepSample) { a.updating = true },
+		func(a *stepSample) { a.epoch++ },
 	} {
 		a := learning
 		change(&a)
@@ -153,7 +154,7 @@ func checkAgreementStep(t *testing.T, c *Client, state Response, sent proposalPo
 	asRoot.role = 1
 	check(other, 1, asRoot, false, false)
 
-	reject := func(xs []clockRow, a sample) {
+	reject := func(xs []clockRow, a stepSample) {
 		t.Helper()
 		checkRSTPReply(t, c, request(xs, 1, a), rstpHeader(state, false).buf)
 	}
@@ -172,5 +173,6 @@ func checkAgreementStep(t *testing.T, c *Client, state Response, sent proposalPo
 		checkRSTPReply(t, c, req[:i], []byte{2})
 	}
 	checkRSTPReply(t, c, append(req, 0), []byte{2})
+	checkConfirmation(t, c, state, sent.bridge, rows, current, request)
 	t.Log("RSTP Agreement step checked 1536 guard cases, stale epochs, expiry and reelection")
 }

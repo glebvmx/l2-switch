@@ -20,6 +20,7 @@ pub mod Wait
 pub mod ExchangeTrace
 pub mod Receipt
 pub mod AgreementStepProof
+pub mod Confirmation
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -35,6 +36,7 @@ from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest, Agreemen
 from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.rstp.types use AgreementInput, AgreementStep
+from Rattle.rstp.types use PhaseRequest, PhaseSample, PhaseResult
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -802,3 +804,70 @@ agreement_step b xs s q a bs = cond (ltb a.delay 256) None (elim (advance_time b
         None ↦ None | Some x ↦ Some (agreement_result b result.0 result.1 x q a bs)
     ]
 ])
+
+abbrev pub phase_matches : Phase → Observed → Bool
+phase_matches Discarding o = not o.learning && not o.forwarding
+phase_matches Learning o = o.learning && not o.forwarding
+phase_matches Forwarding o = o.learning && o.forwarding
+
+abbrev pub command : ℕ → AgreementInput → ℕ → AgreementStep → TimedPort → PhaseRequest
+command b a g d x = record {
+    bridge = b; local = a.observed.local; generation = g; change = d.change;
+    hold = eligible d.change.role x.timers (controls a d.agreed) &&
+        not a.observed.forwarding && phase_matches d.change.phase a.observed;
+}
+
+abbrev pub request_phase : ℕ → List TimedPort → ℕ → Option Outstanding → AgreementInput →
+    List ℕ → ℕ → Option (AgreementStep × PhaseRequest)
+request_phase b xs s p a bs g = elim (agreement_step b xs s p a bs) [
+    None ↦ None
+  | Some d ↦ elim (find_timed d.rows a.observed.local) [
+        None ↦ None | Some x ↦ Some (d, command b a g d x)
+    ]
+]
+
+abbrev pub with_delay : TimedPort → ℕ → TimedPort
+with_delay x fd =
+    let t = x.timers in
+    record { port = x.port; timers = record {
+        hello_when = t.hello_when; tc_while = t.tc_while; fd_while = fd;
+        rcvd_info_while = t.rcvd_info_while; rr_while = t.rr_while; rb_while = t.rb_while;
+        mdelay_while = t.mdelay_while; edge_delay_while = t.edge_delay_while; tx_count = t.tx_count;
+    }; }
+
+abbrev pub phase_result : List TimedPort → Selection → Option PhaseRequest → Bool → PhaseResult
+phase_result ys c p ok = record { rows = ys; choice = c; pending = p; confirmed = ok; }
+
+abbrev pub commit_phase : List TimedPort → PhaseRequest → TimedPort → List TimedPort
+commit_phase ys q x = cond q.hold ys (replace_timed ys q.local (with_delay x q.change.fd_while))
+
+abbrev pub check_phase : ℕ → List TimedPort → Selection → PhaseRequest → PhaseSample → TimedPort → PhaseResult
+check_phase b ys c q a x =
+    let closed = phase_result ys c None false in
+    let wait = phase_result ys c (Some q) false in
+    let o = a.observed in
+    let r = role_id q.change.role in
+    cond (eqb (role_id (assign b c.root x.port)) r)
+        (cond (eqb a.reported q.generation && eqb o.local q.local)
+            (cond (eqb (role_id o.role) r)
+                (cond (o.selected && not o.updating && phase_matches q.change.phase o)
+                    (phase_result (commit_phase ys q x) c None true) wait)
+                closed)
+            wait)
+        closed
+
+abbrev pub resolve_phase : ℕ → List TimedPort → Selection → Option PhaseRequest → PhaseSample → PhaseResult
+resolve_phase b ys c p a =
+    let closed = phase_result ys c None false in
+    elim p [
+        None ↦ closed
+      | Some q ↦ cond (eqb b q.bridge && eqb a.generation q.generation)
+            (elim (find_timed ys q.local) [
+                None ↦ closed | Some x ↦ check_phase b ys c q a x
+            ]) closed
+    ]
+
+abbrev pub confirm_phase : ℕ → List TimedPort → ℕ → Option PhaseRequest → PhaseSample → Option PhaseResult
+confirm_phase b xs s p a = elim (advance_time b xs s) [
+    None ↦ None | Some z ↦ Some (resolve_phase b z.0 z.1 p a)
+]

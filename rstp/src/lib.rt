@@ -440,6 +440,16 @@ fn retired(rows: &[TimedPort], local: u16) -> bool
     true
 }
 
+fn eligible(role: LocalRole, t: Timers, c: Controls) -> bool
+    ensures { result ≡ specs.eligible role t c }
+{
+    let o = c.observed;
+    let id = role_id(role);
+    o.selected && !o.updating && id == role_id(o.role) && (id == 1 || id == 2)
+        && !c.sync && !c.disputed && (!o.forwarding || o.learning)
+        && !(id == 2 && c.re_root && t.rr_while != 0)
+}
+
 fn decide(role: LocalRole, t: Timers, c: Controls, others_retired: bool) -> PortChange
     ensures { result ≡ specs.decide role t c others_retired }
 {
@@ -447,9 +457,7 @@ fn decide(role: LocalRole, t: Timers, c: Controls, others_retired: bool) -> Port
     let id = role_id(role);
     let delay = c.delay as u32;
     // A role change or unresolved conflict requires a fresh discard round.
-    if !o.selected || o.updating || id != role_id(o.role) || (id != 1 && id != 2)
-        || c.sync || c.disputed || (o.forwarding && !o.learning)
-        || (id == 2 && c.re_root && t.rr_while != 0) {
+    if !eligible(role, t, c) {
         return PortChange { role, phase: Phase::Discarding, fd_while: delay };
     }
     if o.forwarding {
@@ -1180,10 +1188,99 @@ pub fn agreement_step(bridge: u64, rows: &[TimedPort], seconds: u32,
         };
         receive_agreement(pending, port, input.captured, bytes)
     } else { (None, false) };
-    let controls = Controls {
-        observed: input.observed, delay: input.delay, sync: input.sync, disputed: input.disputed,
-        re_root: input.re_root, rapid: input.rapid, agreed,
-    };
+    let controls = transition_controls(input, agreed);
     let change = decide(role, x.timers, controls, retired(next.as_slice(), local));
     Some(AgreementStep { rows: next, choice, pending, agreed, change })
+}
+
+fn transition_controls(input: AgreementInput, agreed: bool) -> Controls
+    ensures { result ≡ specs.controls input agreed }
+{
+    Controls {
+        observed: input.observed, delay: input.delay, sync: input.sync, disputed: input.disputed,
+        re_root: input.re_root, rapid: input.rapid, agreed,
+    }
+}
+
+/// One controller command. Its generation is independent of the Proposal epoch.
+#[derive(Drop)]
+pub struct PhaseRequest {
+    bridge: u64,
+    local: u16,
+    generation: u64,
+    change: PortChange,
+    hold: bool,
+}
+
+/// Bind the command to the exact election and target that produced it.
+pub fn request_phase(bridge: u64, rows: &[TimedPort], seconds: u32,
+    pending: Option<Outstanding>, input: AgreementInput, bytes: &[u8], generation: u64)
+    -> Option<(AgreementStep, PhaseRequest)>
+    ensures { result ≡ specs.request_phase bridge rows.now seconds pending input bytes.now generation }
+{
+    let d = agreement_step(bridge, rows, seconds, pending, input, bytes)?;
+    let o = input.observed;
+    let x = find_timed(d.rows.as_slice(), o.local)?;
+    let c = transition_controls(input, d.agreed);
+    // Holding an eligible phase must never restore an earlier countdown.
+    let hold = eligible(d.change.role, x.timers, c) && !o.forwarding
+        && phase_matches(d.change.phase, o);
+    let request = PhaseRequest { bridge, local: o.local, generation, change: d.change, hold };
+    Some((d, request))
+}
+
+fn phase_matches(phase: Phase, o: Observed) -> bool
+    ensures { result ≡ specs.phase_matches phase o }
+{
+    match phase {
+        Phase::Discarding => !o.learning && !o.forwarding,
+        Phase::Learning => o.learning && !o.forwarding,
+        Phase::Forwarding => o.learning && o.forwarding,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct PhaseSample {
+    pub generation: u64,
+    pub reported: u64,
+    pub observed: Observed,
+}
+
+#[derive(Drop)]
+pub struct PhaseResult {
+    pub rows: Vec<TimedPort>,
+    pub choice: Selection,
+    pub pending: Option<PhaseRequest>,
+    pub confirmed: bool,
+}
+
+/// Re-elect on the current snapshot even for a late report. Carry only the
+/// returned request to the next sample. A closed command cannot fire again.
+pub fn confirm_phase(bridge: u64, rows: &[TimedPort], seconds: u32,
+    pending: Option<PhaseRequest>, sample: PhaseSample) -> Option<PhaseResult>
+    ensures { result ≡ specs.confirm_phase bridge rows.now seconds pending sample }
+{
+    let (next, choice) = advance_time(bridge, rows, seconds)?;
+    let mut result = PhaseResult { rows: next, choice, pending: None, confirmed: false };
+    let Some(q) = pending else { return Some(result); };
+    if bridge != q.bridge || sample.generation != q.generation { return Some(result); }
+    let Some(mut x) = find_timed(result.rows.as_slice(), q.local) else { return Some(result); };
+    let role = role_id(q.change.role);
+    if role_id(assign(bridge, result.choice.root, x.port)) != role { return Some(result); }
+    let o = sample.observed;
+    if sample.reported != q.generation || o.local != q.local {
+        result.pending = Some(q);
+        return Some(result);
+    }
+    if role_id(o.role) != role { return Some(result); }
+    if !o.selected || o.updating || !phase_matches(q.change.phase, o) {
+        result.pending = Some(q);
+        return Some(result);
+    }
+    if !q.hold {
+        x.timers.fd_while = q.change.fd_while;
+        result.rows = replace_timed(result.rows.as_slice(), q.local, x);
+    }
+    result.confirmed = true;
+    Some(result)
 }

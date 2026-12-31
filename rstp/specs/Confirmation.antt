@@ -1,0 +1,97 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Some, Option, true, false, ℕ, ◌≡◌, ◌≢◌
+from Rattle.rstp.types use AgreementInput, AgreementStep, Outstanding, Selection, TimedPort,
+    PhaseRequest, PhaseSample, PhaseResult
+from Rattle.rstp.specs use agreement_step, request_phase, command, find_timed, advance_time,
+    confirm_phase, resolve_phase, phase_result, phase_matches, commit_phase, with_delay,
+    assign, role_id
+from std.Path use refl
+use Rattle.rstp.specs.AgreementStepProof as step
+use Rattle.rstp.specs.Transmit as tx
+
+-- No second election or caller-supplied change at issuance.
+pub issued : (b : ℕ) (xs : List TimedPort) (s : ℕ) (p : Option Outstanding)
+    (a : AgreementInput) (bs : List ℕ) (g : ℕ) (d : AgreementStep) (q : PhaseRequest) →
+    request_phase b xs s p a bs g ≡ Some (d, q) →
+    step.Step b xs s p a bs d × (q.bridge ≡ b) × (q.local ≡ a.observed.local)
+    × (q.generation ≡ g) × (q.change ≡ d.change)
+issued b xs s p a bs g d q hit =
+    let ok : agreement_step b xs s p a bs ≡ Some d = grind_qf only hit in
+    let w = step.checked b xs s p a bs d ok in
+    let bound : q ≡ command b a g d w.2 = grind_qf only (hit, ok, w.3) in
+    (w, grind_qf only bound, grind_qf only bound, grind_qf only bound, grind_qf only bound)
+
+pub tick : (b : ℕ) (xs : List TimedPort) (s : ℕ) (p : Option PhaseRequest) (a : PhaseSample)
+    (ys : List TimedPort) (c : Selection) → advance_time b xs s ≡ Some (ys, c) →
+    confirm_phase b xs s p a ≡ Some (resolve_phase b ys c p a)
+tick b xs s p a ys c advanced = grind_qf only advanced
+
+-- Cancellation and success both pass None to the next sample.
+pub closed : (b : ℕ) (ys : List TimedPort) (c : Selection) (a : PhaseSample) →
+    resolve_phase b ys c None a ≡ phase_result ys c None false
+closed b ys c a = refl
+
+pub cancelled : (b : ℕ) (ys : List TimedPort) (c : Selection) (q : PhaseRequest) (a : PhaseSample) →
+    let off = resolve_phase b ys c (Some q) a ≡ phase_result ys c None false in
+    (b ≢ q.bridge → off) × (a.generation ≢ q.generation → off)
+    × (find_timed ys q.local ≡ None → off)
+    × ((x : TimedPort) → find_timed ys q.local ≡ Some x →
+        role_id (assign b c.root x.port) ≢ role_id q.change.role → off)
+cancelled b ys c q a = (λ bad. grind_qf only bad, λ old. grind_qf only old,
+    λ miss. grind_qf only miss, λ x at other. grind_qf only (at, other))
+
+-- An unrelated or delayed observation cannot consume the live command.
+pub queued : (ys : List TimedPort) (c : Selection) (q : PhaseRequest) (a : PhaseSample) (x : TimedPort) →
+    a.generation ≡ q.generation → find_timed ys q.local ≡ Some x →
+    role_id (assign q.bridge c.root x.port) ≡ role_id q.change.role →
+    let r = resolve_phase q.bridge ys c (Some q) a in
+    (a.reported ≢ q.generation → r ≡ phase_result ys c (Some q) false)
+    × (a.observed.local ≢ q.local → r ≡ phase_result ys c (Some q) false)
+queued ys c q a x current at role =
+    (λ old. grind_qf only (current, at, role, old), λ other. grind_qf only (current, at, role, other))
+
+abbrev pub Matches : ℕ → Selection → PhaseRequest → PhaseSample → TimedPort → Type 0
+Matches b c q a x =
+    (b ≡ q.bridge) × (a.generation ≡ q.generation) × (a.reported ≡ q.generation)
+    × (a.observed.local ≡ q.local) × (role_id (assign b c.root x.port) ≡ role_id q.change.role)
+    × (role_id a.observed.role ≡ role_id q.change.role) × (a.observed.selected ≡ true)
+    × (a.observed.updating ≡ false) × (phase_matches q.change.phase a.observed ≡ true)
+
+pub accepted : (b : ℕ) (ys : List TimedPort) (c : Selection) (q : PhaseRequest)
+    (a : PhaseSample) (r : PhaseResult) → resolve_phase b ys c (Some q) a ≡ r → r.confirmed ≡ true →
+    (x : TimedPort) × (find_timed ys q.local ≡ Some x) × Matches b c q a x
+    × (r ≡ phase_result (commit_phase ys q x) c None true)
+accepted b ys c q a r hit ok = cases (find_timed ys q.local) refl
+  where
+    cases : (v : Option TimedPort) → find_timed ys q.local ≡ v →
+        (x : TimedPort) × (find_timed ys q.local ≡ Some x) × Matches b c q a x
+        × (r ≡ phase_result (commit_phase ys q x) c None true)
+    cases None miss = absurd (grind_qf only (hit, ok, miss))
+    cases (Some x) at = (x, at,
+        (grind_qf only (hit, ok, at), grind_qf only (hit, ok, at), grind_qf only (hit, ok, at),
+        grind_qf only (hit, ok, at), grind_qf only (hit, ok, at), grind_qf only (hit, ok, at),
+        grind_qf only (hit, ok, at), grind_qf only (hit, ok, at), grind_qf only (hit, ok, at)),
+        grind_qf only (hit, ok, at))
+
+pub complete : (b : ℕ) (ys : List TimedPort) (c : Selection) (q : PhaseRequest)
+    (a : PhaseSample) (x : TimedPort) → find_timed ys q.local ≡ Some x → Matches b c q a x →
+    resolve_phase b ys c (Some q) a ≡ phase_result (commit_phase ys q x) c None true
+complete b ys c q a x at w = grind_qf only (at, w.0, w.1, w.2, w.3, w.4, w.5, w.6, w.7, w.8)
+
+pub delay : (ys : List TimedPort) (q : PhaseRequest) (x : TimedPort) →
+    find_timed ys q.local ≡ Some x →
+    (x.port.local ≡ q.local) × (q.hold ≡ true → commit_phase ys q x ≡ ys)
+    × (q.hold ≡ false → tx.Single ys (commit_phase ys q x) x (with_delay x q.change.fd_while))
+delay ys q x at =
+    let one = tx.single ys q.local x (with_delay x q.change.fd_while) at in
+    (one.0, λ hold. grind_qf only hold, λ write. rw write one.1)
+
+pub unchanged : (b : ℕ) (ys : List TimedPort) (c : Selection) (q : PhaseRequest)
+    (a : PhaseSample) (r : PhaseResult) → resolve_phase b ys c (Some q) a ≡ r →
+    r.confirmed ≡ false → (r.rows ≡ ys) × (r.choice ≡ c)
+unchanged b ys c q a r hit miss = cases (find_timed ys q.local) refl
+  where
+    cases : (v : Option TimedPort) → find_timed ys q.local ≡ v → (r.rows ≡ ys) × (r.choice ≡ c)
+    cases None absent = (grind_qf only (hit, absent), grind_qf only (hit, absent))
+    cases (Some x) at = (grind_qf only (hit, at, miss), grind_qf only (hit, at, miss))
