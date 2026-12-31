@@ -175,6 +175,7 @@ enum Command<'a> {
     Replay(u32, u16, &'a [u8]),
     InspectRstp(&'a [u8]),
     InspectRstFrame(&'a [u8]),
+    AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
     CompareRstp(Advertisement<'a>, Advertisement<'a>),
     SelectRoot(u64, Vec<Advertisement<'a>>),
@@ -216,6 +217,13 @@ fn observed(input: &mut &[u8]) -> Option<rstp::Observed> {
     Some(rstp::Observed {
         local, role, selected: flag(input)?, updating: flag(input)?,
         learning: flag(input)?, forwarding: flag(input)?,
+    })
+}
+
+fn proposal_port(input: &mut &[u8]) -> Option<rstp::ProposalPort> {
+    Some(rstp::ProposalPort {
+        epoch: wide(input)?, bridge: wide(input)?, root: wide(input)?, cost: word(input)?,
+        observed: observed(input)?, rapid: flag(input)?, point_to_point: flag(input)?,
     })
 }
 
@@ -329,6 +337,17 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 _ => TimerQuery::Snapshot,
             };
             Command::TickRstp(bridge, seconds, rows, query)
+        }
+        27 => {
+            let port = proposal_port(&mut input)?;
+            let sent = frame(&mut input)?;
+            let count = short(&mut input)?;
+            if count > 256 { return None; }
+            let mut events = Vec::new();
+            for _i in 0..count {
+                events.push((proposal_port(&mut input)?, wide(&mut input)?, frame(&mut input)?));
+            }
+            Command::AgreementReceipt(port, sent, events)
         }
         17 => Command::InspectRstFrame(frame(&mut input)?),
         18 => Command::ReceiveInfo(word(&mut input)?, flag(&mut input)?, advertisement(&mut input)?,
@@ -770,6 +789,19 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
         }
         Command::InspectRstFrame(bytes) => {
             let out = inspect_rst_frame(&state, bytes)?;
+            return Some((state, out));
+        }
+        Command::AgreementReceipt(port, sent, events) => {
+            let mut pending = rstp::sent_proposal(port, sent);
+            let mut out = header(&state, pending.is_some(), 0);
+            if pending.is_some() {
+                for &(current, captured, bytes) in events.as_slice() {
+                    let (next, agreed) = rstp::receive_agreement(pending, current, captured, bytes);
+                    out.push(if agreed { 1 } else { 0 });
+                    out.push(if next.is_some() { 1 } else { 0 });
+                    pending = next;
+                }
+            }
             return Some((state, out));
         }
         Command::ReceiveInfo(seconds, enabled, a, timers, bytes) => {

@@ -1,0 +1,109 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    List, None, Some, Option, [], Bool, true, false, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌%◌, ◌/◌, ◌||◌
+from Rattle.rstp.types use ProposalPort, Outstanding, RstFrame, DesignatedPort
+from Rattle.rstp.specs use proposing, proposal_sent, sent_proposal, matches_reply, agreement_reply,
+    receive_agreement, decode_frame, role_id, message
+from Rattle.election.specs use better
+from Rattle.rstp.specs.Sync use same
+from std.Path use refl
+
+pub registered : (p : ProposalPort) (bs : List ℕ) (q : Outstanding) →
+    sent_proposal p bs ≡ Some q →
+    (f : RstFrame) × (decode_frame bs ≡ Some f) × (proposal_sent p f ≡ true)
+    × (q.offer ≡ f.bpdu) × (q.epoch ≡ p.epoch)
+    × (q.offer.flags / 2 % 2 ≡ 1) × (q.offer.flags / 4 % 4 ≡ 3)
+registered p bs q hit = cases (decode_frame bs) refl
+  where
+    cases : (v : Option RstFrame) → decode_frame bs ≡ v →
+        (f : RstFrame) × (decode_frame bs ≡ Some f) × (proposal_sent p f ≡ true)
+        × (q.offer ≡ f.bpdu) × (q.epoch ≡ p.epoch)
+        × (q.offer.flags / 2 % 2 ≡ 1) × (q.offer.flags / 4 % 4 ≡ 3)
+    cases None miss = absurd (grind_qf only (miss, hit))
+    cases (Some f) at = (f, at, grind_qf only (at, hit), grind_qf only (at, hit),
+        grind_qf only (at, hit), grind_qf only (at, hit), grind_qf only (at, hit))
+
+-- Only a current, still-selected Designated port can accept a reply.
+pub accepted : (q : Outstanding) (p : ProposalPort) (g : ℕ) (bs : List ℕ)
+    (r : Option Outstanding) → receive_agreement (Some q) p g bs ≡ (r, true) →
+    (r ≡ None) × (g ≡ q.epoch) × (p.epoch ≡ q.epoch) × (p.observed.role ≡ DesignatedPort)
+    × (p.observed.local ≡ q.offer.port) × (p.bridge ≡ q.offer.sender)
+    × (p.root ≡ q.offer.root) × (p.cost ≡ q.offer.cost)
+    × (p.rapid ≡ true) × (p.point_to_point ≡ true)
+    × (p.observed.selected ≡ true) × (p.observed.updating ≡ false)
+    × (agreement_reply q.offer bs ≡ true)
+accepted q p g bs r hit =
+    (grind_qf only hit, grind_qf only hit, grind_qf only hit,
+        same p.observed.role DesignatedPort (grind_qf only hit),
+        grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit,
+        grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit)
+
+pub wire : (q : Outstanding) (bs : List ℕ) → agreement_reply q.offer bs ≡ true →
+    (f : RstFrame) × (decode_frame bs ≡ Some f) × (matches_reply q.offer f ≡ true)
+    × (f.bpdu.flags / 64 % 2 ≡ 1) × (f.bpdu.flags / 2 % 2 ≡ 0) × (f.bpdu.root ≡ q.offer.root)
+    × (better (message f.bpdu q.offer.port) (message q.offer q.offer.port) ≡ false)
+wire q bs hit = cases (decode_frame bs) refl
+  where
+    cases : (v : Option RstFrame) → decode_frame bs ≡ v →
+        (f : RstFrame) × (decode_frame bs ≡ Some f) × (matches_reply q.offer f ≡ true)
+        × (f.bpdu.flags / 64 % 2 ≡ 1) × (f.bpdu.flags / 2 % 2 ≡ 0) × (f.bpdu.root ≡ q.offer.root)
+        × (better (message f.bpdu q.offer.port) (message q.offer q.offer.port) ≡ false)
+    cases None miss = absurd (grind_qf only (miss, hit))
+    cases (Some f) at = (f, at, grind_qf only (at, hit), grind_qf only (at, hit),
+        grind_qf only (at, hit), grind_qf only (at, hit), grind_qf only (at, hit))
+
+pub complete : (q : Outstanding) (p : ProposalPort) (bs : List ℕ) (f : RstFrame) →
+    p.epoch ≡ q.epoch → proposing p q.offer ≡ true → decode_frame bs ≡ Some f →
+    matches_reply q.offer f ≡ true → receive_agreement (Some q) p q.epoch bs ≡ (None, true)
+complete q p bs f current local at valid = grind_qf only (current, local, at, valid)
+
+-- A stale queued capture must not consume a newer live Proposal.
+pub stale : (q : Outstanding) (p : ProposalPort) (g : ℕ) (bs : List ℕ) →
+    p.epoch ≡ q.epoch → proposing p q.offer ≡ true → g ≢ q.epoch →
+    receive_agreement (Some q) p g bs ≡ (Some q, false)
+stale q p g bs current local old = grind_qf only (current, local, old)
+
+abbrev pub Event : Type 0
+Event = ProposalPort × ℕ × List ℕ
+
+abbrev pub trace : Option Outstanding → List Event → Option Outstanding × Bool
+trace q [] = (q, false)
+trace q (x ∷ xs) =
+    let step = receive_agreement q x.0 x.1 x.2 in
+    let rest = trace step.0 xs in
+    (rest.0, step.1 || rest.1)
+
+pub closed : (xs : List Event) → trace None xs ≡ (None, false)
+closed [] = refl
+closed (x ∷ xs) = grind_qf only (closed xs)
+
+-- Includes a change back to Designated with exactly the original vector.
+pub changed : (q : Outstanding) (p : ProposalPort) (g : ℕ) (bs : List ℕ) (xs : List Event) →
+    (p.observed.role ≢ DesignatedPort → trace (Some q) ((p, g, bs) ∷ xs) ≡ (None, false))
+    × (p.epoch ≢ q.epoch → trace (Some q) ((p, g, bs) ∷ xs) ≡ (None, false))
+changed q p g bs xs =
+    let diff : p.observed.role ≢ DesignatedPort → role_id p.observed.role ≢ 2 =
+        λ no eq. no (same p.observed.role DesignatedPort eq) in
+    (λ no. grind_qf only (diff no, closed xs), λ stale. grind_qf only (stale, closed xs))
+
+pub once : (q : Outstanding) (p : ProposalPort) (g : ℕ) (bs : List ℕ)
+    (r : Option Outstanding) (xs : List Event) → receive_agreement (Some q) p g bs ≡ (r, true) →
+    trace r xs ≡ (None, false)
+once q p g bs r xs hit = rw (accepted q p g bs r hit).0 (closed xs)
+
+-- The only way to have an outstanding offer after a prefix is to keep
+-- the original one, without having accepted any earlier reply.
+kept : (a : Option Outstanding) (p : ProposalPort) (g : ℕ) (bs : List ℕ) (q : Outstanding) →
+    (receive_agreement a p g bs).0 ≡ Some q →
+    (a ≡ Some q) × ((receive_agreement a p g bs).1 ≡ false)
+kept None p g bs q hit = absurd (grind_qf only hit)
+kept (Some x) p g bs q hit = (grind_qf only hit, grind_qf only hit)
+
+pub survivor : (a : Option Outstanding) (xs : List Event) (q : Outstanding) →
+    (trace a xs).0 ≡ Some q → (a ≡ Some q) × ((trace a xs).1 ≡ false)
+survivor a [] q hit = (hit, refl)
+survivor a (x ∷ xs) q hit =
+    let step = receive_agreement a x.0 x.1 x.2 in
+    let tail = survivor step.0 xs q hit in
+    let first = kept a x.0 x.1 x.2 q tail.0 in
+    (first.0, grind_qf only (first.1, tail.1))

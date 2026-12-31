@@ -873,6 +873,15 @@ pub struct AgreementTx {
     pub delay: u16,
 }
 
+fn times_ok(age: u32, max_age: u16, hello: u16, delay: u16) -> bool
+    ensures { result ≡ specs.times_ok age max_age hello delay }
+{
+    age < (max_age as u32) && max_age >= 1536 && max_age <= 10240
+        && hello >= 256 && hello <= 512 && delay >= 1024 && delay <= 7680
+        && (max_age as u32) + 512 <= 2 * (delay as u32)
+        && (max_age as u32) >= 2 * ((hello as u32) + 256)
+}
+
 fn tx_times(rows: &[TimedPort], root: u16, tx: AgreementTx) -> Option<(u16, u16, u16)>
     ensures { result ≡ specs.tx_times rows.now root tx }
 {
@@ -884,10 +893,7 @@ fn tx_times(rows: &[TimedPort], root: u16, tx: AgreementTx) -> Option<(u16, u16,
         (((m.age as u32) + 384) / 256 * 256, m.max_age, m.delay)
     };
     // Check the effective times before narrowing the rounded Message Age.
-    if age >= (max_age as u32) || max_age < 1536 || max_age > 10240
-        || tx.hello < 256 || tx.hello > 512 || delay < 1024 || delay > 7680
-        || (max_age as u32) + 512 > 2 * (delay as u32)
-        || (max_age as u32) < 2 * ((tx.hello as u32) + 256) { return None; }
+    if !times_ok(age, max_age, tx.hello, delay) { return None; }
     Some((age as u16, max_age, delay))
 }
 
@@ -1058,4 +1064,75 @@ pub fn end_exchange(e: Exchange) -> RoundState
     ensures { result ≡ e.round.state }
 {
     e.round.state
+}
+
+/// Confirmed Designated port and the vector it would advertise. The
+/// controller changes epoch on every new Proposal or intervening role change.
+#[derive(Clone, Copy)]
+pub struct ProposalPort {
+    pub epoch: u64,
+    pub bridge: u64,
+    pub root: u64,
+    pub cost: u32,
+    pub observed: Observed,
+    pub rapid: bool,
+    pub point_to_point: bool,
+}
+
+#[derive(Drop)]
+pub struct Outstanding {
+    epoch: u64,
+    offer: Bpdu,
+}
+
+fn proposing(p: ProposalPort, m: Bpdu) -> bool
+    ensures { result ≡ specs.proposing p m }
+{
+    let o = p.observed;
+    p.rapid && p.point_to_point && o.selected && !o.updating && role_id(o.role) == 2
+        && (!o.forwarding || o.learning) && o.local % 4096 != 0 && o.local == m.port
+        && p.bridge == m.sender && p.root == m.root && p.cost == m.cost
+}
+
+/// Register the actual transmitted Proposal, not a pending transmit request.
+pub fn sent_proposal(p: ProposalPort, bytes: &[u8]) -> Option<Outstanding>
+    ensures { result ≡ specs.sent_proposal p bytes.now }
+{
+    let f = decode_frame(bytes)?;
+    let m = f.bpdu;
+    // Bits 1–3 are Proposal and Designated. Agreement must be clear.
+    if !individual(f.src) || !proposing(p, m) || m.flags / 2 % 8 != 7 || m.flags >= 64
+        || (m.flags / 16 % 2 == 1) != p.observed.learning
+        || (m.flags / 32 % 2 == 1) != p.observed.forwarding
+        || !times_ok(m.age as u32, m.max_age, m.hello, m.delay)
+        || info_lifetime(m) == 0 { return None; }
+    Some(Outstanding { epoch: p.epoch, offer: m })
+}
+
+fn agreement_reply(offer: Bpdu, bytes: &[u8]) -> bool
+    ensures { result ≡ specs.agreement_reply offer bytes.now }
+{
+    let Some(f) = decode_frame(bytes) else { return false; };
+    let m = f.bpdu;
+    let role = m.flags / 4 % 4;
+    let phase = m.flags / 16 % 4;
+    // Agreement without Proposal. Alternate is quiet, Root may forward
+    // only while learning. TC is independent of this decision.
+    individual(f.src) && m.flags >= 64 && m.flags % 4 < 2
+        && ((role == 1 && phase == 0) || (role == 2 && phase != 2))
+        && m.port % 4096 != 0 && m.sender % 281474976710656 != offer.sender % 281474976710656
+        && m.root == offer.root && times_ok(m.age as u32, m.max_age, m.hello, m.delay)
+        && !election::better(message(m, offer.port), message(offer, offer.port))
+}
+
+/// Recheck the local port before considering any capture, including an
+/// empty sample. A queued frame keeps its epoch from capture time.
+pub fn receive_agreement(pending: Option<Outstanding>, p: ProposalPort, captured: u64, bytes: &[u8])
+    -> (Option<Outstanding>, bool)
+    ensures { result ≡ specs.receive_agreement pending p captured bytes.now }
+{
+    let Some(q) = pending else { return (None, false); };
+    if p.epoch != q.epoch || !proposing(p, q.offer) { return (None, false); }
+    if captured == q.epoch && agreement_reply(q.offer, bytes) { return (None, true); }
+    (Some(q), false)
 }

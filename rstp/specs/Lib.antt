@@ -18,6 +18,7 @@ pub mod AgreementFrame
 pub mod Transmit
 pub mod Wait
 pub mod ExchangeTrace
+pub mod Receipt
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -31,6 +32,7 @@ from Rattle.rstp.types use TcInput, TcSignal, RstFrame
 from Rattle.rstp.types use RxAction, Ignored, Recorded, Repeated, ArrivalResult
 from Rattle.rstp.types use RoundState, ProposalRound, AgreementRequest, AgreementTx
 from Rattle.rstp.types use Exchange, ExchangeConfig
+from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -719,4 +721,48 @@ release_exchange e = elim e.observed [
     None ↦ (e, None)
   | Some o ↦ let a = release_agreement e.round (exchange_tx e.config o) e.config.hold in
         (exchange a.0 e.config (Some o), a.1)
+]
+
+abbrev pub proposing : ProposalPort → Bpdu → Bool
+proposing p m =
+    let o = p.observed in
+    p.rapid && p.point_to_point && o.selected && not o.updating && eqb (role_id o.role) 2 &&
+    (not o.forwarding || o.learning) && not (eqb (o.local % 4096) 0) && eqb o.local m.port &&
+    eqb p.bridge m.sender && eqb p.root m.root && eqb p.cost m.cost
+
+abbrev pub proposal_sent : ProposalPort → RstFrame → Bool
+proposal_sent p f =
+    let m = f.bpdu in
+    individual f.src && proposing p m && eqb (m.flags / 2 % 8) 7 && ltb m.flags 64 &&
+    eqb (m.flags / 16 % 2) (bit p.observed.learning) &&
+    eqb (m.flags / 32 % 2) (bit p.observed.forwarding) &&
+    times_ok m.age m.max_age m.hello m.delay && ltb 0 (info_lifetime m)
+
+abbrev pub sent_proposal : ProposalPort → List ℕ → Option Outstanding
+sent_proposal p bs = elim (decode_frame bs) [
+    None ↦ None
+  | Some f ↦ cond (proposal_sent p f) (Some (record { epoch = p.epoch; offer = f.bpdu; })) None
+]
+
+abbrev pub matches_reply : Bpdu → RstFrame → Bool
+matches_reply offer f =
+    let m = f.bpdu in
+    let role = m.flags / 4 % 4 in
+    let phase = m.flags / 16 % 4 in
+    individual f.src && leb 64 m.flags && ltb (m.flags % 4) 2 &&
+    ((eqb role 1 && eqb phase 0) || (eqb role 2 && not (eqb phase 2))) &&
+    not (eqb (m.port % 4096) 0) &&
+    not (eqb (m.sender % 281474976710656) (offer.sender % 281474976710656)) &&
+    eqb m.root offer.root && times_ok m.age m.max_age m.hello m.delay &&
+    not (better (message m offer.port) (message offer offer.port))
+
+abbrev pub agreement_reply : Bpdu → List ℕ → Bool
+agreement_reply offer bs = elim (decode_frame bs) [ None ↦ false | Some f ↦ matches_reply offer f ]
+
+abbrev pub receive_agreement : Option Outstanding → ProposalPort → ℕ → List ℕ → Option Outstanding × Bool
+receive_agreement pending p captured bs = elim pending [
+    None ↦ (None, false)
+  | Some q ↦ cond (eqb p.epoch q.epoch && proposing p q.offer)
+        (cond (eqb captured q.epoch && agreement_reply q.offer bs) (None, true) (Some q, false))
+        (None, false)
 ]

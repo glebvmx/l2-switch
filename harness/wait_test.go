@@ -20,7 +20,7 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 		req[0] = 25
 		return req
 	}
-	expect := func(req []byte, next []clockRow, target int, hold byte, hello uint16, mask []byte, rootFlags byte) {
+	expect := func(req []byte, next []clockRow, target int, hold byte, hello uint16, mask []byte, rootFlags byte) []byte {
 		t.Helper()
 		ports := make([]rolePort, len(next))
 		for i, row := range next {
@@ -32,6 +32,7 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 		send := ready && (target != 0 || rootFlags != 0x68) && x.values[0] != 0 && x.values[8] < uint32(hold)
 		want := rstpHeader(state, true)
 		want.flag(send)
+		frameStart := len(want.buf)
 		if send {
 			// In all sending fixtures port zero is Root and advertises age 1s.
 			p := next[0].pdu
@@ -63,7 +64,11 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 			want.flag(ready)
 			want.buf = append(want.buf, mask...)
 		}
-		checkRSTPReply(t, c, req, want.buf)
+		got := checkRSTPReply(t, c, req, want.buf)
+		if send {
+			return got[frameStart : frameStart+60]
+		}
+		return nil
 	}
 	// The fixture starts with a repeated Proposal and a ready plan. All
 	// intermediate samples remain ready. Only the last can cancel or regress.
@@ -170,7 +175,7 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 		e.octet(3)
 		return e.buf
 	}
-	mixed := func(input []clockRow, target int, initial []observation, mask []byte, flags byte, reloadAt int, steps ...poll) {
+	mixed := func(input []clockRow, target int, initial []observation, mask []byte, flags byte, reloadAt int, steps ...poll) []byte {
 		t.Helper()
 		next := slices.Clone(input)
 		next[target].values[3] = lifetime(input[target].rolePort)
@@ -182,7 +187,7 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 				next[target].values[0] = 384
 			}
 		}
-		expect(exchange(input, target, initial, steps...), next, target, 3, 384, mask, flags)
+		return expect(exchange(input, target, initial, steps...), next, target, 3, 384, mask, flags)
 	}
 	xs = slices.Clone(rows)
 	xs[1].values[0], xs[1].values[8] = 0, 3
@@ -190,7 +195,7 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 	// can require another poll before release, even when the budget opens.
 	mixed(xs, 1, busy, ready, 0x78, -1, now)
 	mixed(xs, 1, busy, ready, 0x78, 1, now, now)
-	mixed(xs, 1, busy, ready, 0x78, 1, now, now, tick)
+	alternateReply := mixed(xs, 1, busy, ready, 0x78, 1, now, now, tick)
 	mixed(xs, 1, busy, []byte{0, 0, 1}, 0x78, 1, now, now, poll{1, busy})
 	mixed(xs, 1, busy, ready, 0x78, 1, now, now, poll{1, busy}, now)
 	mixed(xs, 1, busy, nil, 0x78, 1, now, now, poll{1, nil})
@@ -212,7 +217,8 @@ func checkWait(t *testing.T, c *Client, state Response, bridge uint64, rows []cl
 		mixed(xs, 0, busy, ready, 0x48|bits<<4, 1, now, poll{1, last})
 	}
 	xs[0].values[8] = 1
-	mixed(xs, 0, quiet, ready, 0x78, -1)
+	rootReply := mixed(xs, 0, quiet, ready, 0x78, -1)
+	checkReceipt(t, c, state, xs[0].pdu, rootReply, alternateReply)
 	mixed(xs, 0, busy, ready, 0x78, -1, now)
 	mixed(xs, 0, busy, nil, 0x78, -1, poll{0, quiet[:2]})
 	mixed(root, 0, quiet[:1], []byte{0}, 0x78, -1)
