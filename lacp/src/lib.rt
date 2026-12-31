@@ -600,3 +600,54 @@ pub fn mux_binding(m: Mux, a: Assignment, begin: bool, revertive: bool,
     }
     Some(MuxResult { next, ready: true, action: MuxAction::Idle })
 }
+
+#[derive(Clone, Copy)]
+pub struct Restore {
+    pub operational: bool,
+    pub interval: u16,
+    /// New whole seconds of uninterrupted uptime since the last step.
+    pub elapsed: u16,
+    /// Selection Logic has released this port's non-revertive hold.
+    pub release: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct RestoreResult {
+    pub binding: MuxResult,
+    /// Permission to evaluate Partner state, never permission to forward.
+    pub eligible: bool,
+}
+
+/// Enter ATTACHED_WTR on loss and require a full stable interval on return.
+/// This gate runs only after confirmation, with withdrawal still taking priority.
+pub fn mux_restore(m: Mux, a: Assignment, begin: bool, revertive: bool, link: Restore)
+    -> Option<RestoreResult>
+    ensures { result ≡ specs.mux_restore m a begin revertive link }
+{
+    let mut binding = mux_binding(m, a, begin, revertive, None)?;
+    if let MuxAction::Detach = binding.action {
+        return Some(RestoreResult { binding, eligible: false });
+    }
+    if !binding.next.attached || link.interval > 32767
+        || (link.operational && m.wtr_while > link.interval) {
+        return None;
+    }
+    if !link.operational || m.wtr_while != 0 || m.wtr_waiting {
+        let mut actor = read_flags(m.actor_state);
+        actor.synchronization = false;
+        actor.collecting = false;
+        actor.distributing = false;
+        binding.next.actor_state = encode_flags(actor);
+    }
+    if !link.operational {
+        binding.next.wtr_while = link.interval;
+        binding.next.wtr_waiting = true;
+    } else {
+        binding.next.wtr_while = m.wtr_while.saturating_sub(link.elapsed);
+        if (revertive && binding.next.wtr_while == 0) || (!revertive && link.release) {
+            binding.next.wtr_waiting = false;
+        }
+    }
+    let eligible = link.operational && binding.next.wtr_while == 0 && !binding.next.wtr_waiting;
+    Some(RestoreResult { binding, eligible })
+}

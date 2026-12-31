@@ -68,6 +68,7 @@ func checkLACPMux(t *testing.T, c *Client, state Response, choice [4]byte) {
 	reject(request(delayed, second, 0, 0, nil))
 	reject(request(choice, off, 0, 0, second[:6]))
 	on := reply(request(choice, second, 0, 0, second[:6]), 0, 1, mux{0, 7, 0, 0, 0, 2, 1, 7, 1})
+	checkLACPRestore(t, c, state, choice, on)
 	reject(request(choice, on, 0, 0, second[:6]))
 	reply(request(withdrawn, on, 0, 0, nil), 2, 0, mux{5: 2, 7: 7, 8: 1})
 

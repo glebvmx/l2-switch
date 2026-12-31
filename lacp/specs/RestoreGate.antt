@@ -1,0 +1,35 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, true, false, Some, ◌≡◌, ◌-◌
+from Rattle.lacp.types use Mux, Assignment, Restore, RestoreResult
+from Rattle.lacp.specs use mux_restore, selected, restore_gate, read_flags, cleared
+from Rattle.lacp.specs.StateBits use flags-roundtrip
+from std.Path use refl
+
+pub eligible : (m : Mux) (a : Assignment) (b v : Bool) (l : Restore) (r : RestoreResult) →
+    mux_restore m a b v l ≡ Some r → r.eligible ≡ true →
+    (b ≡ false) × (selected a.selection ≡ true) × (a.ready ≡ true) ×
+    (a.id ≡ m.id) × (m.attached ≡ true) × (r.binding.next.attempt ≡ m.attempt) ×
+    (l.operational ≡ true) × (r.binding.next.wtr_while ≡ 0) × (r.binding.next.wtr_waiting ≡ false)
+eligible m a b v l r ok go = (grind_qf only (ok, go), grind_qf only (ok, go),
+    grind_qf only (ok, go), grind_qf only (ok, go), grind_qf only (ok, go),
+    grind_qf only (ok, go), grind_qf only (ok, go), grind_qf only (ok, go), grind_qf only (ok, go))
+
+pub loss : (m : Mux) (v : Bool) (l : Restore) → l.operational ≡ false →
+    let r = restore_gate m v l in
+    (r.eligible ≡ false) × (r.binding.next.wtr_while ≡ l.interval) ×
+    (r.binding.next.wtr_waiting ≡ true) × (r.binding.next.ntt ≡ m.ntt) ×
+    (read_flags r.binding.next.actor_state ≡ cleared (read_flags m.actor_state))
+loss m v l down = (rw down refl, rw down refl, rw down refl, refl,
+    rw down (flags-roundtrip (cleared (read_flags m.actor_state))).1)
+
+pub countdown : (m : Mux) (v : Bool) (l : Restore) → l.operational ≡ true →
+    (restore_gate m v l).binding.next.wtr_while ≡ m.wtr_while - l.elapsed
+countdown m v l up = rw up refl
+
+pub nonrevertive : (m : Mux) (l : Restore) → m.wtr_waiting ≡ true → l.release ≡ false →
+    (restore_gate m false l).eligible ≡ false
+nonrevertive m l wait hold = grind_qf only (wait, hold)
+
+pub revertive : (m : Mux) (l : Restore) → l.operational ≡ true → m.wtr_while - l.elapsed ≡ 0 →
+    (restore_gate m true l).eligible ≡ true
+revertive m l up expired = grind_qf only (up, expired)

@@ -10,6 +10,8 @@ pub mod Updates
 pub mod Transmit
 pub mod Aggregation
 pub mod MuxBinding
+pub mod RestoreGate
+from Rattle.lacp.types use Restore, RestoreResult
 from Rattle.lacp.types use Mux, MuxResult, Attachment, Idle, Attach, Detach, Standby
 from RattleGenerated.Prelude use ltb
 from Rattle.lacp.types use Aggregator, Candidate, Assignment, Vacant, Shared, Exclusive, Selected
@@ -457,3 +459,34 @@ abbrev pub mux_binding : Mux → Assignment → Bool → Bool → Option Attachm
 mux_binding m a begin revertive confirmation =
     cond (begin || (not (selected a.selection) && a.ready)) (Some (detached m revertive))
         (cond (m.attached || quiescent m) (binding_step m a confirmation) None)
+
+abbrev pub remaining_wtr : Mux → Restore → ℕ
+remaining_wtr m l = cond l.operational (m.wtr_while - l.elapsed) l.interval
+
+abbrev pub held : Mux → Bool → Restore → Bool
+held m v l = not l.operational ||
+    (m.wtr_waiting && cond v (not (eqb (remaining_wtr m l) 0)) (not l.release))
+
+abbrev pub restored : Mux → Bool → Restore → Mux
+restored m v l = record {
+    id = m.id; attempt = m.attempt; attached = m.attached; ntt = m.ntt;
+    actor_state = cond (l.operational && eqb m.wtr_while 0 && not m.wtr_waiting)
+        m.actor_state (encode_flags (cleared (read_flags m.actor_state)));
+    wtr_while = remaining_wtr m l; wtr_waiting = held m v l;
+}
+
+abbrev pub restore_gate : Mux → Bool → Restore → RestoreResult
+restore_gate m v l =
+    let r = restored m v l in
+    record {
+        binding = idle_mux r true;
+        eligible = l.operational && eqb r.wtr_while 0 && not r.wtr_waiting;
+    }
+
+abbrev pub mux_restore : Mux → Assignment → Bool → Bool → Restore → Option RestoreResult
+mux_restore m a begin v l =
+    cond (begin || (not (selected a.selection) && a.ready))
+        (Some (record { binding = detached m v; eligible = false; }))
+        (cond (m.attached && not (eqb m.id 0) && not (eqb m.attempt 0) && a.ready &&
+            eqb m.id a.id && leb l.interval 32767 && (not l.operational || leb m.wtr_while l.interval))
+            (Some (restore_gate m v l)) None)

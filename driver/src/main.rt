@@ -230,7 +230,7 @@ enum Command<'a> {
     LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
     LacpTransmit(lacp::TxClock, lacp::Lacpdu, bool, bool, bool),
     LacpSelect(lacp::Candidate, Vec<lacp::Aggregator>),
-    LacpMux(lacp::Mux, lacp::Assignment, bool, bool, Option<lacp::Attachment>),
+    LacpMux(lacp::Mux, lacp::Assignment, bool, bool, Option<lacp::Attachment>, Option<lacp::Restore>),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -478,7 +478,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             }
             Command::LacpSelect(port, rows)
         }
-        53 => {
+        53 | 54 => {
             let assignment = lacp::Assignment {
                 id: short(&mut input)?,
                 selection: lacp_selection(&mut input)?,
@@ -495,10 +495,18 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
             };
             let begin = flag(&mut input)?;
             let revertive = flag(&mut input)?;
-            let confirmation = if flag(&mut input)? {
+            let restore = if opcode == 54 {
+                Some(lacp::Restore {
+                    operational: flag(&mut input)?,
+                    interval: short(&mut input)?,
+                    elapsed: short(&mut input)?,
+                    release: flag(&mut input)?,
+                })
+            } else { None };
+            let confirmation = if opcode == 53 && flag(&mut input)? {
                 Some(lacp::Attachment { id: short(&mut input)?, attempt: word(&mut input)? })
             } else { None };
-            Command::LacpMux(mux, assignment, begin, revertive, confirmation)
+            Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore)
         }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
@@ -1468,8 +1476,14 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             }
             return Some((state, out));
         }
-        Command::LacpMux(mux, assignment, begin, revertive, confirmation) => {
-            let result = lacp::mux_binding(mux, assignment, begin, revertive, confirmation);
+        Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore) => {
+            let mut eligible = None;
+            let result = if let Some(link) = restore {
+                if let Some(r) = lacp::mux_restore(mux, assignment, begin, revertive, link) {
+                    eligible = Some(r.eligible);
+                    Some(r.binding)
+                } else { None }
+            } else { lacp::mux_binding(mux, assignment, begin, revertive, confirmation) };
             let mut out = header(&state, result.is_some(), 0);
             if let Some(step) = result {
                 out.push(match step.action {
@@ -1486,6 +1500,9 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                 out.push(if m.ntt { 1 } else { 0 });
                 out.extend_from_bytes(&m.wtr_while.to_be_bytes());
                 out.push(if m.wtr_waiting { 1 } else { 0 });
+                if let Some(go) = eligible {
+                    out.push(if go { 1 } else { 0 });
+                }
             }
             return Some((state, out));
         }
