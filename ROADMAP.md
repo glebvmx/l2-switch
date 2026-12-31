@@ -41,6 +41,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Port graph projection](PROOFS.md#port-graph-projection) derives active wires from paired bridge ports for one VLAN and observation round. It checks both endpoints and rejects ambiguous wiring and hairpin ports.
   - [Port graph transitions](PROOFS.md#port-graph-transitions) check arbitrary endpoint order on fixed wiring, including cables active only during a change.
   - [Staged changes](PROOFS.md#staged-changes) separate blocking and enabling on fixed configurations. Release requires exact intermediate snapshots from every bridge.
-  - Next, check a single staged plan across all affected VLANs before returning any port-wide STP command. Cover a cycle confined to a second VLAN.
+  - [VLAN coverage](PROOFS.md#vlan-coverage) checks both phases of the same plan across all configured VLANs before returning port-wide commands.
+  - Next, confirm the target state on every bridge after the enabling phase. Reject stale or partial observations before declaring a staged change complete.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

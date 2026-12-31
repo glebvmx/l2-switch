@@ -408,8 +408,11 @@ forward for any combination of the two endpoint states. A clear flag means
 a cycle is possible. Invalid combinations reject the entire request even
 if both snapshots alone are valid. No changes are applied.
 
-Opcode 38 prepares [staged changes](../DESIGN.md#staged-changes) for one
-VLAN with fixed configurations. Supply the current local counters and
+Opcode 38 prepares [staged changes](../DESIGN.md#staged-changes) across
+all VLANs with fixed configurations. The VID in the request is checked
+first. Both phases also check every VID allowed on any participating
+port, even when only remote bridges carry it. The reply still contains
+one command per bridge. Supply the current local counters and
 remote snapshots in opcode 36 format. The three stamps must increase.
 Use the start stamp for the current round with release clear and the
 checkpoint stamp with release set.

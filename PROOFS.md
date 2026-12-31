@@ -439,6 +439,15 @@ The [AnTT proofs](topology/specs/Staged.antt) cover the [two phases](DESIGN.md#s
 
 The [driver tests](harness/port_graph_test.go) check 4,096 triangle plans, including cyclic inputs and targets, premature release, stale and incomplete reports, replay and sequence exhaustion. The driver assembles batches and binds each bridge to its plan. The proofs concern the library checks. The controller must enforce the phase boundary across bridges.
 
+## VLAN coverage
+
+The [AnTT coverage proof](topology/specs/Coverage.antt) checks the [port-wide planner](DESIGN.md#vlan-coverage) under the staged change assumptions.
+
+- `coverage` characterizes the collected IDs as the requested VID plus the union of every allowed list. Repetition and bridge order do not change membership.
+- `safe` applies the two-phase theorem to every configured VID. The participant records, link snapshots, stamps and cable list are fixed across checks. Endpoint choices are arbitrary within each phase.
+
+[Driver tests](harness/port_graph_test.go) vary membership at all six triangle endpoints in both directions and check both blocking and release. They also cover a cycle on parallel links in remote-only VID 4094, a tagging mismatch outside the requested VLAN and reserved VIDs.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

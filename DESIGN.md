@@ -416,10 +416,16 @@ Run `rstp::forwarding_forest` on the result. A pass covers every order in which 
 A change between two forests can close a temporary cycle. For fixed configurations and wiring, use two ordered rounds of STP commands. For example, on a triangle block C–A and wait for confirmation before opening B–C. Reserve two consecutive sequence numbers on every participating bridge. Keep the original and target link lists fixed.
 
 1. Call `topology::barrier` with release clear on every bridge. Check the original generation, sequence and complete ordered link list against live state. The intermediate list retains each mode and blocks every forwarding port that will stop forwarding.
-2. Capture the original, intermediate and target views with increasing observation stamps. Run `topology::staged` with one cable list. Both [phase graphs](#port-graph-transitions) must pass. Send the intermediate lists at the first reserved sequences.
+2. Pass the original, intermediate and target links with their fixed configurations to `topology::staged_all`. Use increasing observation stamps and one cable list. Both [phase graphs](#port-graph-transitions) must pass for every configured VLAN. Send the intermediate lists at the first reserved sequences.
 3. Collect a fresh snapshot of all bridges. Repeat both checks with release set. Only an exact match at the first reserved sequence on every bridge permits the target commands at the second sequence.
 
-[Opcode 38](driver/PROTOCOL.md) buffers a whole phase before returning commands. The controller owns the immutable plan, complete wiring, fresh remote observations and exclusive access through dispatch. Discard outstanding commands on a conflicting update. After an uncertain result reconcile actual bridge states before replanning. The planner is read-only and keeps no replay history. Each check covers one VID. Since STP updates affect entire ports, validate all affected VLANs before dispatch.
+[Opcode 38](driver/PROTOCOL.md) buffers a whole phase before returning commands. The controller owns the immutable plan, complete wiring, fresh remote observations and exclusive access through dispatch. Discard outstanding commands on a conflicting update. After an uncertain result reconcile actual bridge states before replanning. The planner is read-only and keeps no replay history.
+
+### VLAN coverage
+
+An STP command affects the whole port. The planner starts with the requested VID, then adds each distinct allowed VID from every port on every participating bridge, including remote bridges. Valid configurations include each PVID in its allowed list. For each VID, the planner derives the three views from the same inputs and calls `topology::staged`. It retains one VLAN's views at a time. A failure in any VLAN cancels the entire batch.
+
+For example, a triangle may carry VLAN 10 on two links and VLAN 20 on all three. Even a request for VLAN 10 must reject a target that forwards around the triangle in VLAN 20. If each VLAN uses only two links, their combined physical cycle does not invalidate either forest. The existing assumption of consistent classification without VLAN translation still applies.
 
 ## FDB representation after v0.1.0
 
