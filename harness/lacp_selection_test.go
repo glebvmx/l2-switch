@@ -112,6 +112,8 @@ func checkLACPSelection(t *testing.T, c *Client, state Response, entry []byte) {
 	}
 	check(request(1, rows[:255]), true, 1)
 	check(request(1, rows), false, 0)
+	rows[0].id = 0
+	check(request(1, rows[:2]), false, 0) // strictly increasing but starts at zero
 	for _, id := range []uint16{0, 1, group.id} {
 		rows[0].id = id
 		check(request(1, []row{group, rows[0]}), false, 0)
@@ -127,5 +129,5 @@ func checkLACPSelection(t *testing.T, c *Client, state Response, entry []byte) {
 	}
 	checkRSTPReply(t, c, req[:len(req)-1], []byte{2})
 	checkRSTPReply(t, c, append(req, 0), []byte{2})
-	t.Logf("LACP selection checked %d inventories and port states, eight boundary cases and eight malformed requests", count)
+	t.Logf("LACP selection checked %d inventories and port states, nine boundary cases and eight malformed requests", count)
 }

@@ -47,7 +47,7 @@ grep -Fq 'LACP PortDisabled checked 16384 samples, six chained events and five m
 grep -Fq 'LACP PortDisabled recovery checked 12288 transitions, 16 rejections and three malformed requests' "$out/traces.log"
 grep -Fq 'LACP updates checked 393216 state combinations, 224 identity bits, two chained arrivals and six invalid requests' "$out/traces.log"
 grep -Fq 'LACP transmit checked 139264 transitions, 24576 invalid timers, nine chained steps and seven malformed requests' "$out/traces.log"
-grep -Fq 'LACP selection checked 110592 inventories and port states, eight boundary cases and eight malformed requests' "$out/traces.log"
+grep -Fq 'LACP selection checked 110592 inventories and port states, nine boundary cases and eight malformed requests' "$out/traces.log"
 grep -Fq 'RSTP checked all truncations, six byte sweeps and 1024 field vectors' "$out/traces.log"
 grep -Fq 'RSTP checked all flag octets, five priority fields and wide path costs' "$out/traces.log"
 grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
