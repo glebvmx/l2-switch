@@ -7,8 +7,9 @@ trap 'rm -rf -- "$go_root"' EXIT
 tar -C "$go_root" -xzf "$tools/go1.27.5.linux-amd64.tar.gz"
 export GOROOT="$go_root/go" PATH="$go_root/go/bin:$PATH"
 test "$(go env GOVERSION)" = go1.27.5
-test -z "$(gofmt -l ci/report harness sim integration vm/preflight)"
+test -z "$(gofmt -l ci/report ci/catalog harness sim integration vm/preflight)"
 go vet ./...
+go test -trimpath -mod=readonly -count=1 ./ci/catalog
 mkdir -p "$out/check"
 cp -R model "$out/check/"
 ln -s "$tools/tree/antt/lib" "$out/check/lib"

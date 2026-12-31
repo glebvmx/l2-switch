@@ -15,7 +15,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 
 The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers), [role elections](CONFORMANCE.md#rstp-roles), [Agreement on both link types](CONFORMANCE.md#rstp-handshake) and [Ethernet, VLAN and FDB](CONFORMANCE.md#ethernet-vlan-and-fdb) have replayable traces. Clause review remains open. The [Linux comparison](integration/EVIDENCE.md#endpoint-vlans-and-maximum-payload) includes both endpoint VIDs and full-size frames. The [STP and MSTP probes](CONFORMANCE.md#stp-and-mstp-interoperability) check rejection and timer progress. Migration and multiple spanning trees remain separate work. The [LACP Receive cycle](CONFORMANCE.md#lacp-receive) covers recovery from Defaulted.
 
-The [strict IPv4 ACL comparison](CONFORMANCE.md#strict-ipv4-acl) separates UDP options from UDP data and Ethernet padding. An option-aware policy remains separate work.
+The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, document relationships and title matches. The [strict IPv4 ACL comparison](CONFORMANCE.md#strict-ipv4-acl) separates UDP options from UDP data and Ethernet padding. An option-aware policy remains separate work.
 
 ## Later work
 

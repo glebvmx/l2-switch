@@ -8,6 +8,43 @@ Track four fields independently for each row. `source_review` stays **open** unt
 
 The [baseline][base] is commit `3d0cd1fcfbb8d8427aa1a23e2fe239c15e1f5c5f`. The links below pin its model, checked theorems and existing test sources. [Portable CI][ci] checks the tree and unit tests. The linked driver and differential tests run separately under [stand CI][stand]. The baseline's verified `results.sha256` digest is `faa0baa843dfe46d5059ab8eaf977fcc1c173ee6679d48219c428af1c8636057`. See the [reproduction procedure](evidence/README.md). A replay with a separate revision lists its own evidence below.
 
+## RFC index
+
+The [offline index](ci/catalog) maps every identifier in [Network specifications][catalog] to a review queue. The switch supplies the topics, traversal and priorities. The source project's [license notes](https://github.com/glebvmx/network-specs/blob/f6e99fe8e9e08a558b3f3fe3c9501f1ebd4ba1d2/LICENSES.md) distinguish [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) contributions from third-party material. The report contains identifiers and metadata. The audit does not redistribute RFC text.
+
+Use a read-only copy of `network-specs` at `f6e99fe8e9e08a558b3f3fe3c9501f1ebd4ba1d2`. Set `SPECS` to its root. The first command checks all 14 catalog inputs. The Go reader independently pins the three JSON files it uses and requires no network access.
+
+```sh
+(cd "$SPECS" && sha256sum --strict -c SHA256SUMS)
+go run -mod=readonly -trimpath -buildvcs=false ./ci/catalog "$SPECS" > index.tsv
+echo '631ebaeece70809f6fe552024a3a47632198eb74c102b982307f83649772642c  index.tsv' | sha256sum --strict -c -
+```
+
+There are 9,887 unique RFC rows in catalog order. The first matching reason below controls the queue. The separate topic columns preserve overlaps. No row implies a completed source review.
+
+| Reason | RFCs | Interpretation |
+|---|---:|---|
+| `focus` | 44 | Explicit switch question in the table below |
+| `adjacent` | 60 | Direct update or replacement relationship with a focus RFC, in either direction |
+| `linked` | 1,184 | Longer path through updates and replacements. Check whether the affected clauses actually overlap |
+| `title` | 1,961 | Keyword candidate only. Includes routing and overlay exclusions for inspection |
+| `P7-unmapped` | 6,638 | No match under these rules. Applicability remains undetermined |
+
+Read `outgoing` from the row to the named document and `incoming` from the named document to the row. Each column accounts for 2,175 updates and 1,548 replacements. For example, RFC 9868 updates 768. RFC 9776 replaces 3376 and updates 2236. RFC 9777 replaces 3810 and updates 2710. The `verified` column contains 3,873 erratum IDs with types. The other 4,443 entries retain their individual statuses. Read the actual correction before changing a requirement.
+
+| Topic | Focus RFCs | Verified errata | Review boundary |
+|---|---|---:|---|
+| P0 framing | 894, 948, 1042, 9542 | 3 | [Capture, EtherType and LLC boundaries](#ethernet-vlan-and-fdb) |
+| P1 multicast | 1112, 2236, 2710, 3376, 3810, 4541, 4604, 9776, 9777 | 10 | Separate host behavior from bridge snooping. Check 4541 errata 63, 914 and 8862 before adding per-VID state |
+| P1 access | 3580, 4675 | 3 | Future 802.1X admission and VLAN assignment |
+| P2 IPv4 | 791, 792, 6864 | 13 | [Header validation](policy/src/lib.rt), fragmentation and ICMP structure |
+| P3 transit | 826, 2464, 4861, 6085, 8200, 9673 | 10 | ARP and IPv6 carriage, multicast addressing, no router or Neighbor Discovery endpoint |
+| P4 transport | 768, 9293, 9868 | 5 | [Strict ACL](#strict-ipv4-acl), TCP data offset and RFC 9868 erratum 8834 |
+| P5 measurement | 1242, 2285, 2544, 2889, 5180, 6815, 8239 | 10 | Compare [benchmarks](benchmarks/index.md) with offered load, frame size, loss, latency and switching methodology |
+| P6 management | 2863, 3411, 3635, 4188, 4363, 6241, 7950, 8040, 8343, 9166 | 30 | Evaluate bridge, port and multicast state against management models. The driver stream is a test interface |
+
+The pinned IANA registry has 152 data rows covering 256 protocol numbers, including the range 148–252. The delegated IPv4 classifier inspects 1, 6 and 17. All other protocol numbers fail that delegation. Ordinary Ethernet forwarding does not require IP protocol recognition. IGMP (2) and ICMPv6 (58) need separate treatment for snooping. The three IEEE cards map to the bridge, Ethernet and LACP sections below. The three registered RSTP behaviors each have their own section.
+
 ## RSTP-TIMERS
 
 Source review is open for **every row**. Trace the historical [timer rules](DESIGN.md#port-timers) to [802.1Q-2022][q] and assess Qcj, Qcw, Qcz, Qdj, Qdx and Qdy individually. Separate management attributes from transition rules. The controller supplies elapsed whole seconds. The bridge FDB has its own clock.
@@ -149,6 +186,8 @@ The [baseline][base] uses [parse_ipv4 and transport_ok](policy/src/lib.rt) with 
 The first compatibility difference is at `transport_ok` on the options case. The option area is structurally valid and its length plus the two words sum to 0xffff. The ACL requires UDP Length to equal IP Total Length minus 20. A failed delegation cannot fall through to the next permit rule. Keep this restriction in the default profile. A future option-aware parser needs a separate policy decision. The ACL does not validate checksums.
 
 An IPv6 control with no next header is forwarded unchanged by the ordinary Ethernet path. IPv4 delegation denies it. These checks do not cover IPv6 classification.
+
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41e12e504832256d84ba4a902ceecf6f/sim/udp_audit_test.go) at `5056740b41e12e504832256d84ba4a902ceecf6f` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53007035195). The separate stand run has `results.sha256` digest `7bec2555aa08ba83e3a9ee8e04f86d1bccf7d3798fb857287832c732a4029d60`.
 
 ## Remaining checks
 
