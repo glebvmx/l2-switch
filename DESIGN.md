@@ -167,6 +167,16 @@ Before attachment completes, all three Mux bits and the restoration timer must b
 
 The controller serializes steps per port, preserves the counter across BEGIN and restarts, and routes receipts to the issuing port. Commit a pending binding before dispatching Attach. Revoke the previous operation and disable forwarding before releasing its reservation on Detach. The controller must prevent delayed physical effects from superseded attempts. Link restoration and enabling traffic require separate attached-state decisions.
 
+## LACP wait-to-restore
+
+After [attachment](#lacp-mux-binding), `lacp::mux_restore` applies BEGIN and withdrawal first. Otherwise the same binding must still be attached, Selected and Ready. Supply the configured [wait interval](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=67) in whole seconds (0 through 32767). Keep the interval and mode fixed during recovery. An operational sample with a larger remaining timer is inconsistent.
+
+* Every loss enters [ATTACHED_WTR](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=79). Clear Synchronization, Collecting and Distributing, reload the full interval and set Wtr_Waiting. Ignore elapsed time and release. Keep the binding and NTT.
+* On return, subtract newly elapsed uptime down to zero. Revertive mode clears Wtr_Waiting at expiry. Non-revertive mode needs an explicit release from Selection Logic. An early release still leaves the timer in force. A new loss discards the release.
+* Only an operational port with zero time and no hold is eligible for the next Mux decision. Recovery keeps the three bits clear even on the step that finishes waiting. An uninterrupted operational port outside recovery retains its Actor state.
+
+The controller must report every loss, disable traffic on loss, and count each complete second of uninterrupted uptime once. It must check the entire group before granting a non-revertive release and discard stale events across losses or binding changes. The gate never enables traffic.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

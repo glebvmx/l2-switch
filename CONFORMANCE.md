@@ -202,6 +202,12 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/6cbd1b4a9a
 
 Source review remains open for [802.1AX-2020][ax] and AXdz. [Draft §6.4.13, Figure 6-16](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=78) guides [`mux_binding`](https://github.com/glebvmx/rattler-switch/blob/6b18a39b848491465457ca2c3777c73cbf26c139/lacp/src/lib.rt). The [MuxBinding proofs](https://github.com/glebvmx/rattler-switch/blob/6b18a39b848491465457ca2c3777c73cbf26c139/lacp/specs/MuxBinding.antt) cover withdrawal, reset and the conditions for requesting and confirming attachment. [checkLACPMux](https://github.com/glebvmx/rattler-switch/blob/6b18a39b848491465457ca2c3777c73cbf26c139/harness/lacp_mux_test.go) exercises cancellation and repeated attachment to one aggregator. The per-port attempt counter is a local safeguard. The controller owns physical attachment and detachment.
 
+Verified [test source](https://github.com/glebvmx/rattler-switch/blob/8195d44b6d8c1f6cbba8c7a74f0d7cb71a9261f6/harness/lacp_mux_test.go) at `8195d44b6d8c1f6cbba8c7a74f0d7cb71a9261f6` with [portable CI](https://github.com/glebvmx/rattler-switch/actions/runs/53017382004). The separate stand run has `results.sha256` digest `d8ec1311b64381526fb85b22cf1f73272980b96017b21cdf3766efa288122968`.
+
+## LACP wait-to-restore
+
+Source review remains open for [802.1AX-2020][ax] and AXdz. [Draft §6.4.13](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=79) guides [`mux_restore`](https://github.com/glebvmx/rattler-switch/blob/a5c124379ca0f2e8fb0946b165edfaa6174ab36f/lacp/src/lib.rt). The [RestoreGate proofs](https://github.com/glebvmx/rattler-switch/blob/a5c124379ca0f2e8fb0946b165edfaa6174ab36f/lacp/specs/RestoreGate.antt) cover loss, countdown, both release policies and eligibility. [checkLACPRestore](https://github.com/glebvmx/rattler-switch/blob/a5c124379ca0f2e8fb0946b165edfaa6174ab36f/harness/lacp_restore_test.go) follows a confirmed binding through repeated loss and checks both sides of expiry. The controller supplies elapsed uptime and the group release decision. Forwarding transitions remain separate.
+
 ## Strict IPv4 ACL
 
 [RFC 9868 §7](https://www.rfc-editor.org/rfc/rfc9868.html#section-7) allows a surplus area inside IP after the UDP datagram. [Sections 8–9](https://www.rfc-editor.org/rfc/rfc9868.html#section-8) describe alignment and the option checksum (OCS). [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html) places Ethernet padding outside IP Total Length. Review of updates and errata remains open.
@@ -229,7 +235,7 @@ Verified [test source](https://github.com/glebvmx/rattler-switch/blob/5056740b41
 |---|---|---|
 | Ethernet, VLAN and FDB | [Capture and table tests](#ethernet-vlan-and-fdb) | Verify the group filter for the selected bridge type |
 | STP and MSTP | [Version boundary](#stp-and-mstp-interoperability) | Check migration and classic TC semantics before adding MST region and per-instance models |
-| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit), [aggregator selection](#lacp-aggregator-selection) and [Mux binding](#lacp-mux-binding) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model wait-to-restore and forwarding states |
+| LACP | [Receive cycle](PROOFS.md#lacp-defaulted-recovery), [global transitions](#lacp-global-transitions), [link restoration](#lacp-link-restoration), [Current entry](#lacp-current-entry), [Transmit](#lacp-transmit), [aggregator selection](#lacp-aggregator-selection), [Mux binding](#lacp-mux-binding) and [wait-to-restore](#lacp-wait-to-restore) based on a draft | Check [802.1AX-2020][ax] and AXdz. Model synchronization and forwarding states |
 | Other L2 profiles | Stacked tags rejected, ordinary multicast flooded subject to port policy | QinQ, LLDP, IGMP and MLD snooping, 802.1X |
 | IP and transport | [Strict UDP lengths and IPv6 control](#strict-ipv4-acl) | Review updates and errata, TCP and ICMP boundaries, and any separate UDP option profile |
 | Measurement and management | [Driver benchmarks](benchmarks/index.md) and a test stream | Compare RFC 2544 and 2889 methodology and classify management dependencies |

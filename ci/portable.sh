@@ -20,8 +20,8 @@ if git grep -nE '(unproved(_tests)?|axioms?|proved|sliced|proves_on_build)[[:spa
     exit 1
 fi
 sha256sum -c --strict ci/guest-inputs.sha256
-awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 86}' ci/switch.sha256
-for module in Roundtrip StateBits Partner RecordPdu Current Expired Port Updates Transmit Aggregation MuxBinding; do
+awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 87}' ci/switch.sha256
+for module in Roundtrip StateBits Partner RecordPdu Current Expired Port Updates Transmit Aggregation MuxBinding RestoreGate; do
     grep -Fxq "pub mod $module" lacp/specs/Lib.antt
     grep -Eq "^[0-9a-f]{64}  lacp/lacp\.contracts\.cache/Rattle-lacp-specs\.$module\.oantt$" ci/switch.sha256
 done

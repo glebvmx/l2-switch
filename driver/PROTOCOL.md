@@ -71,6 +71,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 51 | Mode 1, remaining seconds 1, NTT 1, BEGIN 1, operational 1, txOpportunity 1, Actor 15, Partner 15, Collector Max Delay 2 | Evaluate one LACP transmit opportunity |
 | 52 | Actor 15, Partner 15, operational 1, attached 1, Ready 1, Wtr_Waiting 1, count 2, aggregator rows | Select an aggregator for an Unselected port |
 | 53 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, receipt present 1, optional receipt 6 | Request, confirm or revoke an LACP attachment |
+| 54 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, operational 1, interval 2, elapsed 2, release 1 | Check recovery of an attached LACP port |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -577,3 +578,11 @@ header alone. A positive header with zero bridge outputs precedes
 action 1 (0 idle, 1 attach, 2 detach), updated Ready 1 and Mux 12.
 Attach targets the returned ID and attempt. Detach revokes the input
 binding. The driver stores no port state.
+
+Opcode 54 uses the same fields through Wtr_Revertive. Supply the interval
+(0 through 32767) and new uninterrupted uptime in whole seconds, plus
+the Selection Logic release flag. Boolean and framing errors return byte 2.
+A rejected [recovery step](../DESIGN.md#lacp-wait-to-restore) returns
+the negative header alone. Success appends one eligibility byte to the
+opcode 53 positive response. Idle retains the binding. Detach cancels
+recovery. Eligibility permits evaluation of the next Mux state only.

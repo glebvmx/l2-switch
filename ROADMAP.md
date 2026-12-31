@@ -66,6 +66,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Periodic transmission](PROOFS.md#lacp-periodic-transmission) uses Partner timeout, pending NTT and a controller grant to emit one LACPDU.
   - [Aggregator selection](PROOFS.md#lacp-aggregator-selection) reuses a matching LAG or selects an enabled vacancy for a detached port.
   - [Mux binding](PROOFS.md#lacp-mux-binding) separates attachment requests from confirmation and clears forwarding on detachment.
-  - Next, model attached link loss and wait-to-restore, then Synchronization, Collecting and Distributing.
+  - [Wait-to-restore](PROOFS.md#lacp-wait-to-restore) gates recovery after attached link loss.
+  - Next, model Synchronization, Collecting and Distributing.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

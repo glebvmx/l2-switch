@@ -566,6 +566,12 @@ The [MuxBinding proofs](lacp/specs/MuxBinding.antt) cover BEGIN and withdrawal e
 
 The [opcode 53 oracle](harness/lacp_mux_test.go) crosses 256 Actor state bytes, three selections and 64 control combinations. It feeds an actual [opcode 52](#lacp-aggregator-selection) choice into delayed attachment, withdrawal, a second attempt at the same ID and confirmation. It checks stale and duplicate reports, changed targets, counter exhaustion, inconsistent samples and ten malformed requests.
 
+## LACP wait-to-restore
+
+The [RestoreGate proofs](lacp/specs/RestoreGate.antt) require a live selection, matching ID, confirmed attachment, unchanged attempt, operational link, zero timer and no hold for eligibility. On loss the gate clears the three Actor Mux flags, retains NTT, reloads the timer and sets the hold. Countdown uses natural subtraction. Expiry suffices in revertive mode. A non-revertive hold blocks progress without release. The [controller assumptions](DESIGN.md#lacp-wait-to-restore) cover time and group decisions.
+
+The [opcode 54 oracle](harness/lacp_restore_test.go) starts from an opcode 53 confirmation and follows loss, early release, a second loss and expiry in both modes. It crosses 256 Actor bytes, 32 control combinations and five timer boundaries. It also checks malformed input, inconsistent bindings, timer limits and withdrawal precedence.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.
