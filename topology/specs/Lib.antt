@@ -3,10 +3,11 @@ pub mod Projection
 pub mod Transition
 pub mod Staged
 pub mod Coverage
+pub mod Completion
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ,
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
     ◌++◌, ◌+◌, ◌&&◌, ◌||◌, ◌∷◌
-from Rattle.topology.types use Endpoint, Cable, Status, View, Participant
+from Rattle.topology.types use Endpoint, Cable, Status, View, Participant, Planned, Report
 from Rattle.rstp.types use Wire
 from Rattle.ports.types use Config, Port, Link
 use Rattle.ports.specs as ports
@@ -196,3 +197,26 @@ check_ids s m e ns cs (v ∷ vs) = check_vid s m e v ns cs && check_ids s m e ns
 
 abbrev pub staged_all : ℕ → ℕ → ℕ → ℕ → List Participant → List Cable → Bool
 staged_all s m e first ns cs = check_ids s m e ns cs (configured first ns)
+
+abbrev pub blocking : List Link → List Link → Option (List Link)
+blocking old target = cond (paired old target) (Some (blocks old target)) None
+
+abbrev pub final_round : ℕ → List Planned → List Report → Bool
+final_round end [] rs = eqb (length rs) 0
+final_round end (_ ∷ _) [] = false
+final_round end (p ∷ ps) (r ∷ rs) =
+    eqb r.id p.id && eqb r.stamp end && eqb r.generation p.generation &&
+    leb p.sequence 18446744073709551613 && eqb r.sequence (p.sequence + 2) &&
+    matching p.target.now r.links.now && paired p.old.now p.target.now && final_round end ps rs
+
+abbrev pub participants : List Planned → List Report → List Participant
+participants [] _ = []
+participants (_ ∷ _) [] = []
+participants (p ∷ ps) (r ∷ rs) = record {
+    id = p.id; generation = p.generation; sequence = p.sequence; cfg = r.cfg;
+    old = p.old; middle = blocks p.old.now p.target.now; target = p.target;
+} ∷ participants ps rs
+
+abbrev pub finished : ℕ → ℕ → ℕ → ℕ → List Planned → List Report → List Cable → Bool
+finished s m e first ps rs cs = ltb 0 (length ps) && final_round e ps rs &&
+    staged_all s m e first (participants ps rs) cs

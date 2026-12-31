@@ -217,6 +217,7 @@ enum Command<'a> {
     Forest(u16, Vec<rstp::Wire>),
     Project(Graph),
     Stage(Graph, bool, u64, u64, u64, Vec<Plan>),
+    Finished(Graph, u64, u64, u64, Vec<Plan>),
     Receive(u16, &'a [u8]),
     Snapshot,
     Replay(u32, u16, &'a [u8]),
@@ -374,9 +375,9 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         36 => Command::Project(graph(&mut input, false)?),
         37 => Command::Project(graph(&mut input, true)?),
-        38 => {
+        38 | 39 => {
             let g = graph(&mut input, false)?;
-            let release = flag(&mut input)?;
+            let release = if opcode == 38 { flag(&mut input)? } else { false };
             let start = wide(&mut input)?;
             let checkpoint = wide(&mut input)?;
             let end = wide(&mut input)?;
@@ -389,7 +390,11 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                     old: links(&mut input)?, target: links(&mut input)?,
                 });
             }
-            Command::Stage(g, release, start, checkpoint, end, plans)
+            if opcode == 39 {
+                Command::Finished(g, start, checkpoint, end, plans)
+            } else {
+                Command::Stage(g, release, start, checkpoint, end, plans)
+            }
         }
         35 => {
             let vid = short(&mut input)?;
@@ -1142,6 +1147,32 @@ fn stage_graph(state: &State, g: &Graph, release: bool, start: u64, checkpoint: 
     Some(out)
 }
 
+fn finished_graph(state: &State, g: &Graph, start: u64, checkpoint: u64, end: u64,
+    plans: &[Plan]) -> bool {
+    if state.generation != g.generation || state.sequence != g.sequence { return false; }
+    let mut expected = Vec::new();
+    for p in plans {
+        expected.push(topology::Planned {
+            id: p.id, generation: p.generation, sequence: p.sequence,
+            old: p.old.as_slice(), target: p.target.as_slice(),
+        });
+    }
+    // The caller cannot substitute a remote report for the persistent bridge.
+    let mut reports = Vec::new();
+    reports.push(topology::Report {
+        id: g.local, stamp: g.stamp, generation: state.generation, sequence: state.sequence,
+        cfg: &state.cfg, links: state.links.as_slice(),
+    });
+    for r in g.remotes.as_slice() {
+        reports.push(topology::Report {
+            id: r.id, stamp: r.stamp, generation: r.generation, sequence: r.sequence,
+            cfg: &r.cfg, links: r.links.as_slice(),
+        });
+    }
+    topology::finished(start, checkpoint, end, g.vid, expected.as_slice(),
+        reports.as_slice(), g.cables.as_slice())
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -1163,6 +1194,11 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                     out.extend_from_bytes(&port.to_be_bytes());
                 }
             }
+            return Some((state, out));
+        }
+        Command::Finished(g, start, checkpoint, end, plans) => {
+            let ok = finished_graph(&state, &g, start, checkpoint, end, plans.as_slice());
+            let out = header(&state, ok, 0);
             return Some((state, out));
         }
         Command::Stage(g, release, start, checkpoint, end, plans) => {

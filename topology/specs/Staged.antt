@@ -15,7 +15,7 @@ pub intersection : (x y : Link) (admin : Bool) →
     (law.forwards admin x.blocked x.mode && law.forwards admin y.blocked y.mode)
 intersection x y admin = grind_qf
 
-exact : (xs ys : List Link) → matching xs ys ≡ true → xs ≡ ys
+pub exact : (xs ys : List Link) → matching xs ys ≡ true → xs ≡ ys
 exact [] [] hit = refl
 exact [] (_ ∷ _) hit = absurd (grind_qf only hit)
 exact (_ ∷ _) [] hit = absurd (grind_qf only hit)

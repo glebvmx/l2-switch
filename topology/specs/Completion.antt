@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use List, Some, [], length, true, ℕ, ◌+◌, ◌∷◌, ◌≡◌, ◌<◌
+from Rattle.topology.types use Planned, Report, Cable
+from Rattle.topology.specs use final_round, participants, staged_all, finished
+from Rattle.topology.specs.Staged use exact
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?
+from std.Path use refl
+
+count : (e : ℕ) (ps : List Planned) (rs : List Report) →
+    final_round e ps rs ≡ true → length ps ≡ length rs
+count e [] rs ok = grind_qf only ok
+count e (_ ∷ _) [] ok = absurd (grind_qf only ok)
+count e (p ∷ ps) (r ∷ rs) ok =
+    let tail = count e ps rs (grind_qf only ok) in grind_qf only tail
+
+-- Neither a prefix of the plan nor an extra report is a completed round.
+pub full : (s m e first : ℕ) (ps : List Planned) (rs : List Report) (cs : List Cable) →
+    finished s m e first ps rs cs ≡ true →
+    (0 < length ps) × (length ps ≡ length rs)
+    × (staged_all s m e first (participants ps rs) cs ≡ true)
+full s m e first ps rs cs ok =
+    (grind_qf only ok, count e ps rs (grind_qf only ok), grind_qf only ok)
+
+abbrev Target : ℕ → List Report → ℕ → Planned → Type 0
+Target e rs i p = (r : Report) × (get_elem? rs i ≡ Some r) × (r.id ≡ p.id)
+    × (r.stamp ≡ e) × (r.generation ≡ p.generation) × (r.sequence ≡ p.sequence + 2)
+    × (p.target.now ≡ r.links.now)
+
+at_target : (e : ℕ) (ps : List Planned) (rs : List Report) (i : ℕ) (p : Planned) →
+    final_round e ps rs ≡ true → get_elem? ps i ≡ Some p → Target e rs i p
+at_target e [] rs i p ok at = absurd (grind_qf only at)
+at_target e (_ ∷ _) [] i p ok at = absurd (grind_qf only ok)
+at_target e (q ∷ ps) (r ∷ rs) zero p ok at =
+    (r, refl, grind_qf only (ok, at), grind_qf only ok, grind_qf only (ok, at),
+        grind_qf only (ok, at), exact p.target.now r.links.now (grind_qf only (ok, at)))
+at_target e (q ∷ ps) (r ∷ rs) (suc i) p ok at =
+    let tail = at_target e ps rs i p (grind_qf only ok) at in
+    (tail.0, tail.1, tail.2, tail.3, tail.4, tail.5, tail.6)
+
+pub confirmed : (s m e first : ℕ) (ps : List Planned) (rs : List Report) (cs : List Cable)
+    (i : ℕ) (p : Planned) → finished s m e first ps rs cs ≡ true →
+    get_elem? ps i ≡ Some p → Target e rs i p
+confirmed s m e first ps rs cs i p ok at = at_target e ps rs i p (grind_qf only ok) at

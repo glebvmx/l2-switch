@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 from Rattle.topology.crate.given use capture-given, has_bridge-given, coherent-given,
-    status-given, resolve-given, used-given, project-given, envelope-given, matching-given, barrier-given
+    status-given, resolve-given, used-given, project-given, envelope-given, matching-given, blocking-given, finished-given
 from Rattle.topology.specs use rows, has_bridge as present, coherent as current, status as find,
     resolve as lookup, used as occupied, valid, edges, ready, maximum, matching as equal, paired, blocks
 from Rattle.ports.specs use aligned
@@ -64,8 +64,8 @@ matching = record {
     loop-x = λ s. equal s.x-iterator s.rest.now ≡ equal s.expected.now s.live.now;
 }
 
-abbrev pub barrier {𝓁} : barrier-given {𝓁, _}
-barrier = record {
+abbrev pub blocking {𝓁} : blocking-given {𝓁, _}
+blocking = record {
     loop-x = λ s.
         (paired s.x-iterator s.rest.now ≡ paired s.old.now s.target.now)
         × (s.middle ++ blocks s.x-iterator s.rest.now ≡ blocks s.old.now s.target.now);
@@ -104,4 +104,12 @@ staged_all = record {
     loop-vid = λ s.
         graph.check_ids s.start s.checkpoint s.end s.nodes.now s.cables.now s.vid-iterator
             ≡ graph.staged_all s.start s.checkpoint s.end s.first s.nodes.now s.cables.now;
+}
+
+abbrev pub finished {𝓁} : finished-given {𝓁, _}
+finished = record {
+    loop-p = λ s.
+        (graph.final_round s.end s.p-iterator s.rest.now ≡ graph.final_round s.end s.plans.now s.reports.now)
+        × (s.nodes ++ graph.participants s.p-iterator s.rest.now
+            ≡ graph.participants s.plans.now s.reports.now);
 }

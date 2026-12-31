@@ -179,6 +179,22 @@ fn matching(expected: &[Link], live: &[Link]) -> bool
     rest.is_empty()
 }
 
+fn blocking(old: &[Link], target: &[Link]) -> Option<Vec<Link>>
+    ensures { result ≡ specs.blocking old.now target.now }
+{
+    let mut rest = target;
+    let mut middle = Vec::new();
+    for &x in old {
+        let (y, tail) = rest.split_first()?;
+        if x.id != y.id { return None; }
+        let stop = !x.blocked && x.mode == 2 && (y.blocked || y.mode != 2);
+        middle.push(Link { id: x.id, mode: x.mode, blocked: x.blocked || stop });
+        rest = tail;
+    }
+    if !rest.is_empty() { return None; }
+    Some(middle)
+}
+
 /// Compute the blocking snapshot for one fixed configuration. On release,
 /// require a fresh observation of exactly the first command's result.
 pub fn barrier(cfg: &Config, generation: u64, sequence: u64, old: &[Link], target: &[Link],
@@ -192,16 +208,7 @@ pub fn barrier(cfg: &Config, generation: u64, sequence: u64, old: &[Link], targe
     if !ports::valid(cfg) || !ports::valid_links(cfg, old) || !ports::valid_links(cfg, target) {
         return None;
     }
-    let mut rest = target;
-    let mut middle = Vec::new();
-    for &x in old {
-        let (y, tail) = rest.split_first()?;
-        if x.id != y.id { return None; }
-        let stop = !x.blocked && x.mode == 2 && (y.blocked || y.mode != 2);
-        middle.push(Link { id: x.id, mode: x.mode, blocked: x.blocked || stop });
-        rest = tail;
-    }
-    if !rest.is_empty() { return None; }
+    let middle = blocking(old, target)?;
     if release {
         if !matching(middle.as_slice(), live) { return None; }
     } else if !matching(old, live) { return None; }
@@ -313,4 +320,47 @@ pub fn staged_all(start: u64, checkpoint: u64, end: u64, first: u16,
         if !check_vid(start, checkpoint, end, vid, nodes, cables) { return false; }
     }
     true
+}
+
+#[derive(Drop)]
+pub struct Planned<'a> {
+    pub id: u64,
+    pub generation: u64,
+    pub sequence: u64,
+    pub old: &'a [Link],
+    pub target: &'a [Link],
+}
+
+#[derive(Drop)]
+pub struct Report<'a> {
+    pub id: u64,
+    pub stamp: u64,
+    pub generation: u64,
+    pub sequence: u64,
+    pub cfg: &'a Config,
+    pub links: &'a [Link],
+}
+
+/// Confirm one full final round against the unchanged plan. Include
+/// unchanged bridges and require their second reserved sequence too.
+pub fn finished(start: u64, checkpoint: u64, end: u64, first: u16,
+    plans: &[Planned<'_>], reports: &[Report<'_>], cables: &[Cable]) -> bool
+    ensures { result ≡ specs.finished start checkpoint end first plans.now reports.now cables.now }
+{
+    if plans.is_empty() { return false; }
+    let mut rest = reports;
+    let mut nodes = Vec::new();
+    for p in plans {
+        let Some((r, tail)) = rest.split_first() else { return false; };
+        if r.id != p.id || r.stamp != end || r.generation != p.generation
+            || p.sequence > 18446744073709551613 || r.sequence != p.sequence + 2
+            || !matching(p.target, r.links) { return false; }
+        let Some(middle) = blocking(p.old, p.target) else { return false; };
+        nodes.push(Participant {
+            id: p.id, generation: p.generation, sequence: p.sequence,
+            cfg: r.cfg, old: p.old, middle, target: p.target,
+        });
+        rest = tail;
+    }
+    rest.is_empty() && staged_all(start, checkpoint, end, first, nodes.as_slice(), cables)
 }

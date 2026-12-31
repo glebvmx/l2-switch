@@ -246,10 +246,7 @@ func checkPortGraph(t *testing.T, c *Client) {
 	reject(transition(start, next, end, ab))
 	apply(view(local, 16))
 	reject(req)
-	stageOn := func(vid uint16, release bool, live, old, goal []peerView, cs ...cable) []byte {
-		e := encoder{buf: requestAt(s, vid, live[0].stamp, live[1:], cs...)}
-		e.buf[0] = 38
-		e.flag(release)
+	plan := func(e encoder, old, goal []peerView) []byte {
 		e.wide(round)
 		e.wide(round + 1)
 		e.wide(round + 2)
@@ -262,6 +259,17 @@ func checkPortGraph(t *testing.T, c *Client) {
 			encodeLinks(&e, goal[i].links)
 		}
 		return e.buf
+	}
+	stageOn := func(vid uint16, release bool, live, old, goal []peerView, cs ...cable) []byte {
+		e := encoder{buf: requestAt(s, vid, live[0].stamp, live[1:], cs...)}
+		e.buf[0] = 38
+		e.flag(release)
+		return plan(e, old, goal)
+	}
+	finish := func(live, old, goal []peerView) []byte {
+		e := encoder{buf: requestAt(s, 10, live[0].stamp, live[1:], ab, bc, ca)}
+		e.buf[0] = 39
+		return plan(e, old, goal)
 	}
 	stage := func(release bool, live, old, goal []peerView) []byte {
 		return stageOn(10, release, live, old, goal, ab, bc, ca)
@@ -339,6 +347,45 @@ func checkPortGraph(t *testing.T, c *Client) {
 			}
 			reject(release)
 			reject(stage(true, mid, old, goal))
+
+			// The last bridge has just used its final available sequence.
+			final := triangle(to, round+2)
+			for i := range final {
+				final[i].sequence = old[i].sequence + 2
+			}
+			confirmed := finish(final, old, goal)
+			checkRSTPReply(t, c, confirmed, rstpHeader(s, true).buf)
+			for i := range confirmed {
+				checkRSTPReply(t, c, confirmed[:i], []byte{2})
+			}
+			checkRSTPReply(t, c, append(slices.Clone(confirmed), 0), []byte{2})
+			reject(finish(final[:2], old, goal))
+			reject(finish(final, old[:2], goal))
+			reject(finish(append(slices.Clone(final), final[2]), old, goal))
+			reject(finish([]peerView{final[0], final[2], final[1]}, old, goal))
+			reject(finish(final, nil, nil))
+			for _, mutate := range []func(*peerView){
+				func(v *peerView) { v.id++ }, func(v *peerView) { v.generation++ },
+				func(v *peerView) { v.stamp-- }, func(v *peerView) { v.sequence-- },
+				func(v *peerView) { v.links[1].ID++ }, func(v *peerView) { v.links[1].Mode = 1 },
+				func(v *peerView) { v.links[1].Blocked = true },
+				func(v *peerView) { v.links = v.links[:1] },
+				func(v *peerView) { v.links = append(v.links, Link{ID: 99}) },
+			} {
+				bad := slices.Clone(final)
+				bad[2].links = slices.Clone(final[2].links)
+				mutate(&bad[2])
+				reject(finish(bad, old, goal))
+			}
+			final[1].sequence++
+			reject(finish(final, old, goal))
+			final[1].sequence--
+			old[2].sequence++
+			final[2].sequence = 0
+			reject(finish(final, old, goal))
+			checkRSTPReply(t, c, confirmed, rstpHeader(s, true).buf)
+			apply(view(local, 16))
+			reject(confirmed)
 		}
 	}
 	// VLAN 10 always misses one endpoint. VLAN 20 closes the triangle
@@ -383,6 +430,20 @@ func checkPortGraph(t *testing.T, c *Client) {
 			} else {
 				batch(enable, mid, goal)
 			}
+			// Confirm the actual local bridge, including unchanged ports.
+			// A matching target must still fail for an unsafe plan.
+			for i := range goal {
+				goal[i].ports = old[i].ports
+				goal[i].sequence = old[i].sequence + 2
+			}
+			reject(finish(goal, old, goal))
+			s, err = c.UpdateSTP(s.Generation, s.Sequence+1, goal[0].links)
+			if err != nil || !s.Accepted {
+				t.Fatalf("final %+v (%v)", s, err)
+			}
+			checkRSTPReply(t, c, finish(goal, old, goal), rstpHeader(s, mask != 63).buf)
+			goal[0].stamp--
+			reject(finish(goal, old, goal))
 		}
 	}
 	// A second parallel cable closes a cycle only in a VLAN absent
@@ -409,6 +470,7 @@ func checkPortGraph(t *testing.T, c *Client) {
 	reject(stageOn(4095, false, original, original, goal, bc))
 	original[2].ports[0].VLAN = VLAN{PVID: U16(4094), Allowed: []uint16{4094}}
 	reject(stageOn(10, false, original, original, goal, db))
+	t.Log("Completion checked 128 plans, full target reports, stale counters and final sequence")
 	t.Log("All VLANs checked 128 triangle plans, remote-only VID 4094, parallel cables and mixed tagging")
 	t.Log("Staged changes checked 4096 triangle plans, exact blocking confirmations, stale reports and sequence exhaustion")
 	t.Log("Port transition checked 4096 pairs of snapshots and 64 endpoint choices each")
