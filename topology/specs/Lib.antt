@@ -1,13 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub mod Projection
 pub mod Transition
+pub mod Staged
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, not, true, ℕ,
-    ◌&&◌, ◌||◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ,
+    ◌+◌, ◌&&◌, ◌||◌, ◌∷◌
 from Rattle.topology.types use Endpoint, Cable, Status, View
 from Rattle.rstp.types use Wire
 from Rattle.ports.types use Config, Port, Link
 use Rattle.ports.specs as ports
+use Rattle.rstp.specs as rstp
 use Rattle.vlan.specs as vlan
 use SwitchLaw as law
 
@@ -106,3 +108,41 @@ abbrev pub envelope : ℕ → ℕ → ℕ → List View → List View → List C
 envelope start end vid old new cs = cond (ltb start end && ltb 0 vid && ltb vid 4095 &&
     coherent old start vid && coherent new end vid && ready old new cs)
     (Some (maximum old new cs)) None
+
+abbrev pub matching : List Link → List Link → Bool
+matching [] [] = true
+matching [] (_ ∷ _) = false
+matching (_ ∷ _) [] = false
+matching (x ∷ xs) (y ∷ ys) = eqb x.id y.id && eqb x.mode y.mode &&
+    (cond x.blocked y.blocked (not y.blocked)) && matching xs ys
+
+abbrev pub paired : List Link → List Link → Bool
+paired [] [] = true
+paired [] (_ ∷ _) = false
+paired (_ ∷ _) [] = false
+paired (x ∷ xs) (y ∷ ys) = eqb x.id y.id && paired xs ys
+
+abbrev pub hold : Link → Link → Link
+hold x y = record { id = x.id; mode = x.mode;
+    blocked = x.blocked || (eqb x.mode 2 && (y.blocked || not (eqb y.mode 2))); }
+
+abbrev pub blocks : List Link → List Link → List Link
+blocks [] _ = []
+blocks (_ ∷ _) [] = []
+blocks (x ∷ xs) (y ∷ ys) = hold x y ∷ blocks xs ys
+
+abbrev pub barrier : Config → ℕ → ℕ → List Link → List Link → ℕ → ℕ → List Link → Bool → Option (List Link)
+barrier cfg g seq old target current observed live release =
+    let mid = blocks old target in
+    cond (ltb 0 g && eqb g current && ltb 0 seq && leb seq 18446744073709551613 &&
+        eqb observed (cond release (seq + 1) seq) && ports.valid cfg &&
+        ports.valid_links cfg old && ports.valid_links cfg target && paired old target &&
+        matching (cond release mid old) live) (Some mid) None
+
+abbrev pub safe_phase : ℕ → ℕ → ℕ → List View → List View → List Cable → Bool
+safe_phase start end vid old new cs = elim (envelope start end vid old new cs) [
+    None ↦ false | Some ws ↦ rstp.forwarding_forest vid ws ]
+
+abbrev pub staged : ℕ → ℕ → ℕ → ℕ → List View → List View → List View → List Cable → Bool
+staged start checkpoint end vid old mid target cs =
+    safe_phase start checkpoint vid old mid cs && safe_phase checkpoint end vid mid target cs

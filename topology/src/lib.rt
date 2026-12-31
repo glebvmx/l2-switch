@@ -166,3 +166,60 @@ pub fn envelope(start: u64, end: u64, vid: u16, old: &[View], new: &[View], cabl
     }
     Some(wires)
 }
+
+fn matching(expected: &[Link], live: &[Link]) -> bool
+    ensures { result ≡ specs.matching expected.now live.now }
+{
+    let mut rest = live;
+    for &x in expected {
+        let Some((y, tail)) = rest.split_first() else { return false; };
+        if x.id != y.id || x.mode != y.mode || x.blocked != y.blocked { return false; }
+        rest = tail;
+    }
+    rest.is_empty()
+}
+
+/// Compute the blocking snapshot for one fixed configuration. On release,
+/// require a fresh observation of exactly the first command's result.
+pub fn barrier(cfg: &Config, generation: u64, sequence: u64, old: &[Link], target: &[Link],
+    current: u64, observed: u64, live: &[Link], release: bool) -> Option<Vec<Link>>
+    ensures { result ≡ specs.barrier cfg.now generation sequence old.now target.now current observed live.now release }
+{
+    if generation == 0 || generation != current || sequence == 0 || sequence > 18446744073709551613 {
+        return None;
+    }
+    if observed != (if release { sequence + 1 } else { sequence }) { return None; }
+    if !ports::valid(cfg) || !ports::valid_links(cfg, old) || !ports::valid_links(cfg, target) {
+        return None;
+    }
+    let mut rest = target;
+    let mut middle = Vec::new();
+    for &x in old {
+        let (y, tail) = rest.split_first()?;
+        if x.id != y.id { return None; }
+        let stop = !x.blocked && x.mode == 2 && (y.blocked || y.mode != 2);
+        middle.push(Link { id: x.id, mode: x.mode, blocked: x.blocked || stop });
+        rest = tail;
+    }
+    if !rest.is_empty() { return None; }
+    if release {
+        if !matching(middle.as_slice(), live) { return None; }
+    } else if !matching(old, live) { return None; }
+    Some(middle)
+}
+
+fn safe_phase(start: u64, end: u64, vid: u16, old: &[View], new: &[View], cables: &[Cable]) -> bool
+    ensures { result ≡ specs.safe_phase start end vid old.now new.now cables.now }
+{
+    let Some(ws) = envelope(start, end, vid, old, new, cables) else { return false; };
+    rstp::forwarding_forest(vid, ws.as_slice())
+}
+
+/// Check both phases before issuing either one, with a single cable list.
+pub fn staged(start: u64, checkpoint: u64, end: u64, vid: u16,
+    old: &[View], middle: &[View], target: &[View], cables: &[Cable]) -> bool
+    ensures { result ≡ specs.staged start checkpoint end vid old.now middle.now target.now cables.now }
+{
+    safe_phase(start, checkpoint, vid, old, middle, cables)
+        && safe_phase(checkpoint, end, vid, middle, target, cables)
+}

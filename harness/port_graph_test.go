@@ -21,6 +21,14 @@ type cable struct {
 func checkPortGraph(t *testing.T, c *Client) {
 	t.Helper()
 	const local, b, d, round = 1, 1<<48 + 1, 1<<63 + 1, 1<<56 + 7
+	encodeLinks := func(e *encoder, links []Link) {
+		e.short(uint16(len(links)))
+		for _, l := range links {
+			e.short(l.ID)
+			e.octet(l.Mode)
+			e.flag(l.Blocked)
+		}
+	}
 	snapshots := func(e *encoder, peers []peerView) {
 		e.short(uint16(len(peers)))
 		for _, v := range peers {
@@ -34,19 +42,14 @@ func checkPortGraph(t *testing.T, c *Client) {
 			for _, p := range v.ports {
 				e.port(p)
 			}
-			e.short(uint16(len(v.links)))
-			for _, l := range v.links {
-				e.short(l.ID)
-				e.octet(l.Mode)
-				e.flag(l.Blocked)
-			}
+			encodeLinks(e, v.links)
 		}
 	}
-	request := func(s Response, vid uint16, peers []peerView, cs ...cable) []byte {
+	requestAt := func(s Response, vid uint16, stamp uint64, peers []peerView, cs ...cable) []byte {
 		var e encoder
 		e.octet(36)
 		e.short(vid)
-		e.wide(round)
+		e.wide(stamp)
 		e.wide(local)
 		e.wide(s.Generation)
 		e.wide(s.Sequence)
@@ -59,6 +62,9 @@ func checkPortGraph(t *testing.T, c *Client) {
 			e.short(x.q)
 		}
 		return e.buf
+	}
+	request := func(s Response, vid uint16, peers []peerView, cs ...cable) []byte {
+		return requestAt(s, vid, round, peers, cs...)
 	}
 	var s Response // TestDriverStream has just reset this bridge.
 	reject := func(req []byte) { t.Helper(); checkRSTPReply(t, c, req, rstpHeader(s, false).buf) }
@@ -240,6 +246,96 @@ func checkPortGraph(t *testing.T, c *Client) {
 	reject(transition(start, next, end, ab))
 	apply(view(local, 16))
 	reject(req)
+	stage := func(release bool, live, old, goal []peerView) []byte {
+		e := encoder{buf: requestAt(s, 10, live[0].stamp, live[1:], ab, bc, ca)}
+		e.buf[0] = 38
+		e.flag(release)
+		e.wide(round)
+		e.wide(round + 1)
+		e.wide(round + 2)
+		e.short(uint16(len(old)))
+		for i, v := range old {
+			e.wide(v.id)
+			e.wide(v.generation)
+			e.wide(v.sequence)
+			encodeLinks(&e, v.links)
+			encodeLinks(&e, goal[i].links)
+		}
+		return e.buf
+	}
+	batch := func(req []byte, live, want []peerView) {
+		t.Helper()
+		e := rstpHeader(s, true)
+		e.short(uint16(len(live)))
+		for i, v := range live {
+			e.wide(v.id)
+			e.octet(3)
+			e.wide(v.generation)
+			e.wide(v.sequence + 1)
+			encodeLinks(&e, want[i].links)
+		}
+		checkRSTPReply(t, c, req, e.buf)
+	}
+	// An independently numbered UpdateSTP is required even on bridges
+	// with no changes. Only the intersection survives the blocking phase.
+	for from := range 64 {
+		for to := range 64 {
+			old := triangle(from, round)
+			mid := triangle(from&to, round+1)
+			goal := triangle(to, round+2)
+			apply(old[0])
+			old[0].generation, mid[0].generation = s.Generation, s.Generation
+			for i := range mid {
+				mid[i].sequence++
+			}
+			block := stage(false, old, old, goal)
+			if from == 63 || to == 63 {
+				reject(block)
+				continue
+			}
+			batch(block, old, mid)
+			if from == 21 && to == 42 {
+				reject(stage(true, mid, old, goal))
+			}
+			s, err = c.UpdateSTP(s.Generation, s.Sequence+1, mid[0].links)
+			if err != nil || !s.Accepted {
+				t.Fatalf("phase one %+v (%v)", s, err)
+			}
+			release := stage(true, mid, old, goal)
+			batch(release, mid, goal)
+			if from != 21 || to != 42 {
+				continue
+			}
+			for i := range release {
+				checkRSTPReply(t, c, release[:i], []byte{2})
+			}
+			checkRSTPReply(t, c, append(slices.Clone(release), 0), []byte{2})
+			reject(stage(true, mid, old[:2], goal))
+			for _, mutate := range []func(*peerView){
+				func(v *peerView) { v.sequence-- }, func(v *peerView) { v.sequence++ },
+				func(v *peerView) { v.generation++ }, func(v *peerView) { v.stamp-- },
+				func(v *peerView) { v.links[0].Blocked = false }, func(v *peerView) { v.links[1].Mode = 1 },
+			} {
+				bad := slices.Clone(mid)
+				bad[2].links = slices.Clone(mid[2].links)
+				mutate(&bad[2])
+				reject(stage(true, bad, old, goal))
+			}
+			old[2].sequence = ^uint64(0) - 1
+			mid[2].sequence = ^uint64(0)
+			reject(stage(true, mid, old, goal))
+			old[2].sequence--
+			mid[2].sequence--
+			batch(stage(true, mid, old, goal), mid, goal)
+			s, err = c.UpdateSTP(s.Generation, s.Sequence+1, goal[0].links)
+			if err != nil || !s.Accepted {
+				t.Fatalf("phase two %+v (%v)", s, err)
+			}
+			reject(release)
+			reject(stage(true, mid, old, goal))
+		}
+	}
+	t.Log("Staged changes checked 4096 triangle plans, exact blocking confirmations, stale reports and sequence exhaustion")
 	t.Log("Port transition checked 4096 pairs of snapshots and 64 endpoint choices each")
 	t.Log("Port graph checked 576 endpoint pairs, VLANs, parallel links, stale snapshots and ambiguous wiring")
 }

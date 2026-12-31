@@ -201,12 +201,29 @@ struct Graph {
 }
 
 #[derive(Drop)]
+struct Plan {
+    id: u64,
+    generation: u64,
+    sequence: u64,
+    old: Vec<Link>,
+    target: Vec<Link>,
+}
+
+#[derive(Drop)]
+struct Stages {
+    old: Vec<topology::View>,
+    middle: Vec<topology::View>,
+    target: Vec<topology::View>,
+}
+
+#[derive(Drop)]
 enum Command<'a> {
     Reset,
     Control(Event),
     FlushCommands(u64, Vec<u16>),
     Forest(u16, Vec<rstp::Wire>),
     Project(Graph),
+    Stage(Graph, bool, u64, u64, u64, Vec<Plan>),
     Receive(u16, &'a [u8]),
     Snapshot,
     Replay(u32, u16, &'a [u8]),
@@ -364,6 +381,23 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         36 => Command::Project(graph(&mut input, false)?),
         37 => Command::Project(graph(&mut input, true)?),
+        38 => {
+            let g = graph(&mut input, false)?;
+            let release = flag(&mut input)?;
+            let start = wide(&mut input)?;
+            let checkpoint = wide(&mut input)?;
+            let end = wide(&mut input)?;
+            let count = short(&mut input)?;
+            if count > MAX_LIST { return None; }
+            let mut plans = Vec::new();
+            for _i in 0..count {
+                plans.push(Plan {
+                    id: wide(&mut input)?, generation: wide(&mut input)?, sequence: wide(&mut input)?,
+                    old: links(&mut input)?, target: links(&mut input)?,
+                });
+            }
+            Command::Stage(g, release, start, checkpoint, end, plans)
+        }
         35 => {
             let vid = short(&mut input)?;
             let count = short(&mut input)?;
@@ -1062,6 +1096,61 @@ fn project_graph(state: &State, g: &Graph) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn stage_bridge(stages: &mut Stages, out: &mut Vec<u8>, p: &Plan, release: bool,
+    vid: u16, start: u64, checkpoint: u64, end: u64, id: u64, generation: u64, sequence: u64,
+    cfg: &Config, live: &[Link]) -> Option<()> {
+    if p.id != id || p.sequence > 18446744073709551613 { return None; }
+    let old = p.old.as_slice();
+    let target = p.target.as_slice();
+    let mid = topology::barrier(cfg, p.generation, p.sequence, old, target, generation, sequence,
+        live, release)?;
+    stages.old.push(topology::capture(id, start, vid, generation, p.sequence, cfg, old)?);
+    stages.middle.push(topology::capture(id, checkpoint, vid, generation, p.sequence + 1,
+        cfg, mid.as_slice())?);
+    stages.target.push(topology::capture(id, end, vid, generation, p.sequence + 2, cfg, target)?);
+
+    let next = if release { target } else { mid.as_slice() };
+    if next.len() > MAX_PORTS as usize || sequence == 18446744073709551615 { return None; }
+    out.extend_from_bytes(&id.to_be_bytes());
+    out.push(3);
+    out.extend_from_bytes(&generation.to_be_bytes());
+    out.extend_from_bytes(&(sequence + 1).to_be_bytes());
+    out.extend_from_bytes(&(next.len() as u16).to_be_bytes());
+    for l in next {
+        out.extend_from_bytes(&l.id.to_be_bytes());
+        out.push(l.mode);
+        out.push(if l.blocked { 1 } else { 0 });
+    }
+    Some(())
+}
+
+// Buffer the entire batch. A single stale bridge invalidates every command.
+fn stage_graph(state: &State, g: &Graph, release: bool, start: u64, checkpoint: u64, end: u64,
+    plans: &[Plan]) -> Option<Vec<u8>> {
+    if state.generation != g.generation || state.sequence != g.sequence
+        || g.stamp != (if release { checkpoint } else { start })
+        || plans.len() > MAX_LIST as usize { return None; }
+    let mut stages = Stages { old: Vec::new(), middle: Vec::new(), target: Vec::new() };
+    let mut out = header(state, true, 0);
+    out.extend_from_bytes(&(plans.len() as u16).to_be_bytes());
+    let (local, tail) = plans.split_first()?;
+    stage_bridge(&mut stages, &mut out, local, release, g.vid, start, checkpoint, end,
+        g.local, state.generation, state.sequence, &state.cfg, state.links.as_slice())?;
+    let mut rest = tail;
+    for r in g.remotes.as_slice() {
+        if r.stamp != g.stamp { return None; }
+        let (p, more) = rest.split_first()?;
+        stage_bridge(&mut stages, &mut out, p, release, g.vid, start, checkpoint, end,
+            r.id, r.generation, r.sequence, &r.cfg, r.links.as_slice())?;
+        rest = more;
+    }
+    if !rest.is_empty() || !topology::staged(start, checkpoint, end, g.vid,
+        stages.old.as_slice(), stages.middle.as_slice(), stages.target.as_slice(), g.cables.as_slice()) {
+        return None;
+    }
+    Some(out)
+}
+
 fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
     let (next, result) = match command {
         Command::Reset => {
@@ -1083,6 +1172,13 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                     out.extend_from_bytes(&port.to_be_bytes());
                 }
             }
+            return Some((state, out));
+        }
+        Command::Stage(g, release, start, checkpoint, end, plans) => {
+            let out = match stage_graph(&state, &g, release, start, checkpoint, end, plans.as_slice()) {
+                Some(bytes) => bytes,
+                None => header(&state, false, 0),
+            };
             return Some((state, out));
         }
         Command::Project(g) => {

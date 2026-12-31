@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, true, ℕ, ◌∷◌, ◌≡◌, ◌+◌, ◌&&◌, ◌<◌
+from Rattle.ports.types use Config, Link
+from Rattle.topology.types use Cable, View
+from Rattle.topology.specs use matching, hold, blocks, barrier, staged, safe_phase, envelope, maximum
+from Rattle.topology.specs.Transition use mix, safe
+from Rattle.rstp.specs use forwarding_forest
+from std.Path use refl
+use SwitchLaw as law
+
+-- No activation in the first phase, and no loss of a continuing forwarder.
+pub intersection : (x y : Link) (admin : Bool) →
+    law.forwards admin (hold x y).blocked (hold x y).mode ≡
+    (law.forwards admin x.blocked x.mode && law.forwards admin y.blocked y.mode)
+intersection x y admin = grind_qf
+
+exact : (xs ys : List Link) → matching xs ys ≡ true → xs ≡ ys
+exact [] [] hit = refl
+exact [] (_ ∷ _) hit = absurd (grind_qf only hit)
+exact (_ ∷ _) [] hit = absurd (grind_qf only hit)
+exact (x ∷ xs) (y ∷ ys) hit =
+    let tail = exact xs ys (grind_qf only hit) in
+    grind_qf only (hit, tail)
+
+-- An enable request has to show the full result at the reserved sequence.
+pub confirmed : (cfg : Config) (g seq : ℕ) (old target : List Link) (current observed : ℕ)
+    (live mid : List Link) (release : Bool) →
+    barrier cfg g seq old target current observed live release ≡ Some mid →
+    (current ≡ g) × (observed ≡ cond release (seq + 1) seq)
+    × (seq + 1 < 18446744073709551615) × (mid ≡ blocks old target)
+    × (cond release mid old ≡ live)
+confirmed cfg g seq old target current observed live mid release hit =
+    (grind_qf only hit, grind_qf only hit, grind_qf only hit, grind_qf only hit,
+        exact (cond release mid old) live (grind_qf only hit))
+
+abbrev Safe : ℕ → List View → List View → List Cable → Type 0
+Safe vid old new cs = (a b : Cable → Bool) → forwarding_forest vid (mix old new a b cs) ≡ true
+
+phase : (start end vid : ℕ) (old new : List View) (cs : List Cable) →
+    safe_phase start end vid old new cs ≡ true → Safe vid old new cs
+phase start end vid old new cs hit =
+    safe start end vid old new cs (maximum old new cs) (grind_qf only hit) (grind_qf only hit)
+
+pub both : (start checkpoint end vid : ℕ) (old mid target : List View) (cs : List Cable) →
+    staged start checkpoint end vid old mid target cs ≡ true →
+    (start < checkpoint) × (checkpoint < end) × Safe vid old mid cs × Safe vid mid target cs
+both start checkpoint end vid old mid target cs hit =
+    (grind_qf only hit, grind_qf only hit,
+        phase start checkpoint vid old mid cs (grind_qf only hit),
+        phase checkpoint end vid mid target cs (grind_qf only hit))
