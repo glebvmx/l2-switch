@@ -165,56 +165,69 @@ func TestLAGRecovery(t *testing.T) {
 		}
 	}
 
-	var retained []byte
+	retained := stagedFrame(90, 20)
+	copy(retained[:6], stagedFrame(0, 20)[6:12])
+	source := 0
 	// Probe both directions with fresh source addresses. Distinguish real
 	// learning from acceptance, and check exact tagged bytes on every copy.
-	probe := func(stage string, lagMode byte, path uint16) {
+	probe := func(stage string, lagMode, backupMode byte) []observation {
 		t.Helper()
-		rx := func(in uint16, data []byte, accept bool, out uint16) {
+		rx := func(in uint16, data []byte, accept bool, out uint16) bool {
 			t.Helper()
 			r, err := c.Receive(in, data)
 			if err != nil || r.Accepted != accept || out == 0 && len(r.Outputs) != 0 ||
 				out != 0 && (len(r.Outputs) != 1 || r.Outputs[0].Port != out || !bytes.Equal(r.Outputs[0].Bytes, data)) {
 				t.Fatalf("%s ingress %d want accepted=%t out=%d, got %+v (%v)", stage, in, accept, out, r, err)
 			}
+			return len(r.Outputs) != 0
 		}
-		rx(99, stagedFrame(90, 20), true, path)
-		var guest uint16
-		if path == 9 {
-			guest = 9
-			rx(9, stagedFrame(70, 20), true, 99)
-		}
-		rx(99, stagedFrame(90, 30), true, guest)
-		rx(7, stagedFrame(80, 30), false, 0)
-		var host uint16
+		var lag, backup uint16
 		if lagMode == Forward {
-			host = 99
+			lag = 7
 		}
-		data := stagedFrame(int(state.Sequence), 20)
-		rx(7, data, lagMode != Discard, host)
-		learned := false
+		if backupMode == Forward {
+			backup = 9
+		}
+		rx(99, stagedFrame(90, 20), true, lag+backup) // At most one forwarding path.
+		rx(99, stagedFrame(90, 30), true, backup)
+		rx(7, stagedFrame(80, 30), false, 0)
+		obs := make([]observation, 2)
+		var mac [2]uint64
+		modes := [2]byte{lagMode, backupMode}
+		for i, mode := range modes {
+			data := stagedFrame(source, 20)
+			source++
+			mac[i] = 0x020100000000 + uint64(data[11])
+			var host uint16
+			if mode == Forward {
+				host = 99
+			}
+			obs[i] = observation{local: rows[i].local, role: roles[i], selected: true}
+			obs[i].forward = rx(links[i].ID, data, mode != Discard, host)
+		}
+		// A blocked hit must not flood to the backup. With only one
+		// forwarding path, the output alone cannot establish retention.
+		rx(99, retained, true, lag)
+		fdb := make(map[uint64]uint16)
 		for _, entry := range ok(c.Snapshot()).FDB {
 			if entry.Port == 7 && entry.VID != 20 {
 				t.Fatalf("%s LAG learned forbidden VLAN %+v", stage, entry)
 			}
-			if entry.MAC == 0x020100000000+uint64(data[11]) && entry.VID == 20 {
-				learned = entry.Port == 7
+			if entry.VID == 20 {
+				fdb[entry.MAC] = entry.Port
 			}
 		}
-		if learned != (lagMode != Discard) {
-			t.Fatalf("%s LAG learning=%t", stage, learned)
+		if fdb[0x020100000001] != 7 {
+			t.Fatalf("%s lost first LAG destination in VLAN 20: %v", stage, fdb)
 		}
-		// The first learned destination stays on the logical LAG.
-		// A blocked hit must not flood to the backup.
-		if retained == nil {
-			retained = stagedFrame(90, 20)
-			copy(retained[:6], data[6:12])
+		for i, mode := range modes {
+			port, learned := fdb[mac[i]]
+			if learned != (mode != Discard) || learned && port != links[i].ID {
+				t.Fatalf("%s port %d mode %d learned=%t on %d", stage, links[i].ID, mode, learned, port)
+			}
+			obs[i].learn = learned
 		}
-		var unicast uint16
-		if lagMode == Forward {
-			unicast = 7
-		}
-		rx(99, retained, true, unicast)
+		return obs
 	}
 
 	// Preview the command with an old report. Only the matching confirmation
@@ -247,7 +260,7 @@ func TestLAGRecovery(t *testing.T) {
 			sample(&preview, generation-1, obs)
 			want.buf = append(want.buf, 0, 1)
 			report(preview, want)
-			probe("stale confirmation", Discard, 0)
+			probe("stale confirmation", Discard, Discard)
 			e.short(2)
 			sample(&e, generation-1, obs)
 		} else {
@@ -266,26 +279,26 @@ func TestLAGRecovery(t *testing.T) {
 	operate(0, 1, 0, 24, 63, 0, 0, 1)
 	operate(1, 1, 0, 24, 63, 0, 0, 1)
 	elect(0, true)
-	probe("both active", Forward, 7)
+	probe("both active", Forward, Discard)
 	operate(0, 0, 0, 0, 7, 2, 1, 0)
 	elect(0, true)
-	probe("one survivor", Forward, 7)
+	probe("one survivor", Forward, Discard)
 	operate(1, 0, 0, 0, 7, 2, 1, 0)
 	elect(0, false)
-	probe("last loss", Discard, 0)
+	probe("last loss", Discard, Discard)
 	phase(1, Learn, false)
-	probe("backup learning", Discard, 0)
+	probe("backup learning", Discard, Learn)
 	phase(1, Forward, false)
-	probe("backup root", Discard, 9)
+	probe("backup root", Discard, Forward)
 	operate(0, 1, 1, 24, 7, 1, 1, 0)
 	elect(1, false)
-	probe("WTR", Discard, 9)
+	probe("WTR", Discard, Forward)
 	operate(0, 1, 1, 8, 31, 0, 0, 1)
 	elect(1, false)
-	probe("collecting only", Discard, 9)
+	probe("collecting only", Discard, Forward)
 	operate(0, 1, 0, 24, 63, 0, 0, 1)
 	elect(0, true)
-	probe("restored without Proposal", Discard, 9)
+	obs := probe("restored without Proposal", Discard, Forward)
 
 	// A fresh Proposal changes the root. Apply the actual discard mask
 	// before rechecking synchronization with the resulting observations.
@@ -295,8 +308,7 @@ func TestLAGRecovery(t *testing.T) {
 	frame := rstFrame(packet)
 	e.short(uint16(len(frame)))
 	e.buf = append(e.buf, frame...)
-	obs := []observation{{local: a.local, role: 1, selected: true},
-		{local: b.local, role: 3, selected: true, learn: true, forward: true}}
+	obs[0].role, obs[1].role = 1, 3 // Expected post-Proposal roles.
 	e.short(2)
 	for _, o := range obs {
 		o.appendTo(&e)
@@ -312,18 +324,13 @@ func TestLAGRecovery(t *testing.T) {
 		}
 	}
 	commit()
-	probe("synchronizing", Discard, 0)
-	for i := range obs {
-		obs[i].role = roles[i]
-		obs[i].learn = links[i].Mode != Discard
-		obs[i].forward = links[i].Mode == Forward
-	}
+	obs = probe("synchronizing", Discard, Discard)
 	ports := []rolePort{rows[0].rolePort, rows[1].rolePort}
 	ready := rstpHeader(state, true)
 	checkRSTPReply(t, c, syncRequest(bridge, ports, a.local, obs), append(ready.buf, 1, 0, 0))
 	phase(0, Learn, true)
-	probe("learning", Learn, 0)
+	probe("learning", Learn, Discard)
 	phase(0, Forward, false)
-	probe("recovered", Forward, 7)
+	probe("recovered", Forward, Discard)
 	t.Log("LAG recovery E2E checked Mux, failover, WTR, Proposal sync, phase confirmation, VLAN and FDB")
 }
