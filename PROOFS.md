@@ -239,6 +239,19 @@ The [AnTT proofs](rstp/specs/ExchangeTrace.antt) follow the [exchange API](DESIG
 
 [Opcode 26 tests](harness/wait_test.go) compare both release attempts, the complete wire frame and residual snapshot. They include renewed discard while waiting, timer service, changing Root flags, cancellation, invalid continuation and the 256-sample limit. The proof covers one threaded exchange. It assumes the controller supplies current observations and cannot prevent replay of the original input as a separate exchange.
 
+## Agreement receipt
+
+The [AnTT proofs](rstp/specs/Receipt.antt) cover the [proposing side](DESIGN.md#agreement-receipt) for one controller-ordered exchange.
+
+| Property | Checked result |
+|---|---|
+| Origin | `registered` ties the private outstanding state to a decoded Designated Proposal and the original epoch. `survivor` shows that any offer remaining after a finite prefix is the original one with no earlier acceptance. |
+| Acceptance | `accepted` checks the current and captured epochs, selected Designated port, vector and link mode. `wire` identifies the decoded reply, flag bits, root and priority comparison. `complete` proves acceptance for a current offer and matching frame. |
+| Stale events | `stale` preserves a live offer on a capture epoch mismatch. `changed` proves that loss of the Designated role or a current epoch change closes the offer and prevents acceptance through any suffix. |
+| Consumption | `once` and `closed` exclude a second acceptance, including after role recovery. |
+
+The [driver cases](harness/receipt_test.go) use frames produced by the Root and Alternate exchange tests, sweep all 256 flag octets on each side, and check duplicates, stale queues, local invalidation, malformed envelopes and 256 events. Epoch assignment and actual capture time are controller inputs. The proof does not cover replay first observed after reissue, hardware delivery or automatic use of `agreed` in the port transition.
+
 ## RSTP timers
 
 The [timer proofs](rstp/specs/Timers.antt) use the [explicit tick profile](DESIGN.md#port-timers). The [loop invariants](rstp/proofs/Invariants.antt) tie the timed rows and their projection to the original input.

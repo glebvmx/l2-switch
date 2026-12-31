@@ -44,6 +44,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 24 | fields of opcode 23, TxHoldCount 1 | Check Agreement transmit eligibility and update the sending port |
 | 25 | fields of opcode 24, with wait samples in place of polls | Recheck a deferred Agreement before retrying |
 | 26 | fields of opcode 21, source MAC 6, Max Age 2, Hello Time 2, Forward Delay 2, TxHoldCount 1 | Run an Agreement exchange |
+| 27 | proposing port, length 2, transmitted frame, list of (current proposing port, capture epoch 8, length 2, capture) | Check Agreement receipt on the proposing side |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -265,3 +266,13 @@ target state, or the initial sample if the list is empty. Both release
 attempts and the response layout follow opcode 24. A step after cancellation
 or an invalid wait returns the negative header. A malformed envelope
 returns byte 2.
+
+Opcode 27 checks [Agreement receipt](../DESIGN.md#agreement-receipt).
+Each proposing port contains epoch (8), bridge ID (8), root ID (8),
+path cost (4), one opcode 12 observation, rapid flag and point-to-point
+flag. The epoch is local metadata. Use zero-length captures to report
+port changes alone. Up to 256 events are allowed, each frame up to 4096
+bytes. Malformed envelopes return byte 2. Invalid initial Proposals return
+only the negative header. A positive header is followed by two flags per
+event in order, Agreement accepted and Proposal still outstanding. Both
+flags remain zero after closure. The command leaves bridge state unchanged.

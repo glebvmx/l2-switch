@@ -250,6 +250,25 @@ Each successful step replaces the stored observation with the target's entry fro
 
 Release takes no external observation. It uses the initial sample when no step ran. A failed release preserves the exchange. A successful release charges the port and closes the exchange. Cancellation retains the last election and timed rows. A rejected step returns outer `None`. Use `end_exchange` to consume the exchange and recover its snapshot. A new capture or configuration change ends the controller's current sequence.
 
+## Agreement receipt
+
+The proposing side tracks one rapid point-to-point port. Call `sent_proposal(port, bytes)` with the transmitted frame and the local port snapshot. A valid Proposal opens an opaque `Outstanding`. The port must be selected as Designated with no update in progress. The full port ID, bridge ID, elected root, path cost and learning and forwarding bits must match the advertisement. The sender uses an individual source address, sets Proposal, clears Agreement and advertises [valid times](#agreement-frame) with positive information lifetime.
+
+Thread the returned option through `receive_agreement(pending, port, captured, bytes)`. Each call returns the successor and a one-event acceptance flag. Use empty bytes for an observation without a capture.
+
+| First applicable condition | Successor | Accepted |
+|---|---|---|
+| Nothing outstanding | Closed | No |
+| The current epoch, port ID, bridge, root or cost changed, or the port lost eligibility | Closed | No |
+| Old capture epoch, missing frame or failed reply checks | Same Proposal | No |
+| Current matching reply | Closed | Yes |
+
+Eligibility requires rapid point-to-point operation, a selected Designated role, no pending update and no forwarding without learning. A return to Designated after cancellation needs a new Proposal. For example, when epoch 8 replaces epoch 7, a queued response captured in epoch 7 cannot consume the new offer.
+
+The role and priority checks follow [IEEE 802.1D-2004 §§17.21.8–9 and 17.27](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). This profile accepts Root or Alternate/Backup with Agreement set, Proposal clear and a vector no better than the offer. Both vectors use the same receiving Port ID. The profile also requires the same root, an individual source address, a nonzero port number, a different sender bridge address even across priority changes, and the [transmit timer bounds](#agreement-frame). Alternate/Backup must be quiet. Root may forward only while learning. TC is independent.
+
+The controller provides the current vector and port observations. Give each new Proposal a fresh local epoch and change it on intervening role, link or configuration changes. Tag queued frames at capture and preserve that value through processing. The wire BPDU has no epoch. An old frame first seen after a new, identical Proposal can be indistinguishable from a fresh reply. This model checks local event ordering and assumes the controller reports changes, binds captures to the receiving port and retires expired offers. It does not authenticate the peer or change forwarding state.
+
 ## Port state transitions
 
 `rstp::port_step(bridge, rows, seconds, controls)` evaluates one non-edge port. It runs the [timer step](#port-timers) first, then looks up the observation's full Port ID in the updated snapshot. An invalid snapshot, an absent target or an effective reload delay below one second (256 units) returns `None`. Success returns the newly selected role, requested phase and next `fd_while`.
