@@ -250,7 +250,20 @@ The [AnTT proofs](rstp/specs/Receipt.antt) cover the [proposing side](DESIGN.md#
 | Stale events | `stale` preserves a live offer on a capture epoch mismatch. `changed` proves that loss of the Designated role or a current epoch change closes the offer and prevents acceptance through any suffix. |
 | Consumption | `once` and `closed` exclude a second acceptance, including after role recovery. |
 
-The [driver cases](harness/receipt_test.go) use frames produced by the Root and Alternate exchange tests, sweep all 256 flag octets on each side, and check duplicates, stale queues, local invalidation, malformed envelopes and 256 events. Epoch assignment and actual capture time are controller inputs. The proof does not cover replay first observed after reissue, hardware delivery or automatic use of `agreed` in the port transition.
+The [driver cases](harness/receipt_test.go) use frames produced by the Root and Alternate exchange tests, sweep all 256 flag octets on each side, and check duplicates, stale queues, local invalidation, malformed envelopes and 256 events. Epoch assignment and actual capture time are controller inputs. The receipt proof does not cover replay first observed after reissue or hardware delivery.
+
+## Agreement and port transition
+
+The [AnTT proofs](rstp/specs/AgreementStepProof.antt) connect [one combined step](DESIGN.md#agreement-and-port-transition) to both component specifications.
+
+| Property | Checked result |
+|---|---|
+| Same snapshot | `checked` and `complete` characterize success with one timer advance and target lookup. `composition` identifies the election, the receipt on that role and the exact `port_step` with the derived Agreement flag. |
+| Ordinary transition | `cancelled`, `stale` and `invalidated` recover the entire request with `agreed=false` for a missing offer, either epoch mismatch, a different role or loss of proposing eligibility. |
+| Acceleration | `accelerated` requires acceptance for either Designated promotion with delay remaining. Entry to Forwarding requires observed learning. `confirmed` binds acceptance to the full port, elected vector, epochs and reply and closes the offer. |
+| Positive case | `promote` proves the requested phase for an accepted Agreement with the remaining guards clear. |
+
+The [Go cases](harness/agreement_step_test.go) compare receipt, residual offer, phase, delay, election and all timed rows. They cover 1,536 combinations at the expiry boundary, election changes, both reply roles and malformed input. The controller still owns observation freshness, epoch changes and confirmation of the requested state. This is a single-step guarantee.
 
 ## RSTP timers
 

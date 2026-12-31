@@ -45,6 +45,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 25 | fields of opcode 24, with wait samples in place of polls | Recheck a deferred Agreement before retrying |
 | 26 | fields of opcode 21, source MAC 6, Max Age 2, Hello Time 2, Forward Delay 2, TxHoldCount 1 | Run an Agreement exchange |
 | 27 | proposing port, length 2, transmitted frame, list of (current proposing port, capture epoch 8, length 2, capture) | Check Agreement receipt on the proposing side |
+| 28 | fields of opcode 13, optional (proposing port, length 2, transmitted frame), Agreement input, length 2, capture | Check receipt and request a phase on the same snapshot |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -276,3 +277,17 @@ bytes. Malformed envelopes return byte 2. Invalid initial Proposals return
 only the negative header. A positive header is followed by two flags per
 event in order, Agreement accepted and Proposal still outstanding. Both
 flags remain zero after closure. The command leaves bridge state unchanged.
+
+Opcode 28 combines [receipt and a port transition](../DESIGN.md#agreement-and-port-transition).
+A present offer uses the opcode 27 proposing port and transmitted frame.
+An absent offer represents a closed exchange. The Agreement input contains
+an observation, delay (2), sync, disputed, reRoot, rapid and point-to-point
+flags, current epoch (8) and capture epoch (8). The election supplies the
+current root and cost. Both frames have the usual 4096-byte limit.
+
+Malformed envelopes return byte 2. An invalid supplied Proposal, invalid
+timer step, missing target or delay below 256 returns the negative header.
+A positive header precedes the accepted and still-pending flags, the opcode
+14 role, phase and delay, then the elected vector, roles and timed rows as
+in opcode 19 without the action byte. The rows show the state before the
+controller applies the request.

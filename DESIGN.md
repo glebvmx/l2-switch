@@ -286,6 +286,16 @@ Discarding advances to Learning and reloads the delay. Learning advances to Forw
 
 The controller supplies coherent observations, the effective delay, and current protocol flags. It must invalidate old Agreements and observations on topology or configuration changes. Readiness to send Agreement from `synchronize` cannot establish receipt of Agreement. To run another step, advance the original timer snapshot over the same interval once, carry the returned target delay into that result and confirm the actual state. The model does not commit port states, schedule protocol actions or modify `bridge::step`.
 
+## Agreement and port transition
+
+Use `rstp::agreement_step(bridge, rows, seconds, pending, input, bytes)` to check one [Agreement receipt](#agreement-receipt) and request one [port transition](#port-state-transitions). Pass the outstanding offer returned by `sent_proposal` or a previous step, or `None` for a closed exchange. Supply the original timed rows, a current observation, the delay and transition guards, link mode and both epochs. An empty capture is allowed.
+
+The step advances all timers once. It uses the resulting election for the current root, cost and target role. A non-Designated election closes the offer even if the observation still says Designated. On a Designated port, receipt determines the only `agreed` value for this call. A missing target, invalid snapshot or delay below 256 ticks returns outer `None`.
+
+The result holds the advanced rows and election, the remaining offer, a receipt flag and a requested change. The rows precede actuation. Carry the returned offer forward. Apply the requested delay only when confirming the transition. Do not advance the same interval again or reuse the receipt flag in a later step.
+
+For example, suppose the Designated port is learning and has 257 ticks of delay left. After one second, a matching reply can request Forwarding. A stale capture leaves the port learning with one tick left. Starting at 256 ticks instead permits the ordinary transition on expiry. A receipt never overrides a discard guard or skips Learning. A vetoed request can still consume a valid reply. The independent Root acceleration rule remains unchanged.
+
 ## Topology change signals
 
 `rstp::tc_step(bridge, rows, seconds, input)` models rapid signalling for one port. It uses the timer and notification rules in [IEEE 802.1D-2004 §§17.21.7 and 17.31](https://device.report/m/9900713cb74a67eef5a5ba110694821442d3036daff7cc7aaf46dea918042038). It first expires timers and reselects roles exactly as `advance_time` does. The observation must match the full Port ID and resulting role, have completed selection and have no pending update. Forwarding without learning, Hello Time below 256 units, a missing port or a bad snapshot rejects the calculation.

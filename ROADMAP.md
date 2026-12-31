@@ -29,6 +29,7 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
   - [Deferred Agreement](PROOFS.md#deferred-agreement) rechecks the offer, roles and observations on each wait and services Hello expiry on the target before a retry.
   - [Agreement exchange](PROOFS.md#agreement-exchange) combines discard polls and transmit waits. Release uses the last target observation. Cancellation and successful release close the exchange permanently.
   - [Agreement receipt](PROOFS.md#agreement-receipt) binds a reply to one outstanding Designated Proposal. A role change closes it. Queued replies from earlier exchanges leave a newer Proposal intact.
-  - Next, feed a confirmed Agreement into the Designated [port transition](DESIGN.md#port-state-transitions) on the same snapshot. Prove that stale or cancelled exchanges cannot accelerate forwarding. Study network-wide loop freedom independently.
+  - [Agreement and port transition](PROOFS.md#agreement-and-port-transition) use one timer snapshot and election. A stale or cancelled exchange gives the ordinary transition without Agreement.
+  - Next, track confirmation of a requested phase across controller samples. Bind the delay update to the same port and reject stale confirmations after a role or generation change. Study network-wide loop freedom independently.
 - LACP, LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.
