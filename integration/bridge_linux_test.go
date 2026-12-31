@@ -26,7 +26,7 @@ func profile() []harness.Port {
 	}
 	trunk := func(id uint16, pvid *uint16) harness.Port {
 		return harness.Port{ID: id, Admin: true, VLAN: harness.VLAN{
-			Trunk: true, PVID: pvid, Allowed: []uint16{10, 20},
+			Trunk: true, PVID: pvid, Allowed: []uint16{1, 10, 20, 4094},
 		}}
 	}
 	return []harness.Port{
@@ -125,8 +125,8 @@ type step struct {
 	want       []output
 }
 
-func (s step) frame(seq byte, tag uint16) []byte {
-	b := make([]byte, 12, 64)
+func (s step) frame(seq byte, tag uint16, size int) []byte {
+	b := make([]byte, 12, 18+size)
 	for i := range 6 {
 		b[i] = byte(s.dst >> (40 - 8*i))
 		b[i+6] = byte(s.src >> (40 - 8*i))
@@ -136,7 +136,7 @@ func (s step) frame(seq byte, tag uint16) []byte {
 		b = binary.BigEndian.AppendUint16(b, tag)
 	}
 	b = binary.BigEndian.AppendUint16(b, 0x88b5)
-	for i := range 46 {
+	for i := range size {
 		b = append(b, seq^byte(i*37))
 	}
 	return b
@@ -212,12 +212,12 @@ func TestLinuxBridge(t *testing.T) {
 	learned := fdb{}
 	checkFDB(t, client, learned)
 	var seq byte
-	compare := func(event step) {
+	comparePayload := func(event step, size int) {
 		t.Helper()
 		seq++
-		t.Logf("%02d %s", seq, event.name)
+		t.Logf("%02d %s (TCI %#04x, payload %d)", seq, event.name, event.tag, size)
 		in := ends[event.input]
-		frame := event.frame(seq, event.tag)
+		frame := event.frame(seq, event.tag, size)
 		ingress := in.tapInput(t, frame)
 		got, err := client.Receive(event.input, ingress)
 		if err != nil || got.Accepted != (event.learn != 0) {
@@ -237,7 +237,7 @@ func TestLinuxBridge(t *testing.T) {
 		tap, linux := observe(t, ends)
 		var want []harness.Output
 		for _, out := range event.want {
-			want = append(want, harness.Output{Port: out.port, Bytes: event.frame(seq, out.tag)})
+			want = append(want, harness.Output{Port: out.port, Bytes: event.frame(seq, out.tag, size)})
 		}
 		checkFrames(t, "driver", got.Outputs, want)
 		checkFrames(t, "TAP", tap, want)
@@ -246,6 +246,10 @@ func TestLinuxBridge(t *testing.T) {
 			learned[key{event.learn, event.src}] = event.input
 		}
 		checkFDB(t, client, learned)
+	}
+	compare := func(event step) {
+		t.Helper()
+		comparePayload(event, 46)
 	}
 	for _, event := range trace() {
 		compare(event)
@@ -269,5 +273,15 @@ func TestLinuxBridge(t *testing.T) {
 	compare(step{"moved MAC retained on access", 1, 0, a, d, 10, []output{{2, 0}}})
 	compare(step{"relearn on flushed trunk", 3, 10, c, a, 10, []output{{1, 0}}})
 	compare(step{"relearned destination", 1, 0, a, c, 10, []output{{3, 10}}})
+
+	// On a two-port VLAN a flood and a unicast hit can have identical
+	// outputs. A same-port hit must suppress the copy to the other trunk.
+	for _, vid := range []uint16{1, 4094} {
+		tag := uint16(0xf000) | vid // PCP 7, DEI 1
+		compare(step{"edge VID broadcast", 3, vid, a, 0xffffffffffff, vid, []output{{6, vid}}})
+		comparePayload(step{"priority to learned trunk", 6, tag, c, a, vid, []output{{3, tag}}}, 1499)
+		comparePayload(step{"maximum payload", 3, tag, a, c, vid, []output{{6, tag}}}, 1500)
+		compare(step{"same trunk suppressed", 3, vid, c, a, vid, nil})
+	}
 	t.Logf("compared %d frames, one port flush, %d dynamic entries", seq, len(learned))
 }
