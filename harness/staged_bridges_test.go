@@ -95,8 +95,12 @@ func TestStagedBridges(t *testing.T) {
 	completed, partial := 0, 0
 	sent, delivered := 0, 0
 	viaB, stopped, recovered := 0, 0, 0
+	// For each blocking order, interrupt before and after delivery at
+	// either bridge. The remaining two runs have no interruption.
+	faults := []flushFault{{0, false}, {0, true}, {1, false}, {1, true}, {-1, false}, {-1, false}}
+	var flushes flushStats
 	for _, block := range orders {
-		for _, enable := range orders {
+		for j, enable := range orders {
 			round += 4 // Two link updates and a flush follow initialization.
 			t.Run(fmt.Sprintf("block%v_enable%v", block, enable), func(t *testing.T) {
 				makePhase := func(phase uint64) []peerView {
@@ -187,13 +191,16 @@ func TestStagedBridges(t *testing.T) {
 						commands = checkStageBatch(t, clients[0], s, req, mid, goal)
 					} else {
 						checkRSTPReply(t, clients[0], req, rstpHeader(s, true).buf)
-						recovered += recoverUnicast(t, clients, peers, goal, trunk.Allowed)
+						flushCommands := flushStagedPorts(t, clients, goal, trunk.Allowed, faults[j], &flushes)
+						recovered += recoverUnicast(t, clients, peers, trunk.Allowed)
+						checkFlushReplay(t, clients, peers, trunk.Allowed, flushCommands, &flushes)
 						completed++
 					}
 				}
 			})
 		}
 	}
+	t.Logf("Staged flush checked %d undelivered commands, %d lost replies and %d rejected replays", flushes.undelivered, flushes.lost, flushes.replays)
 	t.Logf("Staged unicast checked %d paths via B, %d stale stops and %d bidirectional recoveries", viaB, stopped, recovered)
 	t.Logf("Staged relay checked %d tagged broadcasts and %d host deliveries on VLANs 10 and 4094", sent, delivered)
 	t.Logf("Staged E2E checked %d bridge processes, %d dispatch orders and %d partial rounds", len(clients), completed, partial)

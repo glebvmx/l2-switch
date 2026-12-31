@@ -475,7 +475,15 @@ An independent table specifies the expected ingress ports for each source along 
 
 The [unicast test](harness/staged_unicast_test.go) uses the initial broadcasts to teach the same host addresses on VLANs 10 and 4094. Later broadcast probes use different sources so they cannot refresh these entries. Before the change and after every command, A sends to D. Across all 36 order pairs, 144 frames follow A–B–D. The other 360 reach B and stop without flooding because B still knows D on blocked port 7. Opening D–A alone does not repair the stale path.
 
-After final confirmation, the harness selects port 7 on A and B and issues one flush per bridge. It compares the ordered FDB snapshots across both VLANs and checks the shared sequence counters. A now floods an unknown unicast to B and D. On D, A moves from port 53 to port 7 only in the VLAN that received the frame. D's reply teaches A the new path. All 72 recoveries require unchanged frames and a single output per hop in both directions on A–D. This test supplies the flush choices and assumes uninterrupted dispatch.
+After final confirmation, the harness selects port 7 on A and B and issues one flush per bridge. It compares the ordered FDB snapshots across both VLANs and checks the shared sequence counters. A now floods an unknown unicast to B and D. On D, A moves from port 53 to port 7 only in the VLAN that received the frame. D's reply teaches A the new path. All 72 recoveries require unchanged frames and a single output per hop in both directions on A–D.
+
+## Interrupted flush dispatch
+
+The [recovery test](harness/staged_flush_test.go) saves both snapshots and the exact opcode 7 commands returned by opcode 34 before dispatching to A then B. Of 36 runs, 12 proceed uninterrupted, 12 omit a command and 12 deliver a command but withhold its reply from the writer. Each interruption can occur at either bridge.
+
+The writer reads both bridges before resuming. It compares generation, sequence, time and ordered FDB against the saved and expected states. Only the pending command may be in either state. The writer skips applied commands and sends the remaining original bytes. After B sends to A on both VLANs, A must have learned B again on port 7. Replaying both flushes in every run yields 72 rejections with unchanged snapshots.
+
+The harness models loss at the writer boundary while keeping the driver streams synchronized. It assumes one writer, live processes and no intervening frames or ticks during recovery. It does not test reconnects or durable recovery after a crash.
 
 ## Trusted base and limits
 

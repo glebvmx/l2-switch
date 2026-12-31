@@ -8,11 +8,13 @@ import (
 	"testing"
 )
 
-// Only A and D exchange unicast frames. Their addresses match the initial
-// broadcast sources in each VLAN.
+// A sends to D. Both D and B send to A using the initial broadcast MACs.
 func stagedUnicast(source int, vid uint16) []byte {
 	frame := stagedFrame(source, vid)
-	dst := 2 - source
+	dst := 0
+	if source == 0 {
+		dst = 2
+	}
 	copy(frame[:6], stagedFrame(dst, vid)[6:12])
 	return frame
 }
@@ -51,31 +53,9 @@ func checkLearned(t *testing.T, clients [3]*Client, peers map[stagedEnd]stagedEn
 	t.Fatalf("unterminated learned path %v", path)
 }
 
-func recoverUnicast(t *testing.T, clients [3]*Client, peers map[stagedEnd]stagedEnd, goal []peerView, vids []uint16) int {
+func recoverUnicast(t *testing.T, clients [3]*Client, peers map[stagedEnd]stagedEnd, vids []uint16) int {
 	t.Helper()
-	// Wait for final confirmation to avoid consuming a planned sequence.
 	// D's stale entry for A stays in place until a frame moves it.
-	for _, i := range []int{0, 1} {
-		c, v := clients[i], goal[i]
-		before, err := c.Snapshot()
-		if err != nil || !before.Accepted || before.Generation != v.generation || before.Sequence != v.sequence {
-			t.Fatalf("bridge %d before flush %+v (%v)", i, before, err)
-		}
-		for _, vid := range vids {
-			if !slices.Contains(before.FDB, Entry{VID: vid, MAC: 0x020100000003, Port: 7, Seen: before.Now}) {
-				t.Fatalf("bridge %d missing stale D on VID %d: %+v", i, vid, before.FDB)
-			}
-		}
-		r, err := c.FlushPort(v.generation, v.sequence+1, 7)
-		if err != nil || !r.Accepted {
-			t.Fatalf("bridge %d flush %+v (%v)", i, r, err)
-		}
-		keep := slices.DeleteFunc(before.FDB, func(e Entry) bool { return e.Port == 7 })
-		after, err := c.Snapshot()
-		if err != nil || !after.Accepted || after.Generation != v.generation || after.Sequence != v.sequence+1 || after.Now != before.Now || !slices.Equal(after.FDB, keep) {
-			t.Fatalf("bridge %d want retained %+v, got %+v (%v)", i, keep, after, err)
-		}
-	}
 	checkAOnD := func(moved int) {
 		t.Helper()
 		s, err := clients[2].Snapshot()
