@@ -46,6 +46,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 26 | fields of opcode 21, source MAC 6, Max Age 2, Hello Time 2, Forward Delay 2, TxHoldCount 1 | Run an Agreement exchange |
 | 27 | proposing port, length 2, transmitted frame, list of (current proposing port, capture epoch 8, length 2, capture) | Check Agreement receipt on the proposing side |
 | 28 | fields of opcode 13, optional (proposing port, length 2, transmitted frame), Agreement input, length 2, capture | Check receipt and request a phase on the same snapshot |
+| 29 | fields of opcode 28, command generation 8, list of (seconds 4, current generation 8, reported generation 8, observation) | Confirm the requested phase across controller samples |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -291,3 +292,16 @@ A positive header precedes the accepted and still-pending flags, the opcode
 14 role, phase and delay, then the elected vector, roles and timed rows as
 in opcode 19 without the action byte. The rows show the state before the
 controller applies the request.
+
+Opcode 29 adds [phase confirmation](../DESIGN.md#port-phase-confirmation).
+Supply up to 256 samples. Each interval starts at the preceding snapshot,
+initially the result of opcode 28. The command generation and both sample
+generations are independent of the Proposal epochs.
+
+A positive reply starts with the opcode 28 header, Agreement flags and
+requested change. Two flags per sample follow in order, phase confirmed
+and command still pending. Both remain zero on subsequent samples after
+confirmation or cancellation. The final vector, roles and timed rows include
+all elapsed intervals and any confirmed delay update. With zero samples the
+reply is identical to opcode 28. Invalid timer steps return only the negative
+header. Malformed envelopes return byte 2. Bridge state is unchanged.
