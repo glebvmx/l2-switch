@@ -68,6 +68,7 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 48 | First 50 bytes of opcode 45, BEGIN flag 1, operational flag 1 | Check global Receive transitions before handling any LACPDU |
 | 49 | Opcode 48 fields, elapsed seconds 1, length 2, optional LACPDU bytes (up to 4096) | Evaluate the first Expired interval after link restoration |
 | 50 | Operational Actor 15, previous Partner 15, selection 1, NTT 1, length 2, LACPDU bytes (up to 4096) | Apply updateSelected and updateNTT and record the arrival |
+| 51 | Mode 1, remaining seconds 1, NTT 1, BEGIN 1, operational 1, txOpportunity 1, Actor 15, Partner 15, Collector Max Delay 2 | Evaluate one LACP transmit opportunity |
 
 Opcodes 3 and 7 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
@@ -541,3 +542,13 @@ On success the positive header with zero outputs precedes the updated
 selection and NTT bytes, then the 33-byte opcode 44 sample. The caller
 commits this [Current entry](../DESIGN.md#lacp-current-entry) as a unit.
 The bridge stays unchanged.
+
+Opcode 51 takes a [transmit clock](../DESIGN.md#lacp-periodic-transmission)
+and current operational records in opcode 42 field order. Mode 0 is
+NoTx, 1 is Fast and 2 is Slow. All four flags are strict booleans.
+Malformed records return byte 2. A timer above the mode limit returns
+only the negative header. A positive header with zero bridge outputs
+precedes the new mode, remaining seconds, NTT and packet-present flag
+(one byte each). If present, one canonical 110-byte payload follows.
+The driver returns it to the caller without storing the clock or
+transmitting on a physical interface.

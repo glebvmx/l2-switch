@@ -548,6 +548,12 @@ The [Updates proofs](lacp/specs/Updates.antt) use the [Partner identity comparis
 
 The [opcode 50 oracle](harness/lacp_updates_test.go) compares all received flag pairs for three selection values and both initial NTT values (393,216 combinations), including the recorded fields and timer. It flips each of the 112 identity bits in each direction, carries one response into a corrected arrival and checks six invalid requests.
 
+## LACP periodic transmission
+
+The [Transmit proofs](lacp/specs/Transmit.antt) cover invalid timers, reset precedence, two passive ends, blocked and idle steps, pending NTT, both rate changes and transmission. `emit` assumes a valid clock, an enabled port, a due request and a grant. `reload` gives the exact outgoing records, cleared NTT and the interval selected by the Partner. The [codec](#lacp-version-1-payload) produces the bytes. The [controller](DESIGN.md#lacp-periodic-transmission) supplies elapsed time and transmission opportunities.
+
+The [opcode 51 oracle](harness/lacp_transmit_test.go) crosses 34 valid clock samples and six out-of-range samples with 4,096 flag combinations each. It checks the clock and every output octet. Nine linked steps start with the outstanding NTT from [Current entry](#lacp-current-entry) and cover denied grants, release, rate changes, expiry and link loss. Seven invalid requests exercise framing and strict field codes.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

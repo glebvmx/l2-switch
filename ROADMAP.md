@@ -63,6 +63,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Initialize and PortDisabled](PROOFS.md#lacp-initialize-and-portdisabled) distinguish BEGIN and effective Aggregation changes from physical link loss.
   - [Link restoration](PROOFS.md#lacp-link-restoration) starts a fresh Expired interval on the operational edge.
   - [Current entry](PROOFS.md#lacp-current-entry) applies updateSelected and updateNTT before recording the sender.
-  - Next, model periodic transmission, followed by aggregator selection and Mux.
+  - [Periodic transmission](PROOFS.md#lacp-periodic-transmission) uses Partner timeout, pending NTT and a controller grant to emit one LACPDU.
+  - Next, model aggregator selection and Mux.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Evaluate a HOP NOS adapter after establishing an independently usable switch API.

@@ -127,6 +127,22 @@ The two [draft §6.4.11 comparisons](https://1.ieee802.org/wp-content/uploads/20
 
 Both actions precede [recordPDU](#recording-a-received-lacpdu) and timer reload. The solitary link exception affects only the synchronization check during recording. Selection Logic chooses an aggregator. The transmit machine owns sending and clearing NTT.
 
+## LACP periodic transmission
+
+`lacp::transmit` models one decision of the [draft Transmit machine, Figure 6-17](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=81). Supply current operational Actor and Partner records, the local Collector Max Delay and a clock with any newly asserted [NTT](#lacp-current-entry). Account for elapsed whole seconds first, saturating at zero. Reject an impossible remaining time before applying transitions.
+
+| Mode | Valid seconds left | Transmission due on an enabled port |
+|---|---|---|
+| NoTx | 0 | NTT only. A stopped timer cannot expire |
+| Fast | 0–1 | NTT or expiry |
+| Slow | 0–30 | NTT, expiry or a new short timeout request from the Partner |
+
+BEGIN, link down or two passive ends force NoTx, clearing the timer and NTT even if transmission was due. Otherwise the Partner's Short_Timeout selects [one or thirty seconds](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=61). On leaving NoTx, start that interval. A running Fast clock switches to a full Slow interval without sending only if the Partner requests long timeouts and nothing is due.
+
+A due transmission with [txOpportunity](https://1.ieee802.org/wp-content/uploads/2019/03/802-1AX-Rev-d1-0.pdf#page=68) returns one local LACPDU, clears NTT and reloads the requested interval. Without permission a running clock retains its sample, including zero on expiry. A newly armed clock retains any pending NTT. Reevaluate the current Partner preference at each opportunity.
+
+The caller owns the clock, resource and rate limits. Grant permission only when it can accept one packet. Commit the returned clock with that handoff and consume the grant once. The model does not schedule wall time or perform network I/O.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.
