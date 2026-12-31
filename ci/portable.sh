@@ -5,7 +5,7 @@ export LC_ALL=C
 [[ ${EXPECTED_SHA:?} =~ ^[0-9a-f]{40}$ ]]
 test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 git diff --exit-code HEAD --
-for name in LICENSE NOTICE DESIGN.md PROOFS.md ROADMAP.md README.md README.ru.md SECURITY.md; do
+for name in LICENSE NOTICE CONFORMANCE.md DESIGN.md PROOFS.md ROADMAP.md README.md README.ru.md SECURITY.md; do
     test -s "$name"
 done
 for script in ci/*.sh vm/*.sh vm/init example/check.sh; do bash -n "$script"; done

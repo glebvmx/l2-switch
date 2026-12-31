@@ -47,6 +47,7 @@ grep -Fq 'RSTP root selection checked self, reflection, rejection, 255 ports and
 grep -Fq 'RSTP local roles checked all five roles, rejection, 255 ports and 512 generated snapshots' "$out/traces.log"
 grep -Fq 'RSTP sync checked 8192 Proposal cases, stale roles, reflections and 255 ports' "$out/traces.log"
 grep -Fq 'RSTP timers checked rounding, expiry, reselection, Proposal and 512 generated snapshots' "$out/traces.log"
+grep -Fq 'RSTP-TIMERS checked 9 boundary cases and 5 chained arrivals including expiry and delayed recovery' "$out/traces.log"
 grep -Fq 'RSTP transitions checked 40960 guard combinations, expiry, role changes and delay reload' "$out/traces.log"
 grep -Fq 'RSTP TC checked 2560 combinations, entry, receipt, propagation and tcWhile expiry' "$out/traces.log"
 grep -Fq 'RSTP targets checked 24576 source masks, quiet sources, reselection and 255 ports' "$out/traces.log"

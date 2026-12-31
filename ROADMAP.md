@@ -11,6 +11,10 @@ Work proceeds in dependency order. [Proof status](PROOFS.md) tracks the evidence
 5. Replay at least 1,000 generated traces and test topologies. Compare against Linux bridge inside a disposable VM.
 6. Measure packet rate, latency and memory across frame and FDB sizes. Audit the source package in an independent consumer before release.
 
+## Standards audit
+
+The [conformance matrix](CONFORMANCE.md) tracks the pinned catalog separately from model proofs. [Timer boundaries](CONFORMANCE.md#rstp-timers) have a replayable trace. Next, replay competing RSTP advertisements in both orders, then exercise delayed and missing Agreement on point-to-point and shared links. Audit Ethernet, VLAN and FDB before extending the LACP profile.
+
 ## Later work
 
 - [Indexed FDB](PROOFS.md#indexed-fdb-research-after-v010) implemented with proved collision handling and ordered snapshots. [Paired measurements](benchmarks/index.md) show the cost of concentrating all keys in one chain.
