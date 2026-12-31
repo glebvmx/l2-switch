@@ -226,6 +226,7 @@ enum Command<'a> {
     LacpReceive(lacp::Info, &'a [u8], bool),
     LacpStep(lacp::Receive, Option<lacp::Defaults>, bool, &'a [u8]),
     LacpPort(lacp::Receive, lacp::Defaults, bool, bool),
+    LacpResume(lacp::Receive, lacp::Defaults, bool, bool, u8, &'a [u8]),
     InspectRstFrame(&'a [u8]),
     AgreementReceipt(rstp::ProposalPort, &'a [u8], Vec<(rstp::ProposalPort, u64, &'a [u8])>),
     ReceiveInfo(u32, bool, Advertisement<'a>, rstp::Timers, &'a [u8]),
@@ -412,7 +413,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
         }
         40 | 41 => Command::InspectLacp(frame(&mut input)?, opcode == 41),
         42 | 43 => Command::LacpReceive(lacp_info(&mut input)?, frame(&mut input)?, opcode == 43),
-        44 | 45 | 47 | 48 => {
+        44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
                 actor: lacp_info(&mut input)?,
                 partner: lacp_info(&mut input)?,
@@ -430,6 +431,9 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 };
                 if opcode == 48 {
                     Command::LacpPort(s, admin, flag(&mut input)?, flag(&mut input)?)
+                } else if opcode == 49 {
+                    Command::LacpResume(s, admin, flag(&mut input)?, flag(&mut input)?,
+                        byte(&mut input)?, frame(&mut input)?)
                 } else {
                     Command::LacpStep(s, Some(admin), opcode == 47, frame(&mut input)?)
                 }
@@ -680,6 +684,15 @@ fn report_lacp(out: &mut Vec<u8>, result: lacp::Recorded) {
     }
     out.push(result.partner_version);
     out.push(result.timeout_seconds);
+}
+
+fn report_receive(state: &State, result: Option<lacp::Receive>) -> Vec<u8> {
+    let mut out = header(state, result.is_some(), 0);
+    if let Some(next) = result {
+        report_lacp(&mut out, next.snapshot);
+        out.push(next.remaining);
+    }
+    out
 }
 
 fn inspect_lacp(state: &State, bytes: &[u8], flags_only: bool) -> Vec<u8> {
@@ -1333,6 +1346,11 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
             }
             return Some((state, out));
         }
+        Command::LacpResume(s, admin, begin, operational, elapsed, bytes) => {
+            let result = lacp::resume(s, admin, begin, operational, elapsed, lacp::decode(bytes));
+            let out = report_receive(&state, result);
+            return Some((state, out));
+        }
         Command::LacpStep(s, defaults, from_defaulted, bytes) => {
             let arrival = lacp::decode(bytes);
             let result = match defaults {
@@ -1343,11 +1361,7 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                 },
                 None => lacp::step_current(s, arrival),
             };
-            let mut out = header(&state, result.is_some(), 0);
-            if let Some(next) = result {
-                report_lacp(&mut out, next.snapshot);
-                out.push(next.remaining);
-            }
+            let out = report_receive(&state, result);
             return Some((state, out));
         }
         Command::InspectRstp(bytes) => {

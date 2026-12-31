@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
-from RattleGenerated.Prelude use Bool, false, true, None, Some, ◌≡◌
-from Rattle.lacp.types use Receive, Defaults
+from RattleGenerated.Prelude use Bool, false, true, None, Some, Option, ℕ, eqb, ◌-◌, ◌≡◌
+from Rattle.lacp.types use Receive, Defaults, Lacpdu
+from Rattle.lacp.specs use resume, can_resume, restarted, restart_actor, expired_partner, refresh
 from Rattle.lacp.specs use port_disabled, changed, defaulted, disable, read_flags, checked
 from Rattle.lacp.specs.RecordPdu use SamePort
 from Rattle.lacp.specs.StateBits use flags-roundtrip
@@ -33,3 +34,28 @@ pub unsynced : (s : Receive) (reset : Bool) →
     (read_flags (disable s reset).sample.snapshot.partner.state).synchronization ≡ false
 unsynced s reset = ap (λ f. f.synchronization)
     (flags-roundtrip (checked (read_flags s.snapshot.partner.state) false)).1
+
+pub reject : (s : Receive) (d : Defaults) (b up : Bool) (t : ℕ) (p : Option Lacpdu) →
+    can_resume s d b up t ≡ false → resume s d b up t p ≡ None
+reject s d b up t p bad = rw bad refl
+
+pub arrival : (s : Receive) (d : Defaults) (t : ℕ) (p : Lacpdu) →
+    can_resume s d false true t ≡ true →
+    resume s d false true t (Some p) ≡ Some (refresh (restarted s t) p)
+arrival s d t p ok = rw ok refl
+
+pub waiting : (s : Receive) (d : Defaults) (t : ℕ) →
+    can_resume s d false true t ≡ true → eqb (3 - t) 0 ≡ false →
+    resume s d false true t None ≡ Some (restarted s t)
+waiting s d t ok wait = rw (ok, wait) refl
+
+pub timeout : (s : Receive) (d : Defaults) → can_resume s d false true 3 ≡ true →
+    resume s d false true 3 None ≡ Some (defaulted (restarted s 3) d)
+timeout s d ok = rw ok refl
+
+pub restart : (s : Receive) (t : ℕ) →
+    ((restarted s t).remaining ≡ 3 - t) ×
+    (read_flags (restarted s t).snapshot.actor.state ≡ restart_actor (read_flags s.snapshot.actor.state)) ×
+    (read_flags (restarted s t).snapshot.partner.state ≡ expired_partner (read_flags s.snapshot.partner.state))
+restart s t = (refl, (flags-roundtrip (restart_actor (read_flags s.snapshot.actor.state))).1,
+    (flags-roundtrip (expired_partner (read_flags s.snapshot.partner.state))).1)

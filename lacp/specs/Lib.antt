@@ -7,7 +7,7 @@ pub mod Current
 pub mod Expired
 pub mod Port
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌||◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌∷◌
 from Rattle.lacp.types use Flags, Info, Lacpdu, PartnerCheck, Recorded, Receive, Defaults, Disabled
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.List use get_or
@@ -198,7 +198,7 @@ defaulted s d =
         remaining = 0;
     }
 
-abbrev advance_expired : Receive → Defaults → Option Lacpdu → Receive
+abbrev pub advance_expired : Receive → Defaults → Option Lacpdu → Receive
 advance_expired s d None = cond (eqb s.remaining 0) (defaulted s d) s
 advance_expired s d (Some p) = refresh s p
 
@@ -245,3 +245,34 @@ abbrev pub port_disabled : Receive → Defaults → Bool → Bool → Option Dis
 port_disabled s d begin up =
     cond (begin || changed s d) (Some (disable (defaulted s d) true))
         (cond up None (Some (disable s false)))
+
+abbrev pub can_resume : Receive → Defaults → Bool → Bool → ℕ → Bool
+can_resume s d begin up t =
+    let r = s.snapshot in
+    not begin && up && leb t 3 && not (read_flags r.partner.state).synchronization &&
+    eqb r.partner_version 1 && eqb r.timeout_seconds (cond (read_flags r.actor.state).short_timeout 3 90) &&
+    not (changed s d)
+
+abbrev pub restart_actor : Flags → Flags
+restart_actor f = record {
+    active = f.active; short_timeout = f.short_timeout; aggregation = f.aggregation;
+    synchronization = f.synchronization; collecting = f.collecting; distributing = f.distributing;
+    defaulted = f.defaulted; expired = true;
+}
+
+abbrev pub restarted : Receive → ℕ → Receive
+restarted s t =
+    let r = s.snapshot in
+    record {
+        snapshot = record {
+            actor = with_flags r.actor (restart_actor (read_flags r.actor.state));
+            partner = with_flags r.partner (expired_partner (read_flags r.partner.state));
+            partner_version = r.partner_version;
+            timeout_seconds = r.timeout_seconds;
+        };
+        remaining = 3 - t;
+    }
+
+abbrev pub resume : Receive → Defaults → Bool → Bool → ℕ → Option Lacpdu → Option Receive
+resume s d begin up t p =
+    cond (can_resume s d begin up t) (Some (advance_expired (restarted s t) d p)) None

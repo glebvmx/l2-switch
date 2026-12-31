@@ -230,8 +230,14 @@ pub fn step_expired(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> Opt
         || ours.aggregation != (local.aggregation && admin.point_to_point) {
         return None;
     }
+    advance_expired(s, admin, arrival)
+}
+
+fn advance_expired(s: Receive, admin: Defaults, arrival: Option<Lacpdu>) -> Option<Receive>
+    ensures { result ≡ Some (specs.advance_expired s admin arrival) }
+{
     if let Some(p) = arrival {
-        let snapshot = record_pdu(next.actor, p);
+        let snapshot = record_pdu(s.snapshot.actor, p);
         return Some(Receive { snapshot, remaining: snapshot.timeout_seconds });
     }
     if s.remaining != 0 {
@@ -303,4 +309,27 @@ pub fn port_disabled(s: Receive, admin: Defaults, begin: bool, operational: bool
     partner.synchronization = false;
     sample.snapshot.partner.state = encode_flags(partner);
     Some(Disabled { sample, unselect: initialize })
+}
+
+/// Evaluate the first Expired interval from the retained PortDisabled
+/// sample. Only the first fresh arrival since restoration may be supplied.
+pub fn resume(s: Receive, admin: Defaults, begin: bool, operational: bool,
+    elapsed: u8, arrival: Option<Lacpdu>) -> Option<Receive>
+    ensures { result ≡ specs.resume s admin begin operational elapsed arrival }
+{
+    let mut next = s.snapshot;
+    let mut ours = read_flags(next.actor.state);
+    let mut peer = read_flags(next.partner.state);
+    let timeout = if ours.short_timeout { 3u8 } else { 90u8 };
+    if begin || !operational || elapsed > 3 || peer.synchronization
+        || next.partner_version != 1 || next.timeout_seconds != timeout
+        || ours.aggregation != (read_flags(admin.actor_state).aggregation && admin.point_to_point) {
+        return None;
+    }
+    // Defaulted describes the source of the retained Partner information.
+    ours.expired = true;
+    peer.short_timeout = true;
+    next.actor.state = encode_flags(ours);
+    next.partner.state = encode_flags(peer);
+    advance_expired(Receive { snapshot: next, remaining: 3 - elapsed }, admin, arrival)
 }

@@ -73,6 +73,7 @@ func checkLACP(t *testing.T, c *Client, state Response) {
 	checkLACPExpired(t, c, state)
 	checkLACPDefaulted(t, c, state)
 	checkLACPPort(t, c, state)
+	checkLACPResume(t, c, state)
 }
 
 func checkLACPFlags(t *testing.T, c *Client, state Response) {
