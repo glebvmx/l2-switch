@@ -200,6 +200,18 @@ This profile accepts up to 255 rows, strictly increasing by nonzero port number,
 
 The controller supplies current applied states from one generation, including every loss and withdrawal. The query cannot detect omitted ports or stale snapshots. Discard an invalid decision and withhold service until a consistent snapshot is available. A valid disabled or empty group returns down. Mapping the result to a logical bridge port and choosing egress members remain separate.
 
+## Logical LAG link
+
+For a bridge with one logical aggregate, reserve the aggregator ID as its bridge port ID. Configure VLANs, isolation and policy on that port. Keep its physical members outside the bridge port list. The controller maps collected frames to the logical ID and handles distribution after bridge egress.
+
+Use `bridge::update_lag` on **every** link snapshot for this profile. Supply the complete requested STP vector, current generation, next sequence and the [committed member snapshot](#lag-availability). Serialize changes to either snapshot and re-evaluate on every loss, recovery and STP change. The bridge retains only the effective vector. An ordinary `UpdateSTP` replaces it without checking LAG status.
+
+* Check the original links against the configuration and require the target port. Reject an invalid vector, wrong generation or stale sequence without changing the state.
+* An operational group retains the requested mode. A disabled, unavailable or inconsistent group forces that port to discarding, including when a malformed member follows a usable one. This is a successful snapshot update. The blocked role and all other links stay unchanged.
+* Learning and forwarding still require administrative permission. Dynamic entries use the logical ID and survive a link update. A known destination on a closed aggregate produces no copies. Use the existing sequenced flush when the topology requires removing those entries.
+
+The caller must fence traffic on loss until the new snapshot commits. A rejected or undecodable command leaves the old permissions in force. Recovery requires a fresh STP decision, including any synchronization required by RSTP. The bridge does not infer a role from LAG availability.
+
 ## RST BPDU profile
 
 The [codec](rstp/src/lib.rt) handles one unpadded payload. This narrow profile follows the layout in [IEEE 802.1D-2004, 9.3.3 and Figure 9-3](https://picture.iczhiku.com/resource/eetop/SyiGpsFWqELwKVnM.pdf#page=76). A caller supplies exactly 36 octets starting with the protocol identifier. The Ethernet header, LLC, padding and FCS are outside this interface.

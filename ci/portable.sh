@@ -20,7 +20,7 @@ if git grep -nE '(unproved(_tests)?|axioms?|proved|sliced|proves_on_build)[[:spa
     exit 1
 fi
 sha256sum -c --strict ci/guest-inputs.sha256
-awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 89}' ci/switch.sha256
+awk 'NF != 2 || length($1) != 64 || !/^[0-9a-f]+  / || seen[$2]++ {bad=1} END {exit bad || NR != 90}' ci/switch.sha256
 for module in Roundtrip StateBits Partner RecordPdu Current Expired Port Updates Transmit Aggregation MuxBinding RestoreGate MuxOperation Availability; do
     grep -Fxq "pub mod $module" lacp/specs/Lib.antt
     grep -Eq "^[0-9a-f]{64}  lacp/lacp\.contracts\.cache/Rattle-lacp-specs\.$module\.oantt$" ci/switch.sha256
@@ -31,7 +31,7 @@ for module in Roundtrip Priority RootChoice Roles Sync Timers Transitions Topolo
     grep -Fxq "pub mod $module" rstp/specs/Lib.antt
     grep -Eq "^[0-9a-f]{64}  rstp/rstp\.contracts\.cache/Rattle-rstp-specs\.$module\.oantt$" ci/switch.sha256
 done
-for module in FlushCommands FlushEffect; do
+for module in FlushCommands FlushEffect LagLink; do
     grep -Fxq "pub mod $module" bridge/proofs/Lib.antt
     grep -Eq "^[0-9a-f]{64}  bridge/bridge\.theorem\.cache/Rattle-bridge-crate-proofs\.$module\.oantt$" ci/switch.sha256
 done

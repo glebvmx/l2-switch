@@ -69,6 +69,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Wait-to-restore](PROOFS.md#lacp-wait-to-restore) gates recovery after attached link loss.
   - [Mux operation](PROOFS.md#lacp-mux-operation) governs Synchronization, Collecting and Distributing under independent and coupled control.
   - [LAG availability](PROOFS.md#lag-availability) follows committed Mux states through member loss, last-member loss and recovery.
-  - Next, integrate the logical port with VLAN, FDB and RSTP.
+  - [Logical LAG link](PROOFS.md#logical-lag-link) gates one port in a complete STP snapshot and keeps VLAN and FDB decisions on its logical ID.
+  - Next, integrate LAG loss and recovery with RSTP role selection and synchronization before restoring forwarding.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.

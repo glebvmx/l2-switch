@@ -584,6 +584,12 @@ The [opcode 55 oracle](harness/lacp_operation_test.go) uses a table indexed by t
 
 The [opcode 56 oracle](harness/lacp_availability_test.go) replays opcode 55 replies across two members through partial loss, total loss, waiting, collection alone and recovery. It crosses every pair of Actor bytes with both administrative states, checks foreign and pending bindings, and rejects malformed requests, invalid tails and oversized inventories.
 
+## Logical LAG link
+
+[LagLink](bridge/proofs/LagLink.antt) follows a link lookup through the complete vector projection. Other ports retain their records. A positive [LAG decision](#lag-availability) preserves the requested link, including any role veto. Without a positive decision the target can neither learn nor forward. An accepted update installs the projected vector through the generation and sequence checks and preserves the FDB. The [single-group profile](DESIGN.md#logical-lag-link) assumes fresh, serialized controller input.
+
+The [opcode 57 trace](harness/lag_link_test.go) crosses six member snapshots, three STP modes and eight administrative and blocking combinations. It checks tagged ingress and egress, VLAN isolation, learning and learned unicast through partial loss, total loss, recovery and explicit flush. A third port distinguishes a blocked hit from flooding. It also checks stale updates, an absent target, an invalid mode and broken framing.
+
 ## Trusted base and limits
 
 Follow the [Rattler threat model](https://github.com/glebvmx/rattler/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md). Trust includes the AnTT kernel, elaborator, enabled native operations and cache handling, source lowering to MIR, contract interpretation, formal semantics, library contracts, bootstrapped tools, build rules and machine models. Check the actual linked verdict for assumptions. Resource exhaustion can abort execution.

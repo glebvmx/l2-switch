@@ -74,8 +74,9 @@ when present. Each list starts with its two-byte count. For each ACL list only,
 | 54 | Assignment 4, Mux 12, BEGIN 1, Wtr_Revertive 1, operational 1, interval 2, elapsed 2, release 1 | Check recovery of an attached LACP port |
 | 55 | Opcode 54 body, Partner operational state 1, coupled control 1 | Apply Partner state to an attached LACP port |
 | 56 | Aggregator ID 2, enabled 1, count 2, member rows | Query LAG availability |
+| 57 | Generation 8, sequence 8, list of links, opcode 56 body | Commit a full STP snapshot with one logical LAG |
 
-Opcodes 3 and 7 share one strictly increasing sequence per generation.
+Opcodes 3, 7 and 57 share one strictly increasing sequence per generation.
 Flush requires an accepted link snapshot, the current generation and a
 configured port. A successful flush consumes the sequence even on an empty
 port and preserves all link states. A rejected flush consumes nothing.
@@ -605,3 +606,12 @@ all port changes. Invalid framing, non-boolean flags or a count above
 or more than 255 rows returns the negative header alone. A valid query
 returns the positive header with zero bridge outputs and one operational
 byte (0 down, 1 up). The driver stores no membership state.
+
+Opcode 57 uses the aggregator ID as the [logical port ID](../DESIGN.md#logical-lag-link).
+It returns the ordinary control header with zero outputs. Success means
+the snapshot committed and consumed the sequence. Only a positive opcode
+56 decision retains the requested mode for this port. A down group or a
+decoded but invalid member inventory commits discarding. The bridge
+preserves the blocked flag, other links and FDB. Missing targets, invalid
+link vectors and stale updates return a negative header. Framing errors
+return byte 2. Neither kind of rejection changes bridge state.
