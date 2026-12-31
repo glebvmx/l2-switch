@@ -64,6 +64,7 @@ The [RFC index](CONFORMANCE.md#rfc-index) separates explicit review topics, docu
   - [Link restoration](PROOFS.md#lacp-link-restoration) starts a fresh Expired interval on the operational edge.
   - [Current entry](PROOFS.md#lacp-current-entry) applies updateSelected and updateNTT before recording the sender.
   - [Periodic transmission](PROOFS.md#lacp-periodic-transmission) uses Partner timeout, pending NTT and a controller grant to emit one LACPDU.
-  - Next, model aggregator selection and Mux.
+  - [Aggregator selection](PROOFS.md#lacp-aggregator-selection) reuses a matching LAG or selects an enabled vacancy for a detached port.
+  - Next, model Mux attachment and detachment, then Synchronization, Collecting and Distributing.
 - LLDP, IGMP snooping and QinQ, each with its own packet and state model.
 - Once the switch API works independently, evaluate a Rattler NOS adapter. Replay port events and compare the predicted output frames before enabling transmission.

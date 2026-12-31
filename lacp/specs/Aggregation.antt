@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Some, [], cond, eqb, false, true, ℕ, ◌||◌, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use suc
+from Rattle.lacp.types use Candidate, Aggregator, Assignment, Selected
+from Rattle.lacp.specs use admissible, inventory, same_group, free_for, first_id,
+    select_aggregator, assign, read_flags
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+
+pub reject : (p : Candidate) (xs : List Aggregator) →
+    admissible p xs ≡ false → select_aggregator p xs ≡ None
+reject p xs bad = rw bad refl
+
+pub reuse : (p : Candidate) (xs : List Aggregator) → admissible p xs ≡ true →
+    eqb (first_id p true xs) 0 ≡ false →
+    select_aggregator p xs ≡ Some (assign (first_id p true xs))
+reuse p xs ok hit = rw (ok, hit, hit) refl
+
+pub fallback : (p : Candidate) (xs : List Aggregator) → admissible p xs ≡ true →
+    first_id p true xs ≡ 0 → select_aggregator p xs ≡ Some (assign (first_id p false xs))
+fallback p xs ok miss = rw (ok, miss) refl
+
+pub shareable : (p : Candidate) (a : Aggregator) → same_group p a ≡ true →
+    ((read_flags p.actor.state).aggregation ≡ true) × ((read_flags p.partner.state).aggregation ≡ true)
+shareable p a ok = (grind_qf only ok, grind_qf only ok)
+
+-- A nonzero result must come from an enabled, compatible inventory row.
+origin : (p : Candidate) (xs : List Aggregator) (prev : ℕ) (seen reuse : Bool) (id : ℕ) →
+    inventory p prev seen xs ≡ true → first_id p reuse xs ≡ id → eqb id 0 ≡ false →
+    (i : ℕ) × (a : Aggregator) × (get_elem? xs i ≡ Some a) × (a.id ≡ id) ×
+    (a.enabled ≡ true) × (a.system ≡ p.actor.system) × (a.key ≡ p.actor.key) ×
+    ((same_group p a || free_for p a) ≡ true)
+origin p [] prev seen reuse id ok hit nz = absurd (grind_qf only (hit, nz))
+origin p (a ∷ xs) prev seen reuse id ok hit nz =
+    by_bool (cond reuse (same_group p a) (free_for p a))
+      (λ yes. (0, a, refl, grind_qf only (hit, yes), grind_qf only (ok, yes),
+          grind_qf only yes, grind_qf only yes, grind_qf only yes))
+      λ no. let r = origin p xs a.id (seen || same_group p a) reuse id
+                (grind_qf only ok) (grind_qf only (hit, no)) nz in
+          (suc r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7)
+
+pub authorized : (p : Candidate) (xs : List Aggregator) (r : Assignment) →
+    select_aggregator p xs ≡ Some r → r.ready ≡ true →
+    (r.selection ≡ Selected) × (p.attached ≡ false) × (p.ready ≡ false) ×
+    (p.wtr_waiting ≡ false) × (p.operational ≡ true) ×
+    ((i : ℕ) × (a : Aggregator) × (get_elem? xs i ≡ Some a) × (a.id ≡ r.id) ×
+    (a.enabled ≡ true) × (a.system ≡ p.actor.system) × (a.key ≡ p.actor.key) ×
+    ((same_group p a || free_for p a) ≡ true))
+authorized p xs r ok ready =
+    let found = origin p xs 0 false in
+    (grind_qf only (ok, ready), grind_qf only ok, grind_qf only ok, grind_qf only ok, grind_qf only ok,
+        by_bool (eqb (first_id p true xs) 0)
+          (λ miss. found false r.id (grind_qf only ok) (grind_qf only (ok, miss)) (grind_qf only (ok, ready)))
+          λ hit. found true r.id (grind_qf only ok) (grind_qf only (ok, hit)) (grind_qf only (ok, ready)))

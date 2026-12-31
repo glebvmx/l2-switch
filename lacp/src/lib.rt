@@ -438,3 +438,91 @@ pub fn transmit(t: TxClock, local: Lacpdu, begin: bool, operational: bool, oppor
     };
     Some(TxResult { next, packet: None })
 }
+
+#[derive(Clone, Copy)]
+pub struct Candidate {
+    pub actor: Info,
+    pub partner: Info,
+    pub operational: bool,
+    pub attached: bool,
+    pub ready: bool,
+    pub wtr_waiting: bool,
+}
+
+/// Shared stores the operational Partner System ID and Key.
+#[derive(Clone, Copy)]
+pub enum Occupancy { Vacant, Exclusive, Shared(u64, u16) }
+
+#[derive(Clone, Copy)]
+pub struct Aggregator {
+    pub id: u16,
+    pub system: u64,
+    pub key: u16,
+    pub enabled: bool,
+    pub occupancy: Occupancy,
+}
+
+#[derive(Clone, Copy)]
+pub struct Assignment {
+    pub id: u16,
+    pub selection: Selection,
+    pub ready: bool,
+}
+
+fn same_group(p: Candidate, a: Aggregator) -> bool
+    ensures { result ≡ specs.same_group p a }
+{
+    let Occupancy::Shared(system, key) = a.occupancy else { return false; };
+    read_flags(p.actor.state).aggregation && read_flags(p.partner.state).aggregation
+        && a.system == p.actor.system && a.key == p.actor.key
+        && system == p.partner.system && key == p.partner.key
+}
+
+fn free_for(p: Candidate, a: Aggregator) -> bool
+    ensures { result ≡ specs.free_for p a }
+{
+    let Occupancy::Vacant = a.occupancy else { return false; };
+    a.enabled && a.system == p.actor.system && a.key == p.actor.key
+}
+
+/// Check the entire inventory before using a match, including later rows.
+fn inventory(p: Candidate, rows: &[Aggregator]) -> bool
+    ensures { result ≡ specs.inventory p 0 false rows.now }
+{
+    let mut previous = 0u16;
+    let mut found = false;
+    for &a in rows {
+        if a.id <= previous { return false; }
+        previous = a.id;
+        if same_group(p, a) {
+            if found || !a.enabled { return false; }
+            found = true;
+        }
+    }
+    true
+}
+
+fn first_id(p: Candidate, rows: &[Aggregator], reuse: bool) -> u16
+    ensures { result ≡ specs.first_id p reuse rows.now }
+{
+    for &a in rows {
+        let eligible = if reuse { same_group(p, a) } else { free_for(p, a) };
+        if eligible { return a.id; }
+    }
+    0
+}
+
+/// One initially Unselected port. Commit the result and reserve the row
+/// together before evaluating the next port. No match is a valid result.
+pub fn select_aggregator(p: Candidate, rows: &[Aggregator]) -> Option<Assignment>
+    ensures { result ≡ specs.select_aggregator p rows.now }
+{
+    if !p.operational || p.attached || p.ready || p.wtr_waiting
+        || p.actor.system == p.partner.system || rows.len() > 255 || !inventory(p, rows) {
+        return None;
+    }
+    let current = first_id(p, rows, true);
+    let id = if current != 0 { current } else { first_id(p, rows, false) };
+    let selection = if id == 0 { Selection::Unselected } else { Selection::Selected };
+    Some(Assignment { id, selection, ready: id != 0 })
+}
