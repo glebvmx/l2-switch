@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use Bool, List, None, Some, [], false, true, ℕ, ◌∷◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from Rattle.lacp.types use Member
+from Rattle.lacp.specs use lag_operational, member_snapshot, valid_members, working, has_member, read_flags
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from native.List use get_elem?
+from std.Path use refl
+
+pub reject : (id : ℕ) (e : Bool) (xs : List Member) → member_snapshot id xs ≡ false →
+    lag_operational id e xs ≡ None
+reject id e xs bad = rw bad refl
+
+pub disabled : (id : ℕ) (xs : List Member) → member_snapshot id xs ≡ true →
+    lag_operational id false xs ≡ Some false
+disabled id xs ok = rw ok refl
+
+pub last_loss : (id : ℕ) (xs : List Member) → member_snapshot id xs ≡ true →
+    has_member id xs ≡ false → lag_operational id true xs ≡ Some false
+last_loss id xs ok lost = rw (ok, lost) refl
+
+survivor : (id : ℕ) (xs : List Member) (i : ℕ) (r : Member) →
+    get_elem? xs i ≡ Some r → working id r ≡ true → has_member id xs ≡ true
+survivor id [] i r at live = absurd (grind_qf only at)
+survivor id (x ∷ xs) zero r at live = grind_qf only (at, live)
+survivor id (x ∷ xs) (suc i) r at live =
+    let hit = survivor id xs i r at live in grind_qf only hit
+
+pub available : (id : ℕ) (xs : List Member) (i : ℕ) (r : Member) →
+    member_snapshot id xs ≡ true → get_elem? xs i ≡ Some r → working id r ≡ true →
+    lag_operational id true xs ≡ Some true
+available id xs i r ok at live = rw (ok, survivor id xs i r at live) refl
+
+origin : (id prev : ℕ) (xs : List Member) → valid_members prev xs ≡ true → has_member id xs ≡ true →
+    (i : ℕ) × (r : Member) × (get_elem? xs i ≡ Some r) × (r.mux.id ≡ id) ×
+    (r.mux.attached ≡ true) × ((read_flags r.mux.actor_state).collecting ≡ true) ×
+    ((read_flags r.mux.actor_state).distributing ≡ true) ×
+    (r.mux.wtr_while ≡ 0) × (r.mux.wtr_waiting ≡ false)
+origin id prev [] ok live = absurd (grind_qf only live)
+origin id prev (x ∷ xs) ok live =
+    by_bool (working id x)
+      (λ yes. (0, x, refl, grind_qf only yes, grind_qf only yes, grind_qf only yes,
+          grind_qf only yes, grind_qf only (ok, yes), grind_qf only (ok, yes)))
+      λ no. let r = origin id x.port xs (grind_qf only ok) (grind_qf only (live, no)) in
+          (suc r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8)
+
+pub witness : (id : ℕ) (e : Bool) (xs : List Member) → lag_operational id e xs ≡ Some true →
+    (e ≡ true) × ((i : ℕ) × (r : Member) × (get_elem? xs i ≡ Some r) × (r.mux.id ≡ id) ×
+    (r.mux.attached ≡ true) × ((read_flags r.mux.actor_state).collecting ≡ true) ×
+    ((read_flags r.mux.actor_state).distributing ≡ true) ×
+    (r.mux.wtr_while ≡ 0) × (r.mux.wtr_waiting ≡ false))
+witness id e xs up = (grind_qf only up, origin id 0 xs (grind_qf only up) (grind_qf only up))

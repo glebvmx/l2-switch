@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use false, ◌≡◌
-from Rattle.lacp.crate.given use inventory-given, first_id-given
+from Rattle.lacp.crate.given use inventory-given, first_id-given, valid_members-given, has_member-given
 use Rattle.lacp.specs as selection
 
 abbrev pub inventory {𝓁} : inventory-given {𝓁, _}
@@ -15,4 +15,16 @@ abbrev pub first_id {𝓁} : first_id-given {𝓁, _}
 first_id = record {
     loop-a = λ s. selection.first_id s.p s.reuse s.a-iterator
         ≡ selection.first_id s.p s.reuse s.rows.now;
+}
+
+abbrev pub valid_members {𝓁} : valid_members-given {𝓁, _}
+valid_members = record {
+    loop-row = λ s. selection.valid_members s.previous s.row-iterator
+        ≡ selection.valid_members 0 s.rows.now;
+}
+
+abbrev pub has_member {𝓁} : has_member-given {𝓁, _}
+has_member = record {
+    loop-row = λ s. selection.has_member s.id s.row-iterator
+        ≡ selection.has_member s.id s.rows.now;
 }

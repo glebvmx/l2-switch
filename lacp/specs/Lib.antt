@@ -12,6 +12,8 @@ pub mod Aggregation
 pub mod MuxBinding
 pub mod RestoreGate
 pub mod MuxOperation
+pub mod Availability
+from Rattle.lacp.types use Member
 from Rattle.lacp.types use Restore, RestoreResult
 from Rattle.lacp.types use Mux, MuxResult, Attachment, Idle, Attach, Detach, Standby
 from RattleGenerated.Prelude use ltb
@@ -523,3 +525,32 @@ mux_operate m a b v l p c = elim (mux_restore m a b v l) [
     None ↦ None
   | Some r ↦ Some (apply_partner r p c)
 ]
+
+abbrev pub consistent_mux : Mux → Bool
+consistent_mux m =
+    let f = read_flags m.actor_state in
+    cond m.attached
+        (not (eqb m.id 0) && not (eqb m.attempt 0) && leb m.wtr_while 32767 &&
+         (not f.distributing || f.collecting) && (not f.collecting || f.synchronization) &&
+         (not f.synchronization || (eqb m.wtr_while 0 && not m.wtr_waiting)))
+        (quiescent m && (eqb m.id 0 || (not (eqb m.attempt 0) && not m.wtr_waiting)))
+
+abbrev pub valid_members : ℕ → List Member → Bool
+valid_members prev [] = true
+valid_members prev (r ∷ xs) = ltb prev r.port && consistent_mux r.mux && valid_members r.port xs
+
+abbrev pub working : ℕ → Member → Bool
+working id r =
+    let f = read_flags r.mux.actor_state in
+    eqb r.mux.id id && r.mux.attached && f.collecting && f.distributing
+
+abbrev pub has_member : ℕ → List Member → Bool
+has_member id [] = false
+has_member id (r ∷ xs) = working id r || has_member id xs
+
+abbrev pub member_snapshot : ℕ → List Member → Bool
+member_snapshot id xs = not (eqb id 0) && leb (length xs) 255 && valid_members 0 xs
+
+abbrev pub lag_operational : ℕ → Bool → List Member → Option Bool
+lag_operational id enabled xs =
+    cond (member_snapshot id xs) (Some (enabled && has_member id xs)) None

@@ -672,3 +672,53 @@ pub fn mux_operate(m: Mux, a: Assignment, begin: bool, revertive: bool, link: Re
     }
     Some(r)
 }
+
+#[derive(Clone, Copy)]
+pub struct Member {
+    pub port: u16,
+    pub mux: Mux,
+}
+
+fn consistent_mux(m: Mux) -> bool
+    ensures { result ≡ specs.consistent_mux m }
+{
+    let f = read_flags(m.actor_state);
+    if !m.attached {
+        return !f.synchronization && !f.collecting && !f.distributing && m.wtr_while == 0
+            && (m.id == 0 || (m.attempt != 0 && !m.wtr_waiting));
+    }
+    m.id != 0 && m.attempt != 0 && m.wtr_while <= 32767
+        && (!f.distributing || f.collecting) && (!f.collecting || f.synchronization)
+        && (!f.synchronization || (m.wtr_while == 0 && !m.wtr_waiting))
+}
+
+fn valid_members(rows: &[Member]) -> bool
+    ensures { result ≡ specs.valid_members 0 rows.now }
+{
+    let mut previous = 0u16;
+    for &row in rows {
+        if row.port <= previous || !consistent_mux(row.mux) { return false; }
+        previous = row.port;
+    }
+    true
+}
+
+fn has_member(id: u16, rows: &[Member]) -> bool
+    ensures { result ≡ specs.has_member id rows.now }
+{
+    for &row in rows {
+        let m = row.mux;
+        let f = read_flags(m.actor_state);
+        if m.id == id && m.attached && f.collecting && f.distributing { return true; }
+    }
+    false
+}
+
+/// Evaluate a complete, ordered snapshot after committing all Mux changes.
+/// Reject inconsistent rows even after a working member has been found.
+pub fn lag_operational(id: u16, enabled: bool, rows: &[Member]) -> Option<bool>
+    ensures { result ≡ specs.lag_operational id enabled rows.now }
+{
+    if id == 0 || rows.len() > 255 || !valid_members(rows) { return None; }
+    Some(enabled && has_member(id, rows))
+}

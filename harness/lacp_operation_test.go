@@ -35,7 +35,7 @@ func checkLACPOperation(t *testing.T, c *Client, state Response, choice [4]byte,
 	both := step(collect, 24, 0, 0x3f)
 	back := step(both, 8, 0, 0x1f)
 	step(back, 16, 0, 0x0f)
-	step(released, 8, 1, 0x3f)
+	second := step(released, 8, 1, 0x3f)
 	step(released, 24, 0, 0x3f)
 
 	// A synchronized, collecting Partner cannot override link loss,
@@ -51,7 +51,8 @@ func checkLACPOperation(t *testing.T, c *Client, state Response, choice [4]byte,
 	wait := reply(up, held, 0)
 	last := request(wait, 24, 1)
 	last[23] = 1
-	reply(last, both, 1)
+	restored := reply(last, both, 1)
+	checkLACPAvailability(t, c, state, both, second, down, wait, collect, restored)
 	last[18] = 0
 	held[10] = 0
 	reply(last, held, 0)

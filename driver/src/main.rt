@@ -230,6 +230,7 @@ enum Command<'a> {
     LacpEntry(lacp::Info, lacp::Info, lacp::Selection, bool, &'a [u8]),
     LacpTransmit(lacp::TxClock, lacp::Lacpdu, bool, bool, bool),
     LacpSelect(lacp::Candidate, Vec<lacp::Aggregator>),
+    LacpAvailability(u16, bool, Vec<lacp::Member>),
     LacpMux(lacp::Mux, lacp::Assignment, bool, bool, Option<lacp::Attachment>,
         Option<lacp::Restore>, Option<(u8, bool)>),
     InspectRstFrame(&'a [u8]),
@@ -249,6 +250,18 @@ fn lacp_selection(input: &mut &[u8]) -> Option<lacp::Selection> {
         2 => Some(lacp::Selection::Selected),
         _ => None,
     }
+}
+
+fn lacp_mux(input: &mut &[u8]) -> Option<lacp::Mux> {
+    Some(lacp::Mux {
+        id: short(input)?,
+        attempt: word(input)?,
+        attached: flag(input)?,
+        actor_state: byte(input)?,
+        ntt: flag(input)?,
+        wtr_while: short(input)?,
+        wtr_waiting: flag(input)?,
+    })
 }
 
 fn lacp_info(input: &mut &[u8]) -> Option<lacp::Info> {
@@ -485,15 +498,7 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 selection: lacp_selection(&mut input)?,
                 ready: flag(&mut input)?,
             };
-            let mux = lacp::Mux {
-                id: short(&mut input)?,
-                attempt: word(&mut input)?,
-                attached: flag(&mut input)?,
-                actor_state: byte(&mut input)?,
-                ntt: flag(&mut input)?,
-                wtr_while: short(&mut input)?,
-                wtr_waiting: flag(&mut input)?,
-            };
+            let mux = lacp_mux(&mut input)?;
             let begin = flag(&mut input)?;
             let revertive = flag(&mut input)?;
             let restore = if opcode != 53 {
@@ -511,6 +516,17 @@ fn request(mut input: &[u8]) -> Option<Command<'_>> {
                 Some((byte(&mut input)?, flag(&mut input)?))
             } else { None };
             Command::LacpMux(mux, assignment, begin, revertive, confirmation, restore, partner)
+        }
+        56 => {
+            let id = short(&mut input)?;
+            let enabled = flag(&mut input)?;
+            let count = short(&mut input)?;
+            if count > MAX_LIST { return None; }
+            let mut rows = Vec::new();
+            for _i in 0..count {
+                rows.push(lacp::Member { port: short(&mut input)?, mux: lacp_mux(&mut input)? });
+            }
+            Command::LacpAvailability(id, enabled, rows)
         }
         44 | 45 | 47 | 48 | 49 => {
             let snapshot = lacp::Recorded {
@@ -1477,6 +1493,14 @@ fn dispatch(state: State, command: Command<'_>) -> Option<(State, Vec<u8>)> {
                     lacp::Selection::Selected => 2,
                 });
                 out.push(if a.ready { 1 } else { 0 });
+            }
+            return Some((state, out));
+        }
+        Command::LacpAvailability(id, enabled, rows) => {
+            let result = lacp::lag_operational(id, enabled, rows.as_slice());
+            let mut out = header(&state, result.is_some(), 0);
+            if let Some(up) = result {
+                out.push(if up { 1 } else { 0 });
             }
             return Some((state, out));
         }
