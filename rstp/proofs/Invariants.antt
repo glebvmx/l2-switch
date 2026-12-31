@@ -2,6 +2,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.rstp.crate.given use was_active-given, remember-given
+from Rattle.rstp.specs use was_active as seen, remember as updated, forget
 from Rattle.rstp.crate.given use replace_timed-given
 from Rattle.rstp.specs use replace_timed as replace_row
 from Rattle.rstp.crate.given use same_roles-given
@@ -124,4 +126,14 @@ replace_timed = record {
 abbrev pub target_observation {𝓁} : target_observation-given {𝓁, _}
 target_observation = record {
     loop-o = λ s. find_sample s.o-iterator s.target ≡ find_sample s.obs.now s.target;
+}
+
+abbrev pub was_active {𝓁} : was_active-given {𝓁, _}
+was_active = record {
+    loop-id = λ s. seen s.id-iterator s.local ≡ seen s.active.now s.local;
+}
+
+abbrev pub remember {𝓁} : remember-given {𝓁, _}
+remember = record {
+    loop-id = λ s. s.next ++ forget s.id-iterator s.local ≡ updated s.active.now s.local s.args.on;
 }

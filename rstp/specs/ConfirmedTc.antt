@@ -1,0 +1,139 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], eqb, false, true, ℕ, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌&&◌, not
+from Rattle.rstp.types use TcHistory, TcConfirmation, PhaseSample, PhaseRequest, PhaseResult,
+    TimedPort, Observed
+from Rattle.rstp.specs use begin_tc, was_active, forget, remember, confirm_phase, confirm_tc,
+    find_timed, local_tc, tc_active, tc_signal, with_tc, record_tc
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.rstp.specs use advance_time, resolve_phase, with_delay, replace_timed
+from Rattle.rstp.types use Selection
+use Rattle.rstp.specs.Confirmation as phase
+from std.Path use refl
+use Rattle.rstp.specs.Transmit as tx
+
+pub initial : (b id : ℕ) → was_active (begin_tc b).active id ≡ false
+initial b id = refl
+
+removed : (ks : List ℕ) (id : ℕ) → was_active (forget ks id) id ≡ false
+removed [] id = refl
+removed (k ∷ ks) id = by_bool (eqb k id)
+    (λ same. grind_qf only (same, removed ks id))
+    λ diff. grind_qf only (diff, removed ks id)
+
+preserved : (ks : List ℕ) (id j : ℕ) → j ≢ id →
+    was_active (forget ks id) j ≡ was_active ks j
+preserved [] id j ne = refl
+preserved (k ∷ ks) id j ne = by_bool (eqb k id)
+    (λ same. grind_qf only (same, ne, preserved ks id j ne))
+    λ diff. grind_qf only (diff, preserved ks id j ne)
+
+pub history : (ks : List ℕ) (id : ℕ) (on : Bool) →
+    (was_active (remember ks id on) id ≡ on)
+    × ((j : ℕ) → j ≢ id → was_active (remember ks id on) j ≡ was_active ks j)
+history ks id true = (grind_qf, λ j ne. grind_qf only (ne, preserved ks id j ne))
+history ks id false = (removed ks id, preserved ks id)
+
+-- A stale, incomplete or duplicate report carries the exact confirmation
+-- result, including its elapsed timers. There is no new local TC signal.
+pub quiet : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello : ℕ) (p : PhaseResult) → 256 ≤ hello →
+    confirm_phase h.bridge xs s q a ≡ Some p → p.confirmed ≡ false →
+    confirm_tc h xs s q a hello ≡ Some (record { phase = p; history = h; signal = None; })
+quiet h xs s q a hello p valid step off = grind_qf only (valid, step, off)
+
+pub commit : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello : ℕ) (p : PhaseResult) (x : TimedPort) → 256 ≤ hello →
+    confirm_phase h.bridge xs s q a ≡ Some p → p.confirmed ≡ true →
+    find_timed p.rows a.observed.local ≡ Some x →
+    confirm_tc h xs s q a hello ≡ Some (record_tc h p a.observed hello x)
+commit h xs s q a hello p x valid step ok at = grind_qf only (valid, step, ok, at)
+
+-- Every emitted signal has a successful confirmation as its source.
+pub source : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : Option PhaseRequest)
+    (a : PhaseSample) (hello : ℕ) (r : TcConfirmation) →
+    confirm_tc h xs s q a hello ≡ Some r → r.signal ≢ None →
+    (p : PhaseResult) × (confirm_phase h.bridge xs s q a ≡ Some p) × (p.confirmed ≡ true)
+    × (x : TimedPort) × (find_timed p.rows a.observed.local ≡ Some x)
+    × (r ≡ record_tc h p a.observed hello x)
+source h xs s q a hello r hit emitted = cases (confirm_phase h.bridge xs s q a) refl
+  where
+    target : (p : PhaseResult) → confirm_phase h.bridge xs s q a ≡ Some p →
+        p.confirmed ≡ true → (v : Option TimedPort) → find_timed p.rows a.observed.local ≡ v →
+        (x : TimedPort) × (find_timed p.rows a.observed.local ≡ Some x)
+        × (r ≡ record_tc h p a.observed hello x)
+    target p step ok None miss = absurd (grind_qf only (hit, step, ok, miss))
+    target p step ok (Some x) at = (x, at, grind_qf only (hit, step, ok, at))
+    cases : (v : Option PhaseResult) → confirm_phase h.bridge xs s q a ≡ v →
+        (p : PhaseResult) × (confirm_phase h.bridge xs s q a ≡ Some p) × (p.confirmed ≡ true)
+        × (x : TimedPort) × (find_timed p.rows a.observed.local ≡ Some x)
+        × (r ≡ record_tc h p a.observed hello x)
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some p) step =
+        let ok : p.confirmed ≡ true = grind_qf only (hit, step, emitted) in
+        let row = target p step ok (find_timed p.rows a.observed.local) refl in
+        (p, step, ok, row.0, row.1, row.2)
+
+pub detection : (h : TcHistory) (p : PhaseResult) (o : Observed) (hello : ℕ) (x : TimedPort) →
+    let r = record_tc h p o hello x in
+    let d = tc_signal (local_tc h o hello) x.timers.tc_while in
+    (r.signal ≡ Some d) × (d.detected ≡ (d.active && not (was_active h.active o.local)))
+    × (d.propagate ≡ d.detected) × (d.new_info ≡ d.detected)
+    × (was_active r.history.active o.local ≡ d.active)
+    × ((j : ℕ) → j ≢ o.local → was_active r.history.active j ≡ was_active h.active j)
+detection h p o hello x =
+    let d = tc_signal (local_tc h o hello) x.timers.tc_while in
+    let saved = history h.active o.local d.active in
+    (refl, refl, grind_qf, grind_qf, saved.0, saved.1)
+
+-- Even a new command after timer expiry cannot re-detect a port that
+-- remained active across both confirmed observations.
+pub steady : (h : TcHistory) (o : Observed) (hello n : ℕ) →
+    was_active h.active o.local ≡ true → tc_active (local_tc h o hello) ≡ true →
+    let d = tc_signal (local_tc h o hello) n in
+    (d.detected ≡ false) × (d.propagate ≡ false) × (d.new_info ≡ false) × (d.tc_while ≡ n)
+steady h o hello n old on = (grind_qf, grind_qf, grind_qf, grind_qf)
+
+pub timer : (h : TcHistory) (p : PhaseResult) (o : Observed) (hello : ℕ) (x : TimedPort) →
+    find_timed p.rows o.local ≡ Some x →
+    let r = record_tc h p o hello x in
+    let d = tc_signal (local_tc h o hello) x.timers.tc_while in
+    (x.port.local ≡ o.local) × (r.phase.choice ≡ p.choice)
+    × tx.Single p.rows r.phase.rows x (with_tc x d.tc_while)
+timer h p o hello x at =
+    let d = tc_signal (local_tc h o hello) x.timers.tc_while in
+    let one = tx.single p.rows o.local x (with_tc x d.tc_while) at in
+    (one.0, refl, one.1)
+
+-- The confirmation's delay write preserves lookup by full Port ID.
+lookup : (ys : List TimedPort) (id : ℕ) (x : TimedPort) (fd : ℕ) →
+    find_timed ys id ≡ Some x →
+    find_timed (replace_timed ys id (with_delay x fd)) id ≡ Some (with_delay x fd)
+lookup [] id x fd at = absurd (grind_qf only at)
+lookup (y ∷ ys) id x fd at = by_bool (eqb y.port.local id)
+    (λ here. grind_qf only (here, at))
+    λ later. rw later (rw later (lookup ys id x fd (grind_qf only (later, at))))
+
+pub available : (h : TcHistory) (xs : List TimedPort) (s : ℕ) (q : PhaseRequest)
+    (a : PhaseSample) (hello : ℕ) (p : PhaseResult) → 256 ≤ hello →
+    confirm_phase h.bridge xs s (Some q) a ≡ Some p → p.confirmed ≡ true →
+    (x : TimedPort) × (find_timed p.rows a.observed.local ≡ Some x)
+    × (confirm_tc h xs s (Some q) a hello ≡ Some (record_tc h p a.observed hello x))
+available h xs s q a hello p valid hit ok = cases (advance_time h.bridge xs s) refl
+  where
+    cases : (v : Option (List TimedPort × Selection)) → advance_time h.bridge xs s ≡ v →
+        (x : TimedPort) × (find_timed p.rows a.observed.local ≡ Some x)
+        × (confirm_tc h xs s (Some q) a hello ≡ Some (record_tc h p a.observed hello x))
+    cases None miss = absurd (grind_qf only (hit, miss))
+    cases (Some (ys, c)) tick =
+        let step : resolve_phase h.bridge ys c (Some q) a ≡ p = grind_qf only (tick, hit) in
+        let w = phase.accepted h.bridge ys c q a p step ok in
+        let saved = lookup ys q.local w.0 q.change.fd_while w.1 in
+        by_bool q.hold
+            (λ hold. let at : find_timed p.rows a.observed.local ≡ Some w.0 =
+                        grind_qf only (hold, w.1, w.2.3, w.3) in
+                (w.0, at, commit h xs s (Some q) a hello p w.0 valid hit ok at))
+            λ write. let x = with_delay w.0 q.change.fd_while in
+                let at : find_timed p.rows a.observed.local ≡ Some x =
+                    grind_qf only (write, saved, w.2.3, w.3) in
+                (x, at, commit h xs s (Some q) a hello p x valid hit ok at)

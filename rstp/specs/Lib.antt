@@ -21,6 +21,7 @@ pub mod ExchangeTrace
 pub mod Receipt
 pub mod AgreementStepProof
 pub mod Confirmation
+pub mod ConfirmedTc
 -- Common fields follow rattler-stp v0.1.0, codec/specs/Lib.antt.
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, take, drop, eqb, false, length, leb, ltb, not, true, ℕ,
@@ -37,6 +38,7 @@ from Rattle.rstp.types use Exchange, ExchangeConfig
 from Rattle.rstp.types use ProposalPort, Outstanding
 from Rattle.rstp.types use AgreementInput, AgreementStep
 from Rattle.rstp.types use PhaseRequest, PhaseSample, PhaseResult
+from Rattle.rstp.types use TcHistory, TcConfirmation
 from Rattle.election.specs use Vector, add_cost, choose, better
 from Rattle.bpdu.specs use read16, read32, read64
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -871,3 +873,54 @@ abbrev pub confirm_phase : ℕ → List TimedPort → ℕ → Option PhaseReques
 confirm_phase b xs s p a = elim (advance_time b xs s) [
     None ↦ None | Some z ↦ Some (resolve_phase b z.0 z.1 p a)
 ]
+
+abbrev pub begin_tc : ℕ → TcHistory
+begin_tc b = record { bridge = b; active = []; }
+
+abbrev pub was_active : List ℕ → ℕ → Bool
+was_active [] id = false
+was_active (k ∷ ks) id = eqb k id || was_active ks id
+
+abbrev pub forget : List ℕ → ℕ → List ℕ
+forget [] id = []
+forget (k ∷ ks) id = cond (eqb k id) (forget ks id) (k ∷ forget ks id)
+
+abbrev pub remember : List ℕ → ℕ → Bool → List ℕ
+remember ks id on = cond on (id ∷ forget ks id) (forget ks id)
+
+abbrev pub local_tc : TcHistory → Observed → ℕ → TcInput
+local_tc h o hello = record {
+    observed = o; hello = hello; edge = false; was_active = was_active h.active o.local;
+    received = false; propagated = false;
+}
+
+abbrev pub with_tc : TimedPort → ℕ → TimedPort
+with_tc x left =
+    let t = x.timers in
+    record { port = x.port; timers = record {
+        hello_when = t.hello_when; tc_while = left; fd_while = t.fd_while;
+        rcvd_info_while = t.rcvd_info_while; rr_while = t.rr_while; rb_while = t.rb_while;
+        mdelay_while = t.mdelay_while; edge_delay_while = t.edge_delay_while; tx_count = t.tx_count;
+    }; }
+
+abbrev pub record_tc : TcHistory → PhaseResult → Observed → ℕ → TimedPort → TcConfirmation
+record_tc h p o hello x =
+    let d = tc_signal (local_tc h o hello) x.timers.tc_while in
+    let ys = replace_timed p.rows o.local (with_tc x d.tc_while) in
+    record {
+        phase = phase_result ys p.choice p.pending p.confirmed;
+        history = record { bridge = h.bridge; active = remember h.active o.local d.active; };
+        signal = Some d;
+    }
+
+abbrev pub confirm_tc : TcHistory → List TimedPort → ℕ → Option PhaseRequest →
+    PhaseSample → ℕ → Option TcConfirmation
+confirm_tc h xs s q a hello = cond (ltb hello 256) None
+    (elim (confirm_phase h.bridge xs s q a) [
+        None ↦ None
+      | Some p ↦ cond p.confirmed
+            (elim (find_timed p.rows a.observed.local) [
+                None ↦ None | Some x ↦ Some (record_tc h p a.observed hello x)
+            ])
+            (Some (record { phase = p; history = h; signal = None; }))
+    ])

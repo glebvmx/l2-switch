@@ -1284,3 +1284,70 @@ pub fn confirm_phase(bridge: u64, rows: &[TimedPort], seconds: u32,
     result.confirmed = true;
     Some(result)
 }
+
+/// Last confirmed activity on each full Port ID of one bridge configuration.
+/// Start with an inactive set. Keep this across command generations.
+#[derive(Drop)]
+pub struct TcHistory {
+    bridge: u64,
+    active: Vec<u16>,
+}
+
+pub fn begin_tc(bridge: u64) -> TcHistory
+    ensures { result ≡ specs.begin_tc bridge }
+{
+    TcHistory { bridge, active: Vec::new() }
+}
+
+fn was_active(active: &[u16], local: u16) -> bool
+    ensures { result ≡ specs.was_active active.now local }
+{
+    for &id in active {
+        if id == local { return true; }
+    }
+    false
+}
+
+fn remember(active: &[u16], local: u16, on: bool) -> Vec<u16>
+    ensures { result ≡ specs.remember active.now local on }
+{
+    let mut next = Vec::new();
+    if on { next.push(local); }
+    for &id in active {
+        if id != local { next.push(id); }
+    }
+    next
+}
+
+#[derive(Drop)]
+pub struct TcConfirmation {
+    pub phase: PhaseResult,
+    pub history: TcHistory,
+    pub signal: Option<TcSignal>,
+}
+
+/// Local detection only, for rapid non-edge commands. Apply the TC timer
+/// to the same post-confirmation row, without advancing the interval again.
+pub fn confirm_tc(history: TcHistory, rows: &[TimedPort], seconds: u32,
+    pending: Option<PhaseRequest>, sample: PhaseSample, hello: u16) -> Option<TcConfirmation>
+    ensures { result ≡ specs.confirm_tc history rows.now seconds pending sample hello }
+{
+    if hello < 256 { return None; }
+    let mut phase = confirm_phase(history.bridge, rows, seconds, pending, sample)?;
+    if !phase.confirmed {
+        return Some(TcConfirmation { phase, history, signal: None });
+    }
+    let observed = sample.observed;
+    let local = observed.local;
+    let mut x = find_timed(phase.rows.as_slice(), local)?;
+    let input = TcInput {
+        observed, hello, edge: false, was_active: was_active(history.active.as_slice(), local),
+        received: false, propagated: false,
+    };
+    let signal = tc_signal(input, x.timers.tc_while);
+    x.timers.tc_while = signal.tc_while;
+    phase.rows = replace_timed(phase.rows.as_slice(), local, x);
+    let active = remember(history.active.as_slice(), local, signal.active);
+    let history = TcHistory { bridge: history.bridge, active };
+    Some(TcConfirmation { phase, history, signal: Some(signal) })
+}
