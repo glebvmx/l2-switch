@@ -1,42 +1,42 @@
-# Изолированный запуск L2-теста
+# Isolated L2 test
 
-Стенд использует Debian 13 amd64. Нужны обычный пользователь, приватный рабочий каталог с правом исполнения, штатные Bash, APT, связка ключей Debian, dpkg, coreutils, findutils, grep и gzip. Бинарники интеграционного теста и драйвера должны быть готовы заранее для linux/amd64 без внешних зависимостей. Виртуальная машина использует TCG, две виртуальные CPU и 1024 МиБ памяти. KVM и установленный в системе QEMU ей не нужны.
+Use Debian 13 amd64, an unprivileged user and a private executable working directory. Required utilities are Bash, APT, the Debian keyring, dpkg, coreutils, findutils, grep and gzip. Supply self-contained linux/amd64 test and driver binaries. The guest uses TCG, two virtual CPUs and 1024 MiB of RAM. It requires neither KVM nor a system QEMU installation.
 
-## Подготовка
+## Prepare the cache
 
-Текущая версия `vm/debian.lock` уже содержит пины. Для обычного запуска с утверждённым списком восстановите недостающие архивы и проверьте кэш.
+Use the approved pins in `vm/debian.lock`. Fetch missing archives and verify the cache.
 
 ```bash
 vm/prepare.sh fetch .vm vm/debian.lock
 vm/prepare.sh check .vm vm/debian.lock
 ```
 
-При наличии полного кэша достаточно `check`. Проверка и запуск работают без сети. Применяйте только проверенный файл с пинами и исключите одновременную запись в каталог кэша.
+For a complete cache use only `check`. Checking and execution work offline. Verify the lock file and allow only one writer to the cache.
 
-При плановой смене пакетов подготовьте новый список отдельно.
+For a planned package change, prepare a separate candidate.
 
 ```bash
 vm/prepare.sh resolve .vm .vm/candidate.lock
 ```
 
-Только действия `resolve` и `fetch` используют сеть. Для `resolve` APT проверяет подписанные индексы trixie, trixie-updates и trixie-security, разрешает зависимости с пустой базой установленных пакетов и скачивает архивы в каталог проекта с `--download-only`. Скрипт не устанавливает пакеты и не запускает их служебные сценарии. Он сохраняет группировку host/guest, имя, версию, архитектуру, SHA-256 и URL каждого пакета. Повторный `resolve` с существующим файлом запрещён.
+Only `resolve` and `fetch` use the network. For resolution, APT checks the signed trixie, trixie-updates and trixie-security indexes, resolves dependencies against an empty installed package database and downloads archives into the project with `--download-only`. It skips installation and maintainer scripts. The lock records host or guest group, name, version, architecture, SHA-256 and URL. Resolution refuses to overwrite an existing lock.
 
-Проверьте созданный список и закрепите его в проекте. Сохраните `.vm/debs` в доверенном хранилище для повторного использования. Debian может удалить старые версии из основного зеркала. При восстановлении по утверждённому списку скачайте недостающие файлы по сохранённым URL либо верните их из хранилища по прежним SHA-256. Подмена версии или контрольной суммы при ошибке недопустима.
+Review the candidate before pinning it. Retain `.vm/debs` in trusted storage. Debian may remove older versions from its main mirror. Use the saved URLs or restore the original archives by pinned SHA-256. Never substitute another version or checksum after a failure.
 
-## Запуск
+## Run
 
 ```bash
 vm/run.sh .vm vm/debian.lock "$COMMIT_SHA" "$TEST_BINARY" "$DRIVER_BINARY" "$TEST_NAME"
 ```
 
-Передайте полный SHA коммита из 40 строчных шестнадцатеричных знаков и имя одного верхнеуровневого Go-теста. Сопоставление бинарников с коммитом проверяет вызывающая сторона по происхождению артефактов. Скрипт печатает SHA-256 двух бинарников и файла с пинами. Сам аргумент `COMMIT_SHA` служит для идентификации прогона.
+Supply a full 40-character lowercase hexadecimal commit ID and one top-level Go test name. The caller verifies binary provenance. The script prints SHA-256 values for the two binaries and lock file. The commit argument identifies the run.
 
-Скрипт заново проверяет SHA-256 архивов перед распаковкой. Временные файлы находятся в приватном каталоге внутри `.vm`. Образ initramfs содержит ip, bridge, BusyBox, kmod, зависимости модулей ядра, тест и драйвер. Для определения зависимостей на хосте используется только `modprobe --show-depends` с указанием каталога и версии гостевого ядра. Команды загрузки модулей и изменения сети выполняются в госте. QEMU стартует с `-cpu max -nic none`, без подключения дисков, общих каталогов и монитора.
+The script verifies archive digests before extraction and keeps temporary files private under `.vm`. The initramfs includes ip, bridge, BusyBox, kmod, kernel module dependencies, the test and driver. The host uses only `modprobe --show-depends` with the guest directory and kernel version to resolve modules. Module loading and network changes occur in the guest. QEMU runs with `-cpu max -nic none`, without disks, shared directories or a monitor.
 
-Гостевой тест получает путь к ELF-драйверу в `RATTLER_DRIVER`. Он отвечает за запуск процесса, создание TAP/veth, настройку моста Linux и проверку передачи кадров. Скрипт контролирует результат теста и не определяет корректность пересылки самостоятельно.
+The guest test receives the ELF path through `RATTLER_DRIVER`. It launches the driver, creates TAP and veth devices, configures the Linux bridge and checks frame delivery. The runner checks test completion. Forwarding assertions belong to the test.
 
-Лимит Go-теста составляет 120 секунд, лимит процесса QEMU составляет 300 секунд с пятью секундами на принудительное завершение. Ошибка ядра, пропуск теста или подтеста, отсутствие теста, ошибка QEMU и потеря или дублирование подтверждения гостя не дают успешного результата. Для CI нужны одновременно нулевой код выхода скрипта и его заключительная строка `RATTLER_VM_RESULT commit=<SHA> test=<имя> status=PASS exit=0`. Проверка предполагает доверенные бинарники теста и драйвера.
+The Go timeout is 120 seconds. QEMU has 300 seconds plus a five-second termination grace period. Kernel failure, a skipped test or subtest, missing test, QEMU error and missing or duplicate guest acknowledgements all fail the run. CI requires exit code zero and a final line of `RATTLER_VM_RESULT commit=<SHA> test=<name> status=PASS exit=0`. This assumes trusted test and driver binaries.
 
-## Проверка на стенде
+## Stand checks
 
-До включения в CI проверьте работу с реальными пакетами trixie, успешную загрузку ядра, наличие устройств и модулей, запуск драйвера и прохождение сквозного теста. Отдельно проверьте отказ при неверном SHA-256 в тестовой копии списка пинов и при имени несуществующего теста. Сетевой доступ гостя и подключение каталогов хоста для этих проверок не требуются.
+Before enabling CI, verify real trixie packages, kernel boot, devices, modules, driver startup and the end-to-end test. Check rejection of an incorrect SHA-256 in a disposable lock copy and of a nonexistent test name. These checks require no guest network or host directory sharing.
