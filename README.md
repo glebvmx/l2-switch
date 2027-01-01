@@ -1,12 +1,21 @@
-# rattler-switch
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/qedran-dark.svg">
+  <img src="assets/qedran-light.svg" width="360" alt="QEDRAN — Quod Erat Demonstrandum.">
+</picture>
+
+# Managed Ethernet switch
+
+[Qedran](https://github.com/glebvmx/rattler) · **Designed for AI. Verified by mathematics.**
+
+AnTT results apply only to the stated properties and assumptions. Full compiler correctness remains open.
 
 [Русский](README.ru.md) · [Design](DESIGN.md) · [Proof obligations](PROOFS.md) · [Roadmap](ROADMAP.md)
 
-A research project for a managed Ethernet switch in [Rattler](https://github.com/glebvmx/rattler). The central question is whether we can prove **the exact set of permitted outputs** of each input frame, including during configuration changes.
+A research project for a managed Ethernet switch in [Qedran](https://github.com/glebvmx/rattler). The central question is whether we can prove **the exact set of permitted outputs** of each input frame, including during configuration changes.
 
 For example, suppose VLAN 20 has four ports. A frame arrives on port 1 for a MAC learned on port 2. An egress ACL denies that packet on port 2. The intended result is an empty output list. Flooding to ports 3 and 4 would expose a known destination to other hosts.
 
-The [Rattler core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md) checks the forwarding relation in both directions. The [stand record](evidence/README.md) identifies the verified code and assumptions. This is research software without production assurance.
+The [Qedran core](bridge/src/lib.rt) implements the switch and [AnTT](PROOFS.md) checks the forwarding relation in both directions. The [stand record](evidence/README.md) identifies the verified code and assumptions. This is research software without production assurance.
 
 ## Source package
 
@@ -31,7 +40,7 @@ Begin with `bridge::init()`. Each call to `bridge::step(state, frame, event)` co
 
 See the [separate Bazel consumer](example/README.md) for a minimal client using the library API.
 
-The [stream protocol](driver/PROTOCOL.md) and [Go example test](harness/driver_test.go) exercise these operations. The [proof matrix](PROOFS.md) names assumptions, dependencies and the trusted computing base. Topology tests use supplied STP states. The [static graph check](PROOFS.md#static-forwarding-graph) detects cycles in a supplied VLAN snapshot, including parallel links. [Port graph projection](PROOFS.md#port-graph-projection) checks VLAN membership and forwarding at both ends of each cable. [Transition checks](PROOFS.md#port-graph-transitions) cover arbitrary port order between two snapshots on fixed wiring. [Staged changes](PROOFS.md#staged-changes) require confirmation of the blocking phase and check [all configured VLANs](PROOFS.md#vlan-coverage) before enabling ports. [Final confirmation](PROOFS.md#final-stp-confirmation) checks the target state on every bridge. Dispatch belongs to the controller. Integration with Rattler NOS is planned.
+The [stream protocol](driver/PROTOCOL.md) and [Go example test](harness/driver_test.go) exercise these operations. The [proof matrix](PROOFS.md) names assumptions, dependencies and the trusted computing base. Topology tests use supplied STP states. The [static graph check](PROOFS.md#static-forwarding-graph) detects cycles in a supplied VLAN snapshot, including parallel links. [Port graph projection](PROOFS.md#port-graph-projection) checks VLAN membership and forwarding at both ends of each cable. [Transition checks](PROOFS.md#port-graph-transitions) cover arbitrary port order between two snapshots on fixed wiring. [Staged changes](PROOFS.md#staged-changes) require confirmation of the blocking phase and check [all configured VLANs](PROOFS.md#vlan-coverage) before enabling ports. [Final confirmation](PROOFS.md#final-stp-confirmation) checks the target state on every bridge. Dispatch belongs to the controller. Integration with Qedran NOS is planned.
 
 On `main`, FDB lookups scan one of 257 ordered chains. The [index invariant](PROOFS.md#indexed-fdb-research-after-v010) ties every chain to the snapshot order. Learning still scans the ordered table. Direct users can read `fdb::snapshot(&db)` and `fdb::capacity(&db)`. The v0.1.0 archive uses the original linear FDB.
 
