@@ -9,7 +9,7 @@
 
 AnTT results apply only to the stated properties and assumptions. Full compiler correctness remains open.
 
-[Design](DESIGN.md) · [Proof obligations](PROOFS.md) · [Roadmap](ROADMAP.md)
+[Design](DESIGN.md) · [Linux comparison](integration/PROFILE.en.md) · [Proof obligations](PROOFS.md) · [Roadmap](ROADMAP.md)
 
 A research project for a managed Ethernet switch in [Qedran](https://github.com/glebvmx/rattler). The central question is whether we can prove **the exact set of permitted outputs** of each input frame, including during configuration changes.
 
